@@ -102,6 +102,10 @@ type harness struct {
 	// and resets a stream that names it, as a stranger's (relay's
 	// client/agent directServer)
 	forget bool
+	// held: the client's own address changed and it does not know yet
+	// (spec NetChange): a stream end waits in pending until its monitor
+	// re-checks (ReCheck) or its timers fire (Expire)
+	held, pending bool
 }
 
 type hstream struct {
@@ -142,6 +146,11 @@ func (h *harness) onStreamEnd(uint64, error) {
 		return
 	}
 	h.mu.Lock()
+	if h.held {
+		h.pending = true
+		h.mu.Unlock()
+		return
+	}
 	p := "direct"
 	if !h.up["direct"] {
 		p = "relay"
@@ -232,13 +241,69 @@ func (h *harness) repunch() {
 	h.up["direct"] = true
 }
 
+// netchange: the client's own address changes: both paths die at once
+// and the client does not know (spec NetChange).
+func (h *harness) netchange() {
+	h.mu.Lock()
+	h.held = true
+	h.mu.Unlock()
+	h.kill("", "NetChange", "")
+}
+
+// recheck: the client's monitor saw the change: the relay redialled, a
+// punch from the new address started (spec ReCheck); a stream end that
+// waited falls back now.
+func (h *harness) recheck() { h.notice("ReCheck", true) }
+
+// expire: no monitor: the client's liveness timers noticed (spec Expire);
+// the fallback revives the relay itself.
+func (h *harness) expire() { h.notice("Expire", false) }
+
+func (h *harness) notice(ev string, relay bool) {
+	h.waitPending()
+	h.mu.Lock()
+	traceEnv(h.c, ev, "")
+	if relay {
+		h.up["relay"] = true
+	}
+	h.held, h.pending = false, false
+	h.mu.Unlock()
+	h.onStreamEnd(0, nil)
+}
+
+// waitPending waits until the client's stream end is held (its
+// OnStreamEnd ran after the change).
+func (h *harness) waitPending() {
+	for i := 0; ; i++ {
+		h.mu.Lock()
+		p := h.pending
+		h.mu.Unlock()
+		if p {
+			return
+		}
+		if i == 2000 {
+			h.t.Fatal("no stream end after the change")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// verify: the re-check's punch answered, verified (spec Verify).
+func (h *harness) verify() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	traceEnv(h.c, "Verify", "")
+	h.up["direct"] = true
+}
+
+// kill kills every stream of path p ("": of both) and traces ev.
 func (h *harness) kill(p, ev, x string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.c.mu.Lock()
 	h.s.mu.Lock()
 	for _, st := range h.str {
-		if st.path != p {
+		if p != "" && st.path != p {
 			continue
 		}
 		for _, c := range []*Conn{h.c, h.s} {
@@ -250,7 +315,11 @@ func (h *harness) kill(p, ev, x string) {
 		}
 		st.cl.kill()
 	}
-	h.up[p] = false
+	if p == "" {
+		h.up["relay"], h.up["direct"] = false, false
+	} else {
+		h.up[p] = false
+	}
 	traceEnv(h.c, ev, x)
 	h.s.mu.Unlock()
 	h.c.mu.Unlock()

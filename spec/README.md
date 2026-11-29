@@ -2202,6 +2202,7 @@ What the models take of the world below link, and where that is stated.
 | a process may vanish (killed, its host gone) and nothing tells its peer: a direct QUIC path idles out only after its idle timeout (30 s), a relayed stream when the relay sees the agent link end | `DirectPath` (`Vanish`) | RFC 9000 section 10.1 (idle timeout); quic-go `Config.MaxIdleTimeout` (default 30 s) |
 | each path stream is an authenticated channel that delivers in order or is cut (a forged, dropped or reordered byte is a channel error: that epoch's end, never a changed frame): an nf1 session's epoch 0 is its own TLS, a direct epoch the QUIC connection, each relayed re-attach a fresh TLS 1.3 to the pinned key; an organisation session's frames are under its end-to-end TLS. No new action: a channel error is a path death (`PathDies`), and an attach's handshake before its OPEN is the token check `Attach` already abstracts | `DirectPath` | relay `spec/proverif/direct_once.pv` (queries 1-10; nfltr `docs/decisions/direct-once-2026-11-22.md`), `e2ee_tcp.pv` 21-28; RFC 8446 section 5.2 (record AEAD), RFC 9001 section 5 (QUIC packet protection) |
 | a live peer answers a closing end within `Config.Linger` (an ACK, a byte, its END or FIN): a peer silent that long is taken as gone, as TCP's user timeout takes unacknowledged data (`LingerOut` fires only once the peer vanished) | `DirectPath` (`LingerOut`) | RFC 5482 (TCP User Timeout); pathswitch `Config.Linger` |
+| a host's own address or route change is reported by its OS as it happens: Linux sends rtnetlink link, address and route messages to a bound group socket (a full socket buffer drops them with ENOBUFS, read as a change); macOS and the BSDs write RTM_NEWADDR, RTM_DELADDR, RTM_IFINFO and route messages to every route socket; elsewhere (Windows) a poll of the interface addresses sees one within 2 s. A change of the source address the route toward a peer leaves from ends that path: TCP is bound to its address, and a QUIC server does not migrate | `DirectPath` (`NetChange`, `ReCheck`; `Expire` when none reports it) | rtnetlink(7), netlink(7) (ENOBUFS); route(4) (FreeBSD, macOS); RFC 9000 section 9 (only the client migrates); relay `client/agent/netmon*.go` |
 | a peer may send any frame at any time, a BLOCKED among them: the receiver's growth rule holds against any peer, not only an honest one (`Block`'s second branch) | `CreditGrow` | WIRE.md section 7; RFC 9000 section 19.13 (STREAM_DATA_BLOCKED is advisory) |
 
 ## Review findings (2026-11-02, lane LINKREVIEW)
@@ -3216,6 +3217,48 @@ direct again on the new address, every byte delivered: 13 states) and
 The time bound, direct again within one exchange of the fallback, is the
 relay client SDK's test (`TestDirectAgentRebindDirectAgain`). Traced:
 `TestDirectAgainAfterRebind` (`Rebind`, `RePunch` events).
+
+The client's own address changes (lane NETCHANGE, nfltr
+`docs/decisions/iroh-lab-2026-11-29.md` "Lane NETCHANGE"; the NAT lab row
+`nfltr-netchange`: bytes stopped 15.1 s). Every flow of the client's
+sockets now leaves from a new address or router mapping, so both paths die
+at once with every frame on them, and a punch in flight with them
+(`NetChange`: `cnet` up, `noticed` FALSE, `lostDir` whether a direct
+connection or punch died). Until the client notices, it neither falls back
+nor redials (`Fallback` and `Revive` need `noticed`). Its network monitor
+(`Monitor`) re-checks at once (`ReCheck`, once per change: `checked`): it
+redials the relay and, when the change killed a direct connection,
+punches once more on a fresh exchange (`netpunched`); a punch of the
+agent's address passes unless `blocked` (the client's new network then
+lets none through). Without a monitor the liveness timers notice
+(`Expire`); `Timers` makes them fair. Invariant `NetPunchBound`: at most
+one re-punch per change (no storm; the time bound, one punch per 2 s per
+pair, is the relay client SDK's `TestDirectNetChangeFlapBounded`).
+Liveness `NetDirectAgain`: after a change that killed the direct
+connection the pair is direct again unless `blocked`, and with `Timers`
+FALSE no timer may fire, so the monitor alone must heal the session
+(`AllDelivered`, `CloseEnds` too). `DirectPathNetChange.cfg` (2 bytes,
+window 2, one candidate, two moves, one change, the monitor, unfair
+timers): 392,577 distinct states, depth 37, 30 s with liveness.
+`DirectPathNetChangeTimers.cfg` (no monitor, fair timers; `AllDelivered`
+and `CloseEnds`): 144,102 states, depth 37. `-coverage 1` takes every
+action except `Die`, `Rebind` and `RePunch` (`DirectPath.cfg`,
+`DirectPathRebind.cfg` take them), the reset's, the application's and the
+mutant-only ones (`ReCheck` too on the timers configuration). Mutants,
+each caught on `DirectPathNetChange.cfg`: `no-recheck` (no monitor
+reaction: `NetDirectAgain`, 20 states deep; with that property left out,
+`AllDelivered` and `CloseEnds`, 22: the session is stuck),
+`recheck-relay-only` (it redials but punches no more: `NetDirectAgain`),
+`recheck-storm` (a punch on every re-check: `NetPunchBound`, 6).
+Witnesses `WitnessNetRedirect` (direct, the change, relayed, direct
+again, every byte delivered: 13 states), `WitnessNetRelayed` (blocked:
+relayed after the change, clean: 13) and, on the timers configuration,
+`WitnessNetTimers` (13). The time bounds are the relay client SDK's
+(`TestDirectNetChangeReChecks`: relayed 0.1 s, direct again 2.0 s after
+the change) and the NAT lab's (`nfltr-netchange`). Traced:
+`TestNetChangeReCheck` (`NetChange`, `ReCheck`, `Verify`) and
+`TestNetChangeTimers` (`NetChange`, `Expire`, `Revive`): the harness
+holds the client's fallback until the notice.
 
 The window auto-tuned (lane LINKLEFT, 2026-11-22; the design before
 any code). pathswitch's window was fixed (`Config.Window`; relay

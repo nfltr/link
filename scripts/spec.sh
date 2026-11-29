@@ -346,6 +346,9 @@ CONSTANTS
     MaxMoves = $big
     MaxAbort = 1
     MaxRebind = $big
+    MaxNetChange = $big
+    Monitor = TRUE
+    Timers = FALSE
     Proof = 0
     AppSteps = TRUE
     MaxVanish = 0
@@ -543,7 +546,7 @@ check | invariants)
 			tlcrun "$work/$cfg"
 		done
 	}
-	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty HopHold HopHoldSeq HopHoldConc EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges"
+	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty HopHold HopHoldSeq HopHoldConc EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges"
 	models() {
 		# PoolDrain (Min 2: a Drain failing halfway) and QuicWatchStops (two
 		# short stops, ~10 s) only in full: their mutants are CI's.
@@ -858,6 +861,14 @@ mutants)
 		job mutant DirectPathRebind.cfg 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
 	done
 	for w in WitnessRedirect WitnessRebindRelayed; do job witness DirectPathRebind.cfg $w DirectPath.tla; done
+	# Lane NETCHANGE: the client's own address changes; no re-check (only
+	# the timers would notice), a re-check that redials but punches no
+	# more, a punch on every re-check (the storm).
+	for m in no-recheck recheck-relay-only recheck-storm; do
+		job mutant DirectPathNetChange.cfg 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
+	done
+	for w in WitnessNetRedirect WitnessNetRelayed; do job witness DirectPathNetChange.cfg $w DirectPath.tla; done
+	job witness DirectPathNetChangeTimers.cfg WitnessNetTimers DirectPath.tla
 	# Lane LINKLEFT: S's window auto-tuned, R's ACKs gated on its reader:
 	# growth past the cap, a window that shrinks, one restarted at a
 	# RESUME (below what S keeps), the gate at the cap (a slow reader
@@ -1227,7 +1238,7 @@ traces)
 	# The path layer (pathswitch, lane DIRECTPATH2): each session's trace,
 	# both directions, against DirectPath.tla (TraceDirectPath.tla).
 	mkdir -p "$work/dtraces"
-	(cd pathswitch && LINKTRACE=$work/dtraces GOWORK=off go test -tags linktrace -count=1 -run "${TRACE_PATHSWITCH_TESTS:-^(TestInOrderRelayed|TestInOrderAcrossMoves|TestNoLossDirectDies|TestDirectAgainAfterRebind|TestAllDeliveredRelayRestart|TestEndOnceResentAcrossSwitch|TestResetReachesFromClient|TestResetReachesFromServer|TestStaleEpochRefused|TestCleanClose|TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN|TestCloseLeftAnswersAReattach|TestWaitAckedThenMove|TestCleanCloseThenStreamDiesEndsTheWriter|TestAbortAfterCleanKeepsTheTail|TestCloseReadDropsAndResets|TestEndAckedOnlyOnceRead|TestEndReadAfterMove|TestWindowGrowsTraced)\$}" .) >"$work/test.out" 2>&1 || {
+	(cd pathswitch && LINKTRACE=$work/dtraces GOWORK=off go test -tags linktrace -count=1 -run "${TRACE_PATHSWITCH_TESTS:-^(TestInOrderRelayed|TestInOrderAcrossMoves|TestNoLossDirectDies|TestDirectAgainAfterRebind|TestNetChangeReCheck|TestNetChangeTimers|TestAllDeliveredRelayRestart|TestEndOnceResentAcrossSwitch|TestResetReachesFromClient|TestResetReachesFromServer|TestStaleEpochRefused|TestCleanClose|TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN|TestCloseLeftAnswersAReattach|TestWaitAckedThenMove|TestCleanCloseThenStreamDiesEndsTheWriter|TestAbortAfterCleanKeepsTheTail|TestCloseReadDropsAndResets|TestEndAckedOnlyOnceRead|TestEndReadAfterMove|TestWindowGrowsTraced)\$}" .) >"$work/test.out" 2>&1 || {
 		cat "$work/test.out"
 		exit 1
 	}

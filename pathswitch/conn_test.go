@@ -119,6 +119,54 @@ func TestDirectAgainAfterRebind(t *testing.T) {
 	}
 }
 
+// The client's own address changes mid transfer (spec NetChange): both
+// paths die at once; its monitor re-checks (ReCheck), the session goes
+// relayed on the redialled relay, then direct again on the re-punch.
+func TestNetChangeReCheck(t *testing.T) {
+	h := newHarness(t, 64, true)
+	a, b := payload(800, 13), payload(800, 14)
+	gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
+		switch i {
+		case 3:
+			h.directUp()
+			h.move("direct")
+		case 10:
+			h.netchange()
+			h.recheck()
+		case 20:
+			h.verify()
+			h.move("direct")
+		}
+	})
+	checkBytes(t, "server", gs, a, es)
+	checkBytes(t, "client", gc, b, ec)
+	if h.c.Path() != "direct" {
+		t.Fatalf("path %q", h.c.Path())
+	}
+}
+
+// No monitor: the same change is noticed by the timers (spec Expire) and
+// the session goes on relayed.
+func TestNetChangeTimers(t *testing.T) {
+	h := newHarness(t, 64, true)
+	a, b := payload(800, 15), payload(800, 16)
+	gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
+		switch i {
+		case 3:
+			h.directUp()
+			h.move("direct")
+		case 10:
+			h.netchange()
+			h.expire()
+		}
+	})
+	checkBytes(t, "server", gs, a, es)
+	checkBytes(t, "client", gc, b, ec)
+	if h.c.Path() != "relay" {
+		t.Fatalf("path %q", h.c.Path())
+	}
+}
+
 // AllDelivered: the relay dies while the session is direct (the session
 // stays); later the relayed path is back and the direct one dies.
 func TestAllDeliveredRelayRestart(t *testing.T) {
