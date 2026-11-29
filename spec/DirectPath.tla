@@ -77,6 +77,18 @@
 (* reset before R holds the proof is the handshake's failure (a TLS error, *)
 (* the agent's bound), not this layer's: not modelled.                     *)
 (*                                                                         *)
+(* Early candidates (lane FASTDIRECT): the client sends its candidates   *)
+(* with its control exchange's first message and the agent its own with   *)
+(* its first reply, so both ends punch at once, in parallel with the       *)
+(* session's handshake (Offer is not ordered after the proof: it never     *)
+(* was). The first message carries what is known then, a cached address   *)
+(* check included, which may name an address nobody holds any more         *)
+(* ("gone"); the fresh answers follow while the punch runs (Trickle: the   *)
+(* peer's candidate joins it). The relayed path carries the bytes until   *)
+(* the direct one is verified; a move still waits for the verified path    *)
+(* (mutant "move-unconfirmed": a stream on a path still probing) and for  *)
+(* the proof (mutant "move-before-proof", DirectPathEarly.cfg).            *)
+(*                                                                         *)
 (* The applications (lane DIRECTCLOSE, AppSteps): R's application reads    *)
 (* the bytes R took (got), waits in a Read when there is none (rBlocked),  *)
 (* and may close its end at any time (RClose: net.Conn's Close). A Close   *)
@@ -121,6 +133,7 @@ CONSTANTS
     Proof,    \* bytes R must hold before it takes an OPEN (decider S): the handshake; 0: none
     AppSteps, \* TRUE: R's application's reads and close are modelled (lane DIRECTCLOSE)
     MaxVanish, \* 0 or 1: whether an end's process may vanish
+    Early,    \* candidates in the exchange's first messages, a cached one possibly stale (lane FASTDIRECT)
     Mutant    \* "none" or a bug put back (spec-mutants); "ack-on-receipt":
               \* R counts the END once it took it, before its application
               \* read it (pathswitch before lane ENDACK); "close-took-end":
@@ -213,7 +226,7 @@ Init ==
 \* R's caller holds the session's proof (the other direction, decider R, is
 \* complete already)
 Proved == decider = "R" \/ rcvd >= Proof
-Usable(p) == IF p = "relay" THEN relayUp ELSE dir.s = "up"
+Usable(p) == IF p = "relay" THEN relayUp ELSE dir.s = "up" \/ (Mutant = "move-unconfirmed" /\ dir.s = "probing")
 Cur == IF decider = "S" THEN sEp ELSE rEp     \* the decider's stream
 \* the positions S may send: its bytes, and the END once it wrote them all
 Sendable == IF hi = Total THEN Total + 1 ELSE hi
@@ -252,6 +265,16 @@ Offer(h) ==
     /\ dir.s \in {"none", "down"} /\ punches < MaxPunch
     /\ dir' = [s |-> "probing", h |-> h, a |-> IF h = "peer" THEN addr ELSE 0] /\ punches' = punches + 1
     /\ UNCHANGED <<decider, st, d, k, moves, sends, relayUp, dies>> /\ UNCHANGED <<sVars, rVars, endVars>>
+    /\ UNCHANGED closeVars /\ UNCHANGED rbVars
+\* The holders an offer may name: with Early also a cached address nobody
+\* holds now.
+Holders == {"peer", "rogue"} \cup (IF Early THEN {"gone"} ELSE {})
+\* Trickle (Early): the peer's fresh candidate joins a punch whose first
+\* ones name another holder (a stale cached one, a forged one).
+Trickle ==
+    /\ Early /\ dir.s = "probing" /\ dir.h # "peer"
+    /\ dir' = [dir EXCEPT !.h = "peer", !.a = addr]
+    /\ UNCHANGED <<decider, st, d, k, moves, sends, relayUp, dies, punches>> /\ UNCHANGED <<sVars, rVars, endVars>>
     /\ UNCHANGED closeVars /\ UNCHANGED rbVars
 \* An address changed (the agent's or the client's): the new network decides.
 Changed == rebinds > 0 \/ cnet > 0
@@ -693,7 +716,7 @@ CloseGiveUp ==
     /\ UNCHANGED closeVars
 
 Next ==
-    \/ \E h \in {"peer", "rogue"} : Offer(h)
+    \/ \E h \in Holders : Offer(h) \/ Trickle
     \/ Verify \/ Refuse \/ Revive \/ Rebind \/ RePunch
     \/ NetChange \/ ReCheck \/ ReCheckStorm \/ Expire
     \/ \E p \in Paths : Die(p) \/ Fallback(p) \/ Move(p)
@@ -817,6 +840,8 @@ CloseBounded ==
 \* Witnesses (spec-mutants: TLC must violate each).
 \* every byte delivered, the last ones on the direct path
 WitnessDirect == ~(rcvd = Total /\ st[rEp].path = "direct")
+\* Early: the direct path verified while the proof is not yet acknowledged,
+WitnessEarly == ~(Early /\ decider = "S" /\ dir.s = "up" /\ acked < Proof)
 \* direct, then back on the relay, every byte delivered
 WitnessFallback == ~(rcvd = Total /\ st[rEp].path = "relay" /\ \E e \in DOMAIN st : st[e].path = "direct" /\ e < rEp)
 \* a byte sent twice (on two streams), delivered once

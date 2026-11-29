@@ -352,6 +352,7 @@ CONSTANTS
     Proof = 0
     AppSteps = TRUE
     MaxVanish = 0
+    Early = FALSE
     Mutant = "none"
 INIT TraceInit
 NEXT TraceNext
@@ -546,7 +547,7 @@ check | invariants)
 			tlcrun "$work/$cfg"
 		done
 	}
-	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty HopHold HopHoldSeq HopHoldConc EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges"
+	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathEarly DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty HopHold HopHoldSeq HopHoldConc EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges"
 	models() {
 		# PoolDrain (Min 2: a Drain failing halfway) and QuicWatchStops (two
 		# short stops, ~10 s) only in full: their mutants are CI's.
@@ -844,6 +845,13 @@ mutants)
 	# Lane DIRECTSTALL: a move before the agent acknowledged the client's
 	# handshake (the token's key) stalls the session.
 	job mutant DirectPathProof.cfg 'Mutant = "none"' 'Mutant = "move-before-proof"' DirectPath.tla
+	# Lane FASTDIRECT: early candidates (the punch beside the handshake, a
+	# stale cached candidate); a move onto a path not yet verified, a move
+	# before the proof.
+	for m in move-unconfirmed move-before-proof; do
+		job mutant DirectPathEarly.cfg 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
+	done
+	job witness DirectPathEarly.cfg WitnessEarly DirectPath.tla
 	# Lane DIRECTCLOSE: a Close that leaves a Read waiting, one that waits
 	# for a vanished peer (the detach bound), a reset that drops the bytes
 	# an end took (relay PIPEMATRIX defect 1). Lane ENDACK: the END

@@ -3260,6 +3260,32 @@ the change) and the NAT lab's (`nfltr-netchange`). Traced:
 `TestNetChangeTimers` (`NetChange`, `Expire`, `Revive`): the harness
 holds the client's fallback until the notice.
 
+Early candidates (lane FASTDIRECT, 2026-11-29; the design is nfltr
+docs/decisions/iroh-lab-2026-11-29.md "Lane FASTDIRECT", before any
+code). The client sends its candidates with its control exchange's first
+message and the agent its own with its first reply, so both ends punch
+at once, beside the session's handshake. The spec never ordered `Offer`
+after the proof (a pair already direct when the session starts was
+always allowed), so the order the code now takes was already in the
+state space; `Early` adds what the first message cannot know: an
+address check cached from before may name an address nobody holds now
+(`Offer("gone")`, refused like a forged holder: `Verify` needs the
+peer), and the fresh candidate joins the punch while it runs (`Trickle`,
+no new exchange). The relayed path carries the bytes until the direct
+one is verified and the proof acknowledged. `DirectPathEarly.cfg`
+(`DirectPathProof.cfg`'s 2 bytes, window 2, `Proof` 1, one move, with two
+offers and `Early`): 234,961 distinct states, depth 38, 61 s with
+liveness; every invariant, `AllDelivered` and `CloseEnds` hold.
+`-coverage 1`: `Trickle` is taken (136,083 times) and adds no distinct
+state: a stale first candidate joined by the peer's is the state a
+fresh offer reaches, which is the claim (punching from what is known
+loses nothing). Mutants on it: `move-unconfirmed` (a stream opened on a
+direct path still probing: `TokenFresh`, 3 states; with a stale or
+forged holder `OnlyPeer`) and `move-before-proof` (the early punch
+tempts a move before the agent acknowledged the handshake:
+`AllDelivered`, `CloseEnds`, 9). Witness `WitnessEarly`: the direct path
+verified while the proof is not yet acknowledged (3 states).
+
 The window auto-tuned (lane LINKLEFT, 2026-11-22; the design before
 any code). pathswitch's window was fixed (`Config.Window`; relay
 `client/agent` `directMaxWindow`, 64 MiB): a sender keeps up to W bytes
