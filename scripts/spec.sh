@@ -1151,6 +1151,9 @@ traces)
 		else
 			echo "join $(basename "$t"): REJECTED"
 			grep -E -B2 -A6 'unknown event|Error' "$t.out" | head -12
+			tail -5 "$t.out"
+			echo "the trace (TLC took no step past some line):"
+			head -60 "$t"
 			exit 1
 		fi
 	done
