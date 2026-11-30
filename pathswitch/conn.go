@@ -322,6 +322,17 @@ func (c *Conn) Dropped() bool {
 	return c.rLost
 }
 
+// PeerEnded reports whether the peer's END came (this end took it): the
+// peer's direction is over, so this end's Close ends the session without
+// waiting on the peer. A caller that ends the transport after its Close
+// waits for Done first, else its ACK of that END may not go out and the
+// peer's Close fails (relay's direct conn: lane CATRELIABLE).
+func (c *Conn) PeerEnded() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rEnd
+}
+
 func (c *Conn) closeRead() {
 	if c.rShut {
 		return
@@ -964,9 +975,18 @@ func (c *Conn) more(ps *pstream, b []byte) []byte {
 	return b
 }
 
-// frame appends to b the ACK, DATA or END ps may send now, if any (spec
-// Ack, Send, SendEnd).
+// frame appends to b the END, ACK or DATA ps may send now, if any (spec
+// SendEnd, Ack, Send). An END due goes before an ACK due: a Close
+// (CloseWrite, then CloseRead) sends its END ahead of its ACK of the
+// peer's END, so the peer has this end's END (PeerEnded) once its
+// WaitAcked of its own END returns, and waits for Done before it drops the
+// stream (relay's direct conn: lane CATRELIABLE).
 func (c *Conn) frame(ps *pstream, b []byte) ([]byte, bool) {
+	if !c.sWait && c.closed && c.nxt == c.hi {
+		c.nxt++
+		c.trace("SendEnd", c.end(c.client), ps.epoch, 0, "")
+		return appendCount(b, fEnd, c.hi), true
+	}
 	if c.ackDue() {
 		c.rAck = c.ackPos()
 		c.trace("Ack", c.end(c.client), ps.epoch, c.rAck, "")
