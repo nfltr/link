@@ -164,8 +164,8 @@ func TestHopHoldTraceEventsMapped(t *testing.T) {
 	}
 	var code []string
 	on := read("trace_on.go")
-	for _, m := range regexp.MustCompile(`"ev": "([A-Za-z]+)"`).FindAllStringSubmatch(on, -1) {
-		code = append(code, m[1]) // traceHopRead's
+	for _, m := range regexp.MustCompile(`traceLine\(hopPath, map\[string\]any\{"ev": "([A-Za-z]+)"`).FindAllStringSubmatch(on, -1) {
+		code = append(code, m[1]) // traceHopRead's (traceCopy's Copy is Join's only)
 	}
 	chain := read("chain.go")
 	for _, e := range strings.Split(list[1], ", ") {

@@ -15,6 +15,7 @@ type traceState struct{}
 
 func traceStart(*joint)                                           {}
 func traceJoin(*joint, string, int)                               {}
+func traceCopy(*joint) bool                                       { return false }
 func traceClient(*joint, net.Conn) bool                           { return false }
 func traceJC(*joint, string, string, any)                         {}
 func traceToClient(*joint, int) bool                              { return false }

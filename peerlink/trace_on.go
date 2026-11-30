@@ -178,6 +178,26 @@ func traceJoin(j *joint, ev string, n int) {
 	}
 }
 
+// traceCopy logs a write's Copy before the write is issued, so no step of
+// another goroutine's (the client's Lost: watch, the other direction's
+// abort) lands between the bytes reaching the session and their Copy
+// line. A Copy logged after the write returned could follow a Lost taken
+// meanwhile, an order Join.tla forbids (Copy needs d0 = "run"). False, and
+// nothing logged, once Lost was: wrote logs the Copy of any bytes the
+// write still took, after the Lost, and the trace is rejected.
+func traceCopy(j *joint) bool {
+	t := j.tr
+	traceMu.Lock()
+	defer traceMu.Unlock()
+	if t.lost {
+		return false
+	}
+	if t.path != "" {
+		traceLine(t.path, map[string]any{"ev": "Copy", "n": 0})
+	}
+	return true
+}
+
 // traceLine appends line to path's file (traceMu held).
 func traceLine(path string, line map[string]any) {
 	b, err := json.Marshal(line)

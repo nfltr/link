@@ -409,22 +409,25 @@ type connWriter struct {
 }
 
 func (w *connWriter) Write(p []byte) (int, error) {
+	logged := traceOn && w.tj != nil && traceCopy(w.tj)
 	n, err := w.c.Write(p)
 	if err != nil {
 		w.err = err
 	}
-	w.wrote(int64(n))
+	w.wrote(int64(n), logged)
 	if traceOn && w.jc != nil {
 		traceJC(w.jc, "D1Copy", "ok", map[bool]int{true: 1, false: 0}[err == nil])
 	}
 	return n, err
 }
 
-func (w *connWriter) wrote(n int64) {
+// wrote counts n bytes written; logged: their Copy was logged before the
+// write (traceCopy).
+func (w *connWriter) wrote(n int64, logged bool) {
 	if n > 0 {
 		w.moved.Add(n)
-		if traceOn && w.tj != nil {
-			traceJoin(w.tj, "Copy", 0)
+		if traceOn && w.tj != nil && !logged {
+			traceJoin(w.tj, "Copy", 0) // after the client's Lost: rejected
 		}
 	}
 	if w.j != nil && n > 0 {
@@ -438,6 +441,7 @@ func (w *connWriter) wrote(n int64) {
 func (w *connWriter) WriteBuffers(b [][]byte) (int64, error) {
 	var n int64
 	var err error
+	logged := traceOn && w.tj != nil && traceCopy(w.tj)
 	if s := native(w.c); s != nil {
 		n, err = linkhook.WriteBuffers(s, b)
 	} else {
@@ -453,7 +457,7 @@ func (w *connWriter) WriteBuffers(b [][]byte) (int64, error) {
 	if err != nil {
 		w.err = err
 	}
-	w.wrote(n)
+	w.wrote(n, logged)
 	if traceOn && w.jc != nil {
 		traceJC(w.jc, "D1Copy", "ok", map[bool]int{true: 1, false: 0}[err == nil])
 	}
