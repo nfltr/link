@@ -290,10 +290,15 @@ func TestWaitAckedLivePeerWithoutProgress(t *testing.T) {
 // spec/EndAckLeg.tla IdleTruth). Before, the Close reset a tail still
 // being acknowledged once Detach passed (lane ENDACKCODE).
 func TestCloseSlowTailNotReset(t *testing.T) {
+	// An ACK comes per 16 KiB frame, 16 sleeps of the slow path: 160 ms
+	// asked, up to 1.7 times that on a loaded Mac under taskpolicy -b
+	// (timer slack). Detach stays well above it and well below the tail:
+	// with 5 ms sleeps and Detach 300 ms a frame outlasted Detach under
+	// load and the Close reset (r97 link make ci, lane R97RED).
 	h := newHarness(t, 256<<10, false)
-	h.c.cfg.Detach = 300 * time.Millisecond
-	h.str[0].sv.r.set(func(p *pipe) { p.slow = 5 * time.Millisecond }) // 256 KiB take about 1.3 s, an ACK every 16 KiB frame (80 ms)
-	if err := h.s.CloseWrite(); err != nil {                           // the peer sends nothing
+	h.c.cfg.Detach = time.Second
+	h.str[0].sv.r.set(func(p *pipe) { p.slow = 10 * time.Millisecond }) // 256 KiB take at least 2.6 s
+	if err := h.s.CloseWrite(); err != nil {                            // the peer sends nothing
 		t.Fatal(err)
 	}
 	tail := payload(256<<10, 7)
@@ -308,7 +313,10 @@ func TestCloseSlowTailNotReset(t *testing.T) {
 	err := h.c.err
 	h.c.mu.Unlock()
 	if !errors.Is(err, io.ErrClosedPipe) {
-		t.Fatalf("Close after %v ended with %v, want the clean end (Detach is 300 ms, the tail was acknowledged throughout)", time.Since(start), err)
+		t.Fatalf("Close after %v ended with %v, want the clean end (Detach is 1 s, the tail was acknowledged throughout)", time.Since(start), err)
+	}
+	if d := time.Since(start); d <= h.c.cfg.Detach {
+		t.Fatalf("Close returned after %v, within Detach: the tail was not slow enough to test the bound", d)
 	}
 	if b := <-rs; !bytes.Equal(b, tail) {
 		t.Fatalf("the peer read %d of %d bytes", len(b), len(tail))
