@@ -1041,7 +1041,8 @@ mutants)
 	# other one.
 	endfixture() {
 		st=0
-		TLC_WORKERS=1 $1 "$PWD/$2" >"$jw/m.out" 2>&1 || st=$?
+		case $2 in /*) f=$2 ;; *) f=$PWD/$2 ;; esac
+		TLC_WORKERS=1 $1 "$f" >"$jw/m.out" 2>&1 || st=$?
 		case $(basename "$2"):$st in
 		*-ok*:0) echo "$(basename "$2"): accepted, as expected" ;;
 		*-ok*:*) echo "$(basename "$2"): rejected"; tail -10 "$jw/m.out"; return 1 ;;
@@ -1101,6 +1102,15 @@ mutants)
 	for f in spec/traces/ackfreq-*.ndjson; do job endfixture aftrace "$f"; done
 	for f in spec/traces/ackranges-*.ndjson; do job endfixture artrace "$f"; done
 	for f in spec/traces/autowin-*.ndjson; do job endfixture awtrace "$f"; done
+	# A long trace: TraceAutoWindow's NextRead recursed a Java frame a line
+	# and overflowed TLC's stack at 7621 lines (link 1928587db94c); here an
+	# update and 10000 lines to the next read, accepted.
+	{
+		printf '{"ev":"Up","max":16,"n":4}\n{"ev":"Send","n":4}\n{"ev":"Data","n":4}\n{"ev":"Read","n":4}\n{"ev":"Update","n":12}\n'
+		awk 'BEGIN { for (i = 0; i < 10000; i++) print "{\"ev\":\"Hear\",\"n\":12}" }'
+		echo '{"ev":"Read","n":0}'
+	} >"$work/autowin-ok-long.ndjson"
+	job endfixture awtrace "$work/autowin-ok-long.ndjson"
 	wait
 	fail=0
 	i=0

@@ -33,11 +33,13 @@ VARIABLES l, lread
 
 E == Log[l]
 
-\* The n of the first Read line after line i (0: none).
-RECURSIVE ReadAfter(_)
-ReadAfter(i) ==
-    IF i > Len(Log) THEN 0 ELSE IF Log[i].ev = "Read" THEN Log[i].n ELSE ReadAfter(i + 1)
-NextRead == ReadAfter(l + 1)
+\* The n of the first Read line after line l (0: none). A set, not a
+\* recursion down the lines: that took a Java frame a line and overflowed
+\* TLC's stack on a 7621-line trace (link 1928587db94c spec-traces). TLC
+\* enumerates a set of integers in order, so the CHOOSE stops at the first.
+NextRead ==
+    LET I == {i \in (l + 1)..Len(Log) : Log[i].ev = "Read"}
+    IN IF I = {} THEN 0 ELSE Log[CHOOSE i \in I : \A j \in I : i <= j].n
 
 \* Send: a STREAM frame ending at n (a resend ends at or below sent).
 TSend ==
