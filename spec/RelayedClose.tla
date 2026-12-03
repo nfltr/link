@@ -19,13 +19,13 @@
 (* failed session fails, leaves C's abort to the other direction while    *)
 (* that one runs (held), so the abort never overtakes the tail.           *)
 (*                                                                         *)
-(* The far end's program (lane ENDACK): C acknowledges the end only once   *)
+(* The far end's program: C acknowledges the end only once   *)
 (* its application read it (CEnd's io.EOF), or closed the session whole   *)
 (* after reading every byte (ackAtClose); never at its Mux's receipt of   *)
 (* the FIN, after which C's application may still fail (CReset: pipe      *)
 (* TestReceiverStopsAfterArrival, docs/reliability.md defect 5).          *)
 (*                                                                         *)
-(* Progress bound (lane RELAYCLOSE, V1READY's finding): a far end that    *)
+(* Progress bound (V1READY's finding): a far end that    *)
 (* answers the link's pings but never acknowledges (mute) holds no wait   *)
 (* past the idle bound: a wait (A's Close, J's onward one) gives up N s   *)
 (* after its last progress (the session's bytes acknowledged advancing),  *)
@@ -37,10 +37,10 @@ CONSTANTS
     K,       \* A's bytes
     Mutant   \* "none"; "ack-on-receipt": C's Mux acknowledges the FIN it
              \* received, before C's application read it (link's far end
-             \* before lane ENDACK); "close-before-ack": Close returns once the FIN is
+             \* before); "close-before-ack": Close returns once the FIN is
              \* buffered (the code before: an accepted relayed Conn's Close
              \* returned at once); "relay-read-ack": J acknowledges A's end
-             \* once its own Mux read it (a Sync's pong, lane RELAYCLOSE's
+             \* once its own Mux read it (a Sync's pong, the
              \* first fix: pipe TestRelayedEndDropAfterLastByte);
              \* "ack-lost-hang": Close waits for the endack only, not for
              \* the connection's end; "sync-hang": J's onward wait ignores
@@ -61,13 +61,13 @@ CONSTANTS
              \* Reset) waits for an endack (link v0.12.19: closeWrite
              \* registered the wait after the Reset had ended the waits);
              \* "close-acks": a whole close ends a wait for the end clean
-             \* (link's closeAckErr before lane ENDACKTRUTH: C's close before
+             \* (link's closeAckErr before: C's close before
              \* A's FIN reached it ended J's onward wait nil, and J's Close
              \* of A's session acknowledged an end it never passed on);
              \* "close-resets": J's clean close of A's session (C closed
              \* whole first) fails A's Close also when A wrote nothing
-             \* (closeAckErr, closedFirst after lane ENDACKTRUTH: relay-core
-             \* TestConnIsANetConn/BasicIO; lane PIPERESET2;
+             \* (closeAckErr, closedFirst after: relay-core
+             \* TestConnIsANetConn/BasicIO;
              \* RelayedCloseEmpty.cfg)
 
 VARIABLES
@@ -258,7 +258,7 @@ D1End ==
 \* whole close, or, once both halves of A's session passed (C's end went
 \* to A, A's FIN came: no CLOSE goes), an answer to A's end: a reset, or
 \* for an end that carried no byte its acknowledgement (link Session.Close
-\* on a hop, Session.got; lane PIPERESET2).
+\* on a hop, Session.got).
 CloseAnswers ==
     IF Mutant = "close-acks" THEN {"eack"}
     ELSE IF ~jfin THEN {"close"}
@@ -269,7 +269,7 @@ CloseAnswers ==
 \* held one) as C's abort. C's whole close before it held A's end: J's
 \* onward wait (or its copy onto C, whose writes now fail) ends with an
 \* error, and J ends A's session so that A's Close says so: an error,
-\* never an acknowledgement (lane ENDACKTRUTH; link closeAckErr, Session.Close
+\* never an acknowledgement (link closeAckErr, Session.Close
 \* on a hop).
 JAck ==
     /\ ~gone /\ fromC # <<>>
@@ -313,7 +313,7 @@ D0CFail ==
 \* d0: C's byte onto A's failed session fails; C's abort waits for d1
 \* while d1 still copies (run). Once d1 passed the FIN on (sync), the abort
 \* goes at once, behind the FIN, and ends d1's onward wait (link joint.ended:
-\* cutLater holds only while the other direction runs; lane LINKTRACE2,
+\* cutLater holds only while the other direction runs;,
 \* the recorder's TestEndAckCutThenTheFarEndWrites).
 D0Fail ==
     /\ ~gone /\ cw /\ d0 = "run" /\ jfail
@@ -429,8 +429,7 @@ NoSilentLoss == cend = "eof" => crd = K
 CloseTruth == ret = "clean" => ((cfin /\ crd + cq = K) \/ (aw = 0 /\ cend = "closed"))
 
 \* A clean Close only once C's application took the whole stream: it read
-\* every byte and io.EOF, or closed whole after reading every byte (lane
-\* ENDACK); C's later failure cannot make it a lie.
+\* every byte and io.EOF, or closed whole after reading every byte; C's later failure cannot make it a lie.
 ReadTruth == ret = "clean" => ((cfin /\ crd = K /\ cend \in {"eof", "closed"}) \/ (aw = 0 /\ cend = "closed"))
 
 \* J's clean close fails no Close of an empty stream: an error there only

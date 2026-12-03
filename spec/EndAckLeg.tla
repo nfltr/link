@@ -1,6 +1,6 @@
 ------------------------------ MODULE EndAckLeg ------------------------------
 (* One leg's end acknowledgement, per transport (spec/README.md "One leg's *)
-(* end acknowledgement", lane ENDACK2D): a sender S writes K bytes and its *)
+(* end acknowledgement"): a sender S writes K bytes and its *)
 (* half close and waits; the receiver R acknowledges the end once it holds *)
 (* every byte and the FIN in order. RelayedClose.tla and HopHold.tla model  *)
 (* each leg as a FIFO whose far end acknowledges on in-order receipt; this  *)
@@ -15,8 +15,8 @@
 (*           which is not ordered with the session's stream, so a          *)
 (*           RESET_STREAM of the session may arrive before it; the receiver *)
 (*           sends its later failure on the control stream too ('A'), its   *)
-(*           clean whole close as 'C' 'A' (lane QUICEND).                   *)
-(* The far end's program (lane ENDACK): on link and QUIC R acknowledges   *)
+(*           clean whole close as 'C' 'A'.                   *)
+(* The far end's program: on link and QUIC R acknowledges   *)
 (* the end only once its application read it (Read's io.EOF, REof), or     *)
 (* on link closed the session whole after reading every byte (ackAtClose: *)
 (* a reader that knows the stream's length); never at the transport's     *)
@@ -33,7 +33,7 @@ CONSTANTS
     Kind,    \* "link", "grpc", "tcp", "quic"
     Mutant   \* "none"; "ack-on-receipt": R acknowledges once its transport
              \* holds the end in order, before its application read it
-             \* (link's far end and pathswitch before lane ENDACK: the
+             \* (link's far end and pathswitch before: the
              \* application could still fail and S's Close said clean);
              \* "ack-at-write": S's wait returns once its end is
              \* written (quiclink's CloseWrite, the relay's TCP visitor leg
@@ -48,13 +48,13 @@ CONSTANTS
              \* (pathswitch Conn.Close today: waitHeard(Detach) with no stall
              \* bound); "close-acks": R's whole close acknowledges the end
              \* whatever it holds (quiclink's 'E' at Close; link's
-             \* closeAckErr before lane ENDACKTRUTH: a peer's clean whole
+             \* closeAckErr before: a peer's clean whole
              \* close ended the wait nil); "close-resets": R's clean whole
              \* close ends the wait with an error also when S wrote nothing
-             \* (link's closeAckErr and closedFirst after lane ENDACKTRUTH:
+             \* (link's closeAckErr and closedFirst after:
              \* relay-core TestConnIsANetConn/BasicIO, whose second Close
-             \* read a reset; lane PIPERESET2; on QUIC quiclink's 'A' at a
-             \* clean Close, which said no clean close: lane QUICEND)
+             \* read a reset; on QUIC quiclink's 'A' at a
+             \* clean Close, which said no clean close)
 
 VARIABLES
     sw,      \* bytes S wrote
@@ -162,8 +162,7 @@ RFail ==
 \* reached R): the end is not known delivered (as a TCP close with data
 \* unread is an RST). QUIC: quiclink Session.Close says 'C' 'A' on the
 \* control stream (STOP_SENDING; a Reset's is a bare 'A'); link: the CLOSE
-\* frame; S's wait reads either as an error (closeAckErr: ErrReset, lane
-\* ENDACKTRUTH) unless the stream carried no byte (EmptyClosed). With the mutant the
+\* frame; S's wait reads either as an error (closeAckErr: ErrReset) unless the stream carried no byte (EmptyClosed). With the mutant the
 \* close acknowledges ('E'; link's closeAckErr before: a clean whole close
 \* ended the wait nil). A mute R closes too: its Close still ends the wait.
 RClose ==
@@ -238,7 +237,7 @@ TypeOK ==
 AckTruth == ret = "clean" => (InOrder \/ (rclosed /\ sw = 0))
 
 \* On link and QUIC a clean end only once R's application took the whole
-\* stream (lane ENDACK; pipe spec/Pipe.tla CleanExit's assumption).
+\* stream (pipe spec/Pipe.tla CleanExit's assumption).
 ReadTruth == (ret = "clean" /\ Kind \in AppKinds) => (Took \/ (rclosed /\ sw = 0))
 
 \* R's clean whole close fails no wait of an empty stream (link, quic): an

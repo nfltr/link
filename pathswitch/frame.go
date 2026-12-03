@@ -79,7 +79,7 @@ func readFrame(r *bufio.Reader, buf *[]byte) (frame, error) {
 		if n == 0 || n > maxFrame {
 			return f, fmt.Errorf("%w: DATA of %d bytes", ErrProtocol, n)
 		}
-		if int(n) <= r.Size() { // in r's buffer, not copied out (lane RECVCPU; TestReadFrameDataInPlace)
+		if int(n) <= r.Size() { // in r's buffer, not copied out (TestReadFrameDataInPlace)
 			p, err := r.Peek(int(n))
 			if err != nil {
 				if err == io.EOF && len(p) > 0 {

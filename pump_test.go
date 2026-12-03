@@ -180,7 +180,7 @@ func (f failWriter) Write([]byte) (int, error) { return 0, f.err }
 // tail a Read left before Pump goes first to the pump's writer, then the
 // rest, in order (spec/SessionRead.tla, SessionReadPump.cfg, mutant
 // read-beside-pump: the code before let that Read leave a tail the
-// drain's next run wrote after newer bytes; lane LINKTRACE2).
+// drain's next run wrote after newer bytes).
 func TestSessionReadAfterPumpRefused(t *testing.T) {
 	s, p := openPair(t, v2cfg, v2cfg)
 	if _, err := p.Write([]byte("abcdef")); err != nil {
@@ -219,8 +219,7 @@ func TestSessionReadAfterPumpRefused(t *testing.T) {
 // Pump while a WriteTo runs, or a second Pump, ends at once with
 // errCopied, the session's bytes all the first one's (spec/SessionRead.tla,
 // SessionReadPumpWriteTo.cfg, mutant writeto-beside-pump: the code before
-// let both pop the queue, the joined session missing bytes; lane
-// SESSIONAPI).
+// let both pop the queue, the joined session missing bytes).
 func TestSessionWriteToBesidePumpRefused(t *testing.T) {
 	refused := func(t *testing.T, s *Session) {
 		t.Helper()

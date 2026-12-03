@@ -38,12 +38,11 @@ every benchmark of link, pathswitch and quiclink with `-benchmem -count 6`
 cpu, heap, mutex and block profiles and the goroutine (debug=2) and
 goroutine-leak profiles of what it left once it ended
 (`<module>.<Benchmark>.*`, the totals in `summary.txt`); it runs at each
-v1+ tag on the Mac, into `~/nfltr-evidence/profiles/<date>-<lane>/link@<sha>/`.
+v1+ tag on the Mac.
 Every run writes a `manifest.json` (repo, sha, series: the commit's v1+
 tag or `pre-freeze`, Go, machine, load average at start and end, command,
 date; its test is `make test-perf`). The evidence of this work is
-under `~/nfltr-evidence/profiles/2026-10-17-link-perf/` on the operator's
-machine:
+kept on the operator's machine:
 
 - `link@ecb8130/profile/`: the baseline profiles (v0.10.8 plus the
   benchmarks);
@@ -156,8 +155,7 @@ user-space copies 1 %.
   messages, `Session.Read` -> `releaseData`).
 - **Gain**: allocations per message, 64 B: 2 -> 1; 64 KiB: 1 -> 0; a held
   64-byte echo: 4 -> 2 (TCP, 1 and 8 sessions; deterministic). Time within
-  the noise of that run (load average 7.5-8.3). Evidence:
-  `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@22a040c/ab-P1/`.
+  the noise of that run (load average 7.5-8.3).
 - **Guarantee at risk**: none of the protocol's; a buffer must go back
   only once nothing references it, as before (the same call sites).
   `go test -race` (`sync.Pool` drops items at random under the race
@@ -178,7 +176,7 @@ user-space copies 1 %.
   64-byte messages).
 - **Gain**: bytes allocated per 64-byte message, 8 sessions: 138 -> 86 (the
   rest: the payload's buffer, gone with P3); time -5 % geomean, within the
-  noise. Evidence: `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@ee36fee/ab-P2/`.
+  noise.
 - **Guarantee at risk**: FIFO order and the byte limit (`Push` waits at
   `limit`): the bytequeue tests and `-race`.
 - **Guard**: `TestQueueReusesItsArray` (0 allocations per push and pop
@@ -224,8 +222,7 @@ user-space copies 1 %.
   (64 B +37 %, 1 KiB +25 %): with the receiver no longer busy in reads it
   idles between messages, and the sender's yield before each write (P4)
   became a scheduler round trip; P4 removes it, and the net change from
-  v0.10.8 is -15 % (faster) for that case. Evidence:
-  `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@4b68fec/ab-P3/` (load average 7.7-8.0).
+  v0.10.8 is -15 % (faster) for that case (load average 7.7-8.0).
 - **Guarantees at risk, and the tests that held**:
   - the wire: `testdata/v2_session.golden` and the wire vectors are read
     through the new path byte for byte (`TestV2Golden`, `TestChainGolden`, `TestWireVectors`);
@@ -273,8 +270,7 @@ user-space copies 1 %.
   connection that one session writes on writes at once.
 - **Gain**: one session, TCP: 64 B 2.95 us -> 2.27 us per message (-23 %),
   1 KiB 2.83 us -> 2.20 us (-22 %); 8 sessions at GOMAXPROCS 1 and 10
-  unchanged (no significant change, as intended). Evidence:
-  `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@fb3e5c3/ab-P4/` (`PERF_CPU=1,10`).
+  unchanged (no significant change, as intended) (`PERF_CPU=1,10`).
 - **Guarantee at risk**: coalescing on a busy CPU, and fairness between
   sessions. Never yielding is 5x slower for 8 sessions at GOMAXPROCS 1
   (each sender writes its own frame); with this rule 8 sessions keep
@@ -300,7 +296,7 @@ user-space copies 1 %.
   the network.
 - **Gain**: 64 B, 8 sessions, TCP: 286 ns -> 219 ns per message (-24 %),
   writes of the connection per message 0.028 -> 0.018 (the batches are
-  fuller). Evidence: `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@68b35fc/ab-P5/`.
+  fuller).
 - **Guarantee at risk**: write deadlines (`TestWriteDeadline`,
   `TestWriteDeadlineStuckNetwork`), the
   turn-taking of senders waiting for room (`TestSessionsTakeTurnsOnASlowConn`),
@@ -320,7 +316,6 @@ user-space copies 1 %.
   it sends (`autoAccept`), or it opened the session.
 - **Gain**: one acquisition of the shared credit lock fewer per Write
   (by construction); time within the noise of its run (load average 9-14).
-  Evidence: `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@b6000b3/ab-P6/`.
 - **Guarantee at risk**: answers (an accepter's first frame is preceded
   by its ACCEPT): `TestChain*`, and `TestConnSendsAnswerPeerOpens`, which drives
   `Conn.SendData` (still checked).
@@ -340,8 +335,7 @@ user-space copies 1 %.
   the next read takes at most 512 bytes (header and sid).
 - **Gain**: at most 506 bytes copied twice per 64 KiB frame instead of
   2 KiB; reads per message unchanged (2 per 64 KiB frame on TCP). Time
-  within the noise of its run (load average 11-16). Evidence:
-  `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@1fd57b5/ab-P7/`.
+  within the noise of its run (load average 11-16).
 - **Guarantee at risk**: as P3 (the same tests).
 - **Don't undo**: keep the boundary read short after a long frame.
 
@@ -360,7 +354,7 @@ user-space copies 1 %.
   at the base commit), 45 % of the CPU in `frameLocked`'s waits and 70 %
   of the mutex profile's contention (`sync.(*Cond).Wait` re-taking the
   write lock); the write syscalls were 15 % of the CPU. link moved 2.4
-  GiB/s there. Profiles at the base: `~/nfltr-evidence/profiles/2026-10-29-LINK64/link@7812759/base-profile/`.
+  GiB/s there.
 - **What it does now**: each parked goroutine has a waiter of its own
   (a channel of capacity 1, reused: no allocation per wait). A served
   ticket wakes its holder only; the end of a write wakes the holder of
@@ -376,9 +370,7 @@ user-space copies 1 %.
   40 ms RTT, held and fresh echo, open rate and idle heap per stream: no
   significant difference. Over all 8 passes the same: 2.32 -> 7.30 GiB/s
   (p=0.005), the rest `~`. After the change the CPU of that benchmark is
-  84 % write and read syscalls. Evidence:
-  `~/nfltr-evidence/profiles/2026-10-29-LINK64/link@1d4804e/` (`ab-defaults/`,
-  `ab-perf/`).
+  84 % write and read syscalls.
   `BenchmarkThroughput` (TCP, one way, `scripts/perf.sh ab`, 8 runs
   alternating, load average 10-73): 64 sessions, 64 KiB 2.53 -> 6.67
   GiB/s (+163 %), writes of the connection per message 0.58 -> 0.35;
@@ -430,7 +422,7 @@ trip. A scheduler trace of 20,000 held echoes
 (`go tool trace -pprof=sched`) puts 85 % of all scheduling delay on that
 `Broadcast`, about 2 µs per handoff: the reader waits while the receive
 loop finishes its next read of the connection and parks. That is the
-~6 µs link adds. Evidence: `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@f2796a7/latency-trace-held/`.
+~6 µs link adds.
 `held-mixed` adds the writer's yield (P4) on each side: +2 wakeups, and
 no significant change in p50.
 
@@ -440,11 +432,9 @@ no significant change in p50.
   read ahead* (`runtime.Gosched` in `Mux.Serve`), so the woken reader
   runs on that thread at once: p50 unchanged (held 20.3 -> 19.7 µs, ~),
   +2 wakeups per round trip, 4 KiB on 8 sessions -32 % throughput.
-  Evidence: `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@f2796a7/latency-gosched-after-delivery/`.
 - *Let a reader spin (up to 50 µs, yielding) before it parks*, so data
   that arrives meanwhile needs no wakeup: p50 20 -> 34-50 µs (the
-  spinners take the CPU the receive loops need). Evidence:
-  `~/nfltr-evidence/profiles/2026-10-17-link-perf/link@f2796a7/latency-reader-spin/`.
+  spinners take the CPU the receive loops need).
 - *Hand the connection's read to the waiting session reader* (a
   leader/follower receive: the reader that waits reads the connection
   itself and is woken by the network poller): the only design that
@@ -463,8 +453,7 @@ interface the Session satisfies through an unexported type instead of a
 closure, and the session id is formatted on the stack: a fresh session's
 open, echo and close takes 22 -> 18 allocations (2.00 -> 1.87 KiB).
 Median latency did not move (8 interleaved runs: TCP fresh p50 28.1 ->
-28.5 µs, answered 44.3 -> 44.1 µs, both ~; evidence
-`~/nfltr-evidence/profiles/2026-10-17-link-perf/link@7df91b4/ab-P8-latency/`).
+28.5 µs, answered 44.3 -> 44.1 µs, both ~).
 Re-measured on v0.10.12 (7df91b4 cherry-picked, 8 interleaved runs,
 benchstat): `fresh` and `fresh-answered` sec/op and p50 ~ (p=0.38,
 0.28, 0.65, 0.13), and the open rate with 32 goroutines opening, echoing
@@ -487,11 +476,10 @@ stays zero-copy. `BenchmarkChainThroughput` (hops 1, 2; one session) and
 `BenchmarkChainLatency` (hops 1, 2), the old and new test binaries
 interleaved on a shared machine (load average 12 to 15): no significant
 change in time, bytes or allocations (benchstat p >= 0.24, n = 6; allocs
-per op equal). Evidence:
-`~/nfltr-evidence/profiles/2026-10-31-w1f/link-firstout/` (benchstat.txt).
+per op equal).
 Guard: `TestChainEcho` and peerlink's `TestForwardReportsFirstOut`.
 
-## Credit's wake channel (2026-11-05, lane LINKWAKE, unreleased)
+## Credit's wake channel (2026-11-05, unreleased)
 
 A correctness fix with a gain: a grant now wakes every sender waiting in
 `Credit.Acquire` by closing the session's wake channel (`wakeAll`,
@@ -505,12 +493,11 @@ idle), the old and new test binaries interleaved, n = 6, load average
 (bytes -13 %, p = 0.015), per `ChainOpen` 20.5 -> 18 (bytes -10 %);
 time, throughput and steady-state allocations unchanged (p >= 0.13).
 A sender that waits for credit allocates one channel per wait, which
-does not show in the window-bound throughput runs. Evidence:
-`~/nfltr-evidence/profiles/2026-11-05-LINKWAKE/` (benchstat.txt).
+does not show in the window-bound throughput runs.
 Guard: `TestCreditOpenMakesNoWakeChannel` (an Open allocates its credit
 alone); `TestConcurrentAcquiresShareAGrant` for the fix.
 
-## A session's window grows with the path (2026-11-22, lane RELAYWIN, unreleased)
+## A session's window grows with the path (2026-11-22, unreleased)
 
 A session's window was the hello's for its whole life, so one session
 moved a window per round trip. With `FeatureGrow` (WIRE.md section 7,
@@ -527,15 +514,14 @@ agent's 16 MiB, already the cap) unchanged; the loopback rows within
 noise except upload with 8 sessions -5.8 % (p = 0.045, to rerun at low
 load). `BenchmarkThroughput` (tcp, 64 KiB, 1 and 8 sessions, old and new
 interleaved, Mac): unchanged; window updates per message 0.25 -> 0.03
-(one session's grown window returns credit in larger steps). Evidence:
-`~/nfltr-evidence/relaywin-2026-11-22/` (benchstat-bps.txt). Guard:
+(one session's grown window returns credit in larger steps). Guard:
 `TestWindowGrowsOverALongPath` (the window grows over a 20 ms link, and
 the growth comes back when the session ends), `TestWindowGrowthRule`;
 `BenchmarkRTTThroughput` for the rate. A later edit must not make the
 receive loop send the growth (it waits on no write) or drop the epoch
 rule (a peer's BLOCKED before any data would grow an empty window).
 
-## pathswitch: a writer sends what it may in one Write (2026-11-11, lane PATHPERF, unreleased)
+## pathswitch: a writer sends what it may in one Write (2026-11-11, unreleased)
 
 - **Where**: `pathswitch/conn.go`: `more`, `frame`, `batches`, `writeLoop`.
 - **Why it was slow**: a stream's writer took one frame (at most 16 KiB of
@@ -545,7 +531,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   `BenchmarkPathswitchRelayed` was the scheduler parking and waking threads
   (`pthread_cond_wait`/`signal`); the path layer moved 2.2 GiB/s over a
   session that alone moves 10.1 (the DIRECTPATH2 baseline,
-  `~/nfltr-evidence/profiles/2026-11-11-DIRECTPATH2/`, measured 0.9 against
+  measured 0.9 against
   3.4 before link v0.12.8 and go1.27.4).
 - **What it does now**: once woken, the writer appends every frame it may
   send now (ACK, DATA, END; `frame`, the same choice in the same order as
@@ -568,9 +554,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   (+212 %), 1.26 -> 1.13 MiB/op (-10.5 %), 507 -> 459.5 allocs/op (-9 %);
   `BenchmarkRelayedLinkSession` (link alone) no change (p=0.16). The path
   layer now costs a third of the link session's throughput (6.7 of 10.0
-  GiB/s), not four fifths. Evidence:
-  `~/nfltr-evidence/profiles/2026-11-11-PATHPERF/` (benchstat.txt, ab/,
-  base-profiles/, after-profiles/).
+  GiB/s), not four fifths.
 - **Guarantee at risk**: no byte lost, duplicated or reordered across
   moves, the window, END once, reset reaching both ends: every pathswitch
   test x20 under `-race`, and `make spec-traces` (the traces against
@@ -580,7 +564,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
 - **Don't undo**: no stream `Write` per frame. A new frame kind the writer
   may send at once goes through `frame`, so `more` batches it too.
 
-## quiclink: one connection on a long fat path (2026-11-22, lane LONGFAT, unreleased)
+## quiclink: one connection on a long fat path (2026-11-22, unreleased)
 
 - **Where**: the quic-go fork `v0.63.1-nfltr.10` (`internal/protocol/params.go`
   `MaxCongestionWindowPackets`, `MaxStreamFrameSorterGaps`),
@@ -593,7 +577,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   cap (upstream's 10,000 packets, 12.8-14.5 MB) and the 16 MiB stream and
   pathswitch windows. Helsinki -> Singapore (260 ms, nfltr-send 10 GiB,
   `--connections 1`): 0.355-0.362 Gbit/s; the cap alone lifted 0.345, the
-  windows alone 0.398 (`~/nfltr-evidence/longfat-2026-11-22/`). The fork's
+  windows alone 0.398. The fork's
   simulated path (synctest, 1-2 Gbit/s, 260 ms) the same: 349-367 Mbit/s,
   11.3-11.9 MB in flight, the congestion window at its cap.
 - **What it does now**: the cap is 65,536 packets (95 MB at 1452 bytes:
@@ -624,7 +608,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   of the rate; burst-loss delivers every byte), quiclink
   `TestMaxWindowAutoTunes`, relay client
   `TestDirectSessionWindowCoversALongFatPath`; spec/AutoWindow.tla.
-## quiclink: ACK ranges on a path with more holes than 64 (2026-11-22, lane SPURIOUS, unreleased)
+## quiclink: ACK ranges on a path with more holes than 64 (2026-11-22, unreleased)
 
 - **Where**: the quic-go fork (`v0.63.1-nfltr.10`:
   `internal/ackhandler/received_packet_tracker.go` `appendAckRanges`).
@@ -635,8 +619,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   the history at once and never acknowledged. The sender declared it lost
   by its time threshold and resent it: 0.86-4.6 % of a 4-connection
   10 GiB run's packets on a path losing 0.01-0.03 %, the 0.6-2.4 %
-  "resent" lanes REORDERWAN and FINALWAN estimated
-  (`~/nfltr-evidence/spurious-2026-11-22/`).
+  "resent" lanes REORDERWAN and FINALWAN estimated.
 - **What it does now**: an ACK reports first the ranges holding a packet
   received since the last ACK (one the history dropped: its own range), then
   the highest others, 64 in all (RFC 2018 section 4; spec/AckRanges.tla
@@ -660,7 +643,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
 - **Don't undo**: do not build an ACK from the history's top ranges alone,
   nor raise the history's bound instead (a deeper hole is still dropped).
 
-## quiclink: ACK frequency on a path reordering past its threshold (2026-11-22, lane ACKFIX, unreleased)
+## quiclink: ACK frequency on a path reordering past its threshold (2026-11-22, unreleased)
 
 - **Where**: the quic-go fork (`v0.63.1-nfltr.8`: `connection.go`
   `sendAckFrequency`, `maybeUpdateAckFrequency`;
@@ -671,8 +654,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   more below its last ACK and each hole 10 deep, nearly one ACK per late
   packet, although the sender had turned its packet threshold off at the
   first spurious loss (upstream's adaptive reordering), so those ACKs sped
-  no loss detection. Helsinki -> Singapore, 10 GiB, one connection (lane
-  REORDERWAN, `~/nfltr-evidence/reorderwan-2026-11-22/`): 2 of 3 runs at
+  no loss detection. Helsinki -> Singapore, 10 GiB, one connection): 2 of 3 runs at
   0.305 and 0.348 ACK packets per data packet (one at 0.116), their ACKs
   carrying more ranges (mean 48-103 bytes against 37-41), and 11.5-13.8 /
   14.0-14.3 CPU s per GiB against v0.1.11's 7.2-9.4 / 10.0-11.9.
@@ -695,7 +677,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
 - **Guard**: the fork's `TestBulkUploadOnReorderingPath/bbr/deep-reorder/ackfreq` (at
   most 0.12); spec mutant `no-update`.
 
-## quiclink: QUIC ACK frequency (2026-11-21, lane SPEED-ACK, unreleased)
+## quiclink: QUIC ACK frequency (2026-11-21, unreleased)
 
 - **Where**: the quic-go fork (`v0.63.1-nfltr.7`:
   `internal/ackhandler/received_packet_tracker.go` `ackPolicy`,
@@ -707,8 +689,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   its last ACK's largest. On Helsinki -> Singapore (a quarter of the
   packets 1-9 places late) that was 0.15-0.36 M ACKs per GiB, varying with
   the hour's reordering, and CPU per GiB followed it (sender 33 us, receiver
-  25 us per ACK: about a third of both ends' CPU; nfltr
-  `docs/decisions/send-cpu-per-gib-2026-11-21.md`).
+  25 us per ACK: about a third of both ends' CPU).
 - **What it does now**: draft-ietf-quic-ack-frequency-14. Each end asks
   the other for an ACK after more than 9 packets or a quarter of the min
   RTT, and an immediate one only for a hole 10 deep; its packet threshold
@@ -720,7 +701,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   loss 0.393 -> 0.102; rates unchanged (293.2, 293.2; 191.3 -> 189.4
   Mbit/s, within the loss case's seed-to-seed spread). send's `bench/cpu/netem.sh` (130 ms each way,
   300 us jitter, 0.025 % loss; Mac docker VM under load 50-64, old and new
-  interleaved, n=3-4; evidence `~/nfltr-evidence/profiles/2026-11-21-SPEED-ACK/`):
+  interleaved, n=3-4):
   no change, UDP datagrams per GiB (both ends) 48.1 k -> 47.9 k with GSO,
   793 k -> 793 k without, 805 k -> 804 k paced at 150 Mbit/s; CPU s/GiB
   12.6 -> 13.7, 15.2 -> 14.0, 17.1 -> 17.1 (all p > 0.4). On loopback
@@ -731,13 +712,13 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   and 0.15 ACK packets per data packet), the fork's
   `TestAckFrequencyPolicyInvariants`; here `TestNodeAsksForAckFrequency`.
 
-## quiclink: BBR, and ACK-only packets unpaced (2026-11-21, lane REORDER, unreleased)
+## quiclink: BBR, and ACK-only packets unpaced (2026-11-21, unreleased)
 
 - **Where**: `peerlink/quiclink/quiclink.go` (`Node.qc`:
   `CongestionControl: quic.CongestionControlBBR`) and the quic-go fork
   (`v0.63.1-nfltr.3.0.20261121073520-3fae9562c1d8`: `internal/congestion/bbr`,
   `internal/congestion/cubic_sender.go` `OnPacketSent`).
-- **Why it was slow**: lane CROSSCLOUD's 10 GiB direct transfer Helsinki
+- **Why it was slow**: the 10 GiB direct transfer Helsinki
   -> Singapore (260 ms RTT) fell from 272 to 3-35 Mbit/s and never
   recovered; TCP through a relay held 86. Packets matched at both ends'
   captures: 0.04-0.06 % lost, one at a time, and 29 % late by up to 10
@@ -762,10 +743,7 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   clean 293.2 -> 293.2 Mbit/s (NewReno and BBR); reordering 204.4 ->
   293.2 (+43 %, p=0.002); 0.05 % loss 2.9 -> 191.4 (BBR, +6500 %,
   p=0.002); both 3.1 -> 189.3 (+6000 %, p=0.002). NewReno with the pacing
-  fix alone: loss 2.95, both 3.1 (no change). Evidence:
-  `~/nfltr-evidence/reorder-2026-11-21/` (benchstat.txt, before.txt,
-  after.txt, manifest.json; the real Helsinki -> Singapore rerun in
-  `real/`).
+  fix alone: loss 2.95, both 3.1 (no change).
 - **Left**: with loss the 16 MiB window bounds it (a hole holds the stream
   for a round trip; 32 MiB reaches about 95 %): the relay client's
   `tcpDataWindow` is the knob, a memory trade not made here.
@@ -778,17 +756,16 @@ rule (a peer's BLOCKED before any data would grow an empty window).
 - **Don't undo**: no NewReno on quiclink's connections, and no pacer
   charge for a packet that is not in flight.
 
-## pathswitch: the send and receive buffers are rings (2026-11-21, lane SPEED-IO, unreleased)
+## pathswitch: the send and receive buffers are rings (2026-11-21, unreleased)
 
 - **Where**: `pathswitch/ring.go` (`ring`, replacing `fifo` in `conn.go`):
   `Conn.buf` (the bytes not yet acknowledged) and `Conn.rbuf` (the bytes
   not yet read).
 - **Why it was slow**: `fifo.push` moved every byte it kept to the array's
   front whenever an append passed its capacity, under the mutex the write
-  loop and ACK handling need. With W = 16 MiB (lane SENDWINDOW) that is
+  loop and ACK handling need. With W = 16 MiB that is
   up to 16 MiB moved per acknowledgement: 34 % of nfltr-send's CPU
-  (0.45 CPUs) at 1.8 Gbit/s, 10-20x the bytes sent (lane SPEED profiles,
-  `~/nfltr-evidence/profiles/2026-11-21-SPEED/pathswitch@v0.1.3/`).
+  (0.45 CPUs) at 1.8 Gbit/s, 10-20x the bytes sent (profiles).
 - **What it does now**: the bytes stay where they were pushed; a drop
   moves the head; a DATA frame and a `Read` take a view of at most two
   segments (`peek`), so a byte is copied in once and out once whatever W.
@@ -804,15 +781,13 @@ rule (a peer's BLOCKED before any data would grow an empty window).
   B/op 14.5 MiB -> 1.7 MiB; `BenchmarkWindow1M` 1.16 -> 1.60 GiB/s
   (+38 %); `BenchmarkPathswitchRelayed` 1.27 -> 1.67 GiB/s (+31 %).
   W = 16 MiB now costs 1.06x of W = 1 MiB (2.7x before). memmove fell
-  from 41 % to 20 % of the 16 MiB benchmark's CPU. Evidence:
-  `~/nfltr-evidence/profiles/2026-11-21-SPEED-IO/link@756b2df/`
-  (benchstat.txt, old/new cpu, heap, mutex and block profiles, manifest).
+  from 41 % to 20 % of the 16 MiB benchmark's CPU.
 - **Guard**: `BenchmarkWindow16M` within 1.5x of `BenchmarkWindow1M`;
   `TestRingMatchesASlice` (capacity within W).
 - **Don't undo**: no slide of kept bytes in either buffer; a new reader of
   `buf` or `rbuf` takes `peek`'s two segments.
 
-## pathswitch: a DATA payload is read in place (2026-11-22, lane RECVCPU, unreleased)
+## pathswitch: a DATA payload is read in place (2026-11-22, unreleased)
 
 `readFrame` copied each DATA payload out of the stream's 32 KiB
 `bufio.Reader` into a frame buffer, and `take` then copied it into the

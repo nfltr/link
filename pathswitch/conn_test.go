@@ -94,7 +94,7 @@ func TestNoLossDirectDies(t *testing.T) {
 	}
 }
 
-// DirectAgain (lane DIRECTREBIND): the agent's address changes while the
+// DirectAgain: the agent's address changes while the
 // session is direct: it falls back to the relay, the client re-punches the
 // new address and moves back, every byte once in order.
 func TestDirectAgainAfterRebind(t *testing.T) {
@@ -377,8 +377,7 @@ func TestCleanClose(t *testing.T) {
 // Done after a clean Close: each end's last ACK and FIN are written by
 // then (or the peer's FIN came first, the peer done: the stream reset), so
 // that a caller that drops the stream on Done (a process that
-// exits) does not leave its peer waiting out Detach for that ACK (lane
-// DIRECTPATH3, relay's leakcheck after spec-bindings).
+// exits) does not leave its peer waiting out Detach for that ACK (relay's leakcheck after spec-bindings).
 func TestDoneAfterTheLastAck(t *testing.T) {
 	for i := range 50 {
 		h := newHarness(t, 64, true)
@@ -446,7 +445,7 @@ func TestWriterBatchesFrames(t *testing.T) {
 	}
 }
 
-// WaitAcked (lane DIRECTSTALL; spec DirectPath.tla Proof): the client's
+// WaitAcked (spec DirectPath.tla Proof): the client's
 // first bytes (a handshake) are held on a stalled relayed stream, so
 // WaitAcked of them runs out; once the server read them it returns true,
 // and a Move after it reaches a server that took them on the old stream.

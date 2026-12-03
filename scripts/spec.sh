@@ -122,7 +122,7 @@ CFG
 }
 
 # jctrace FILE: TLC on one joint's recorded trace of a side closed whole
-# (spec/TraceJoinClose.tla, lane LINKTRACE2); it passes when TLC reaches
+# (spec/TraceJoinClose.tla); it passes when TLC reaches
 # the trace's end (TraceUnfinished violated).
 jctrace() {
 	cfg=$work/$(basename "$1").cfg
@@ -145,7 +145,7 @@ CFG
 }
 
 # rctrace FILE: TLC on one relayed path's recorded trace of a Close
-# (spec/TraceRelayedClose.tla, lane ENDACKCODE); it passes when TLC
+# (spec/TraceRelayedClose.tla); it passes when TLC
 # reaches the trace's end (TraceUnfinished violated).
 rctrace() {
 	cfg=$work/$(basename "$1").cfg
@@ -169,7 +169,7 @@ CFG
 }
 
 # eatrace FILE: TLC on one quiclink session's recorded end handshake
-# (spec/TraceEndAckLeg.tla, lane ENDACKQUIC); it fails unless TLC reaches
+# (spec/TraceEndAckLeg.tla); it fails unless TLC reaches
 # the trace's end (TraceUnfinished violated).
 eatrace() {
 	cfg=$work/$(basename "$1").cfg
@@ -196,7 +196,7 @@ CFG
 }
 
 # aftrace FILE: TLC on one QUIC receiver's recorded ACK decisions
-# (spec/TraceAckFrequency.tla, lane LINKSPEED2; the quic-go fork's
+# (spec/TraceAckFrequency.tla,; the quic-go fork's
 # -tags quicacktrace); it fails unless TLC reaches the trace's end
 # (TraceUnfinished violated).
 aftrace() {
@@ -219,7 +219,7 @@ CFG
 }
 
 # artrace FILE: TLC on one QUIC receiver's recorded ACK ranges
-# (spec/TraceAckRanges.tla, lane SPURIOUS; the fork's -tags quicacktrace,
+# (spec/TraceAckRanges.tla,; the fork's -tags quicacktrace,
 # its Ack lines' rs); it fails unless TLC reaches the trace's end.
 artrace() {
 	cfg=$work/$(basename "$1").ar.cfg
@@ -239,7 +239,7 @@ CFG
 }
 
 # awtrace FILE: TLC on one QUIC stream direction's recorded window steps
-# (spec/TraceAutoWindow.tla, lane LINKLEFT; quiclink's -tags linktrace,
+# (spec/TraceAutoWindow.tla,; quiclink's -tags linktrace,
 # LINKTRACE_AUTOWIN); it fails unless TLC reaches the trace's end.
 awtrace() {
 	cfg=$work/$(basename "$1").aw.cfg
@@ -266,7 +266,7 @@ CFG
 }
 
 # hhtrace FILE [SEQAPP]: TLC on two joints' recorded holds
-# (spec/TraceHopHold.tla, lane LINKTRACE2); it passes when TLC reaches the
+# (spec/TraceHopHold.tla); it passes when TLC reaches the
 # trace's end with every end acknowledged (TraceUnfinished violated).
 # SEQAPP, CONCAPP: HopHold.tla's SeqApp and ConcApp (default {}: both
 # apps TCP; quiclink's runs, R's app a QUIC far end: a sequential one
@@ -333,7 +333,7 @@ dtrace() {
 	tot=$(grep -c "\"ev\":\"Write\",\"by\":\"$s\"" "$1" || true)
 	grep -q "\"ev\":\"SendEnd\",\"by\":\"$s\"" "$1" || tot=$((tot + 1))
 	big=$(($(wc -l <"$1") + 1))
-	mw=$(head -1 "$1" | sed -n 's/.*"x":"\([0-9][0-9]*\)".*/\1/p') # Config.MaxWindow (lane LINKLEFT)
+	mw=$(head -1 "$1" | sed -n 's/.*"x":"\([0-9][0-9]*\)".*/\1/p') # Config.MaxWindow
 	cat >"$cfg" <<CFG
 CONSTANTS
     TraceFile = "$1"
@@ -363,8 +363,7 @@ CFG
 	[ $dst != 0 ] && grep -q '^Error: Invariant TraceUnfinished is violated' "$cfg.out"
 }
 
-# rtrace FILE: TLC on one session's recorded reads (spec/TraceSessionRead.tla,
-# lane LINKTRACE); it fails unless TLC takes every line.
+# rtrace FILE: TLC on one session's recorded reads (spec/TraceSessionRead.tla); it fails unless TLC takes every line.
 rtrace() {
 	cfg=$work/$(basename "$1").cfg
 	cat >"$cfg" <<CFG
@@ -394,7 +393,7 @@ CFG
 }
 
 # wtrace FILE: TLC on one session credit's recorded waiters
-# (spec/TraceCreditWaiters.tla, lane LINKTRACE); it fails unless TLC takes
+# (spec/TraceCreditWaiters.tla); it fails unless TLC takes
 # every line.
 wtrace() {
 	cfg=$work/$(basename "$1").cfg
@@ -418,7 +417,7 @@ CFG
 }
 
 # gtrace FILE: TLC on one receiving side's recorded growing windows
-# (spec/TraceCreditGrow.tla, lane RELAYWIN2); it fails unless TLC takes
+# (spec/TraceCreditGrow.tla); it fails unless TLC takes
 # every line.
 gtrace() {
 	cfg=$work/$(basename "$1").cfg
@@ -451,7 +450,7 @@ CFG
 }
 
 # swtrace FILE: TLC on one session's recorded writes waiting for credit
-# (spec/TraceSessionWrite.tla, lane LINKTRACE2); it fails unless TLC takes
+# (spec/TraceSessionWrite.tla); it fails unless TLC takes
 # every line.
 swtrace() {
 	cfg=$work/$(basename "$1").cfg
@@ -502,7 +501,7 @@ nightly-wide)
 	tlc PoolWide.cfg Pool.tla >"$work/check.out" 2>&1 || st=$?
 	grep -E '^[0-9]+ states generated|Finished in|Error|violated' "$work/check.out" || true
 	[ $st = 0 ] || { tail -60 "$work/check.out"; exit $st; }
-	# A client's Pool past one connection's max sessions, wider (lane CONNPERF).
+	# A client's Pool past one connection's max sessions, wider.
 	echo "== PoolClient.cfg (Ids {1, 2, 3}, MaxEnv 1)"
 	sed -e 's/Ids = {1, 2}/Ids = {1, 2, 3}/' -e 's/MaxEnv = 0/MaxEnv = 1/' spec/PoolClient.cfg >"$work/PoolClient.cfg"
 	st=0
@@ -513,7 +512,7 @@ nightly-wide)
 	# 7): 3.6 million states, about 15 minutes on 4 workers.
 	echo "== LinkBoth.cfg (invariants and Refines)"
 	tlcrun LinkBoth.cfg
-	# The drain's cut with CloseWrite (lane LINKATOMIC): 2.6 million states.
+	# The drain's cut with CloseWrite: 2.6 million states.
 	echo "== LinkCutHalf.cfg (invariants)"
 	sed -e '/^PROPERTY Refines/d' -e '/^PROPERTIES/,$d' spec/LinkCutHalf.cfg >"$work/LinkCutHalf.cfg"
 	tlcrun "$work/LinkCutHalf.cfg"
@@ -525,7 +524,7 @@ check | invariants)
 	# their outputs printed in this order.
 	links() {
 		for cfg in Link.cfg LinkDrain.cfg LinkSess.cfg LinkSessHalf.cfg LinkCrash.cfg LinkRefuse.cfg LinkCut.cfg; do
-			# Not Link.cfg in invariants (CI; lane CIFAST): 4.6 million states,
+			# Not Link.cfg in invariants (CI): 4.6 million states,
 			# 10 to 16 minutes, the job's long pole. spec-nightly checks it
 			# with its crash (every state of this check and more, with Refines),
 			# and spec-mutants runs its mutants and witnesses on it in CI.
@@ -575,7 +574,7 @@ check | invariants)
 	[ "$1" = invariants ] || allmodels="$allmodels PoolDrain QuicWatchStops DirectPathWide CreditGrowWide"
 	half=$(((${TLC_WORKERS:-4} + 1) / 2))
 	# Pool.cfg and PoolGrow.cfg (the models' longest, 7 of their 13
-	# minutes on the Mac) a third group beside the other two (lane SPECFAST).
+	# minutes on the Mac) a third group beside the other two.
 	(META=$work/states-pools TLC_WORKERS=$half models "$1" "Pool PoolGrow") >"$work/pools.out" 2>&1 &
 	pp=$!
 	(META=$work/states-models TLC_WORKERS=$half models "$1" "${allmodels#Pool PoolGrow }") >"$work/models.out" 2>&1 &
@@ -746,7 +745,7 @@ mutants)
 	# cfgpath CFG: spec/CFG, or CFG itself when it is a path (a smaller
 	# configuration below).
 	cfgpath() { case $1 in /*) echo "$1" ;; *) echo "spec/$1" ;; esac; }
-	# Smaller constants for the checks that need no more (lane CIFAST:
+	# Smaller constants for the checks that need no more (:
 	# each mutant still caught, each witness still reached, measured 10 to
 	# 40 times faster): Link.cfg without its crash (a tenth of its states:
 	# WitnessLost, CleanEndReceived and lost-as-eof need the crash and keep
@@ -778,14 +777,14 @@ mutants)
 	for m in open-after-goaway open-no-recheck; do job iface LinkDrain.cfg $m; done
 	for m in abort-forget-early reopen-known local-abort-eof; do job iface LinkSess.cfg $m; done
 	job iface LinkRefuse.cfg refuse-then-write
-	# The drain's cut in its steps (lane LINKATOMIC): the second call
+	# The drain's cut in its steps: the second call
 	# returning before the first ended (the code before 7dabd5e), and the
 	# cut's ABORT leaving the credit (a Write after it).
 	for m in second-cut-early cut-keeps-credit cut-closes-at-once; do
 		job mutant LinkCut.cfg 'Mutant = "none"' "Mutant = \"$m\""
 	done
 	for w in WitnessCutWaits WitnessAbortBeforeCut WitnessCutAbortsEnded CutAbortsAll WitnessShutAnswers; do job witness LinkCut.cfg $w; done
-	# An OPEN read after the cut's snapshot (lane LINKOPENREFUSE): run, not
+	# An OPEN read after the cut's snapshot: run, not
 	# refused (the code before: it got no ABORT); the write side shut with
 	# a refusal still to buffer.
 	for m in open-after-goaway-unanswered shut-before-refusal; do
@@ -813,7 +812,7 @@ mutants)
 	done
 	job mutant LinkRefuse.cfg 'Mutant = "none"' 'Mutant = "refuse-then-write"'
 	# A CLOSE that ends both halves forgetting the credit only in the drop
-	# after it (the code before lane LINKDROPSPLIT): an open past max_sessions.
+	# after it (the code before): an open past max_sessions.
 	job mutant LinkSessHalf.cfg 'Mutant = "none"' 'Mutant = "drop-forgets-late"'
 	job witness LinkRefuse.cfg WitnessRefusing
 	for m in no-wake-on-goaway drain-past-max open-on-goaway maintain-no-recheck wait-takes-late no-wake-on-dial-fail drain-counts-takes dial-no-closed-check snapshot-before-cancel; do
@@ -828,40 +827,38 @@ mutants)
 	job witness PoolClientWake.cfg WitnessActFull Pool.tla
 	job witness PoolClient.cfg WitnessWaitBesideFull Pool.tla
 	for w in WitnessOpen WitnessWait WitnessReplaced WitnessPastMax WitnessClosed WitnessBesideLeaving WitnessAtMax; do job witness Pool.cfg $w Pool.tla; done
-	# A session moved between the relayed and the direct path (DirectPath.tla,
-	# lane DIRECTPATH): a byte freed before R had it, sent before R's RESUME,
+	# A session moved between the relayed and the direct path (DirectPath.tla): a byte freed before R had it, sent before R's RESUME,
 	# sent on or read from a stream left, resent from the wrong place, a
 	# stream to whoever the relay pointed at, a dead direct path kept; an
 	# END before the last byte, a reset sent once only (a RESUME without
-	# an END not yet read is the design since lane ENDACK: R drops the
+	# an END not yet read is the design since: R drops the
 	# END sent again).
-	# Lane PSCLOSE: the client leaving before the agent's FIN. Lane
-	# ENDACKCODE: a Close with a total bound resets a live, slow tail.
+	# The client leaving before the agent's FIN. A Close with a total bound resets a live, slow tail.
 	for m in free-on-send send-before-resume write-stale resume-from-acked read-stale no-bind keep-dead-path end-early leave-at-complete total-bound; do
 		job mutant "$dp2" 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
 	done
 	job mutant DirectPathReset.cfg 'Mutant = "none"' 'Mutant = "abort-not-resent"' DirectPath.tla
-	# Lane DIRECTSTALL: a move before the agent acknowledged the client's
+	# A move before the agent acknowledged the client's
 	# handshake (the token's key) stalls the session.
 	job mutant DirectPathProof.cfg 'Mutant = "none"' 'Mutant = "move-before-proof"' DirectPath.tla
-	# Lane DIRECTCLOSE: a Close that leaves a Read waiting, one that waits
+	# A Close that leaves a Read waiting, one that waits
 	# for a vanished peer (the detach bound), a reset that drops the bytes
-	# an end took (relay PIPEMATRIX defect 1). Lane ENDACK: the END
+	# an end took (a relay defect): the END
 	# acknowledged once taken, before the application read it; a Close
-	# that dropped bytes counting the END. Lane ENDACKFIX: an ACK of an END
+	# that dropped bytes counting the END: an ACK of an END
 	# taken on a stream left, before the peer sent it again (AckSent).
 	for m in close-no-wake close-waits-gone-peer reset-drops-taken ack-on-receipt close-took-end ack-end-unsent; do
 		job mutant DirectPathClose.cfg 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
 	done
 	for w in WitnessCloseWake WitnessLingerOut WitnessResetRead WitnessEndRead WitnessCloseDropReset WitnessEndAckMoved; do job witness DirectPathClose.cfg $w DirectPath.tla; done
-	# Lane DIRECTREBIND: the agent's address changes; a token kept from the
+	# The agent's address changes; a token kept from the
 	# old connection, a re-punch of the old candidates, none, data on both
 	# paths (the stale stream kept).
 	for m in stale-token repunch-cached no-repunch write-stale; do
 		job mutant DirectPathRebind.cfg 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
 	done
 	for w in WitnessRedirect WitnessRebindRelayed; do job witness DirectPathRebind.cfg $w DirectPath.tla; done
-	# Lane NETCHANGE: the client's own address changes; no re-check (only
+	# The client's own address changes; no re-check (only
 	# the timers would notice), a re-check that redials but punches no
 	# more, a punch on every re-check (the storm).
 	for m in no-recheck recheck-relay-only recheck-storm; do
@@ -869,7 +866,7 @@ mutants)
 	done
 	for w in WitnessNetRedirect WitnessNetRelayed; do job witness DirectPathNetChange.cfg $w DirectPath.tla; done
 	job witness DirectPathNetChangeTimers.cfg WitnessNetTimers DirectPath.tla
-	# Lane LINKLEFT: S's window auto-tuned, R's ACKs gated on its reader:
+	# S's window auto-tuned, R's ACKs gated on its reader:
 	# growth past the cap, a window that shrinks, one restarted at a
 	# RESUME (below what S keeps), the gate at the cap (a slow reader
 	# holds more), a closed end that still counts what it dropped.
@@ -883,12 +880,12 @@ mutants)
 	for m in rearm-timeout deadline-from-rx reader-writes never-dead; do
 		job mutant Liveness.cfg 'Mutant = "none"' "Mutant = \"$m\"" Liveness.tla
 	done
-	# a starved process (lane LIVESTARVE): the verdict without a look, the
+	# a starved process: the verdict without a look, the
 	# look's re-arm without its gap.
 	for m in verdict-unlooked look-no-gap; do
 		job mutant LivenessStarve.cfg 'Mutant = "none"' "Mutant = \"$m\"" Liveness.tla
 	done
-	# quiclink's watch (QuicWatch.tla, lane QLWATCH): the keep-alive
+	# quiclink's watch (QuicWatch.tla): the keep-alive
 	# stretched by the path's PTO (QW1), the starved gap counted (S1), the
 	# idle timeout below the watch's bound (the code before LIVESTARVE),
 	# never closing; stops under 1.25 ticks counted (QW2: the watch
@@ -916,15 +913,14 @@ mutants)
 	job witness LivenessStarve.cfg WitnessStarved Liveness.tla
 	for w in WitnessClean WitnessReset WitnessHeld WitnessCleanDown WitnessDrained; do job witness Join.cfg $w Join.tla; done
 	# A joint's onward side closed whole while the origin writes
-	# (JoinClose.tla, nfltr lane REFUSALFLAKE): closing the origin at the
+	# (JoinClose.tla, nfltr): closing the origin at the
 	# failed write drops the other direction's tail (the code before);
 	# leaving it to a half close leaves the origin half open.
 	for m in close-at-write-fail no-whole; do
 		job mutant JoinClose.cfg 'Mutant = "none"' "Mutant = \"$m\"" JoinClose.tla
 	done
 	for w in WitnessFailFirst WitnessHalfThenWhole; do job witness JoinClose.cfg $w JoinClose.tla; done
-	# A relayed session's Close, then the program's exit (RelayedClose.tla,
-	# lane RELAYCLOSE): Close returning before the far end read the tail
+	# A relayed session's Close, then the program's exit (RelayedClose.tla): Close returning before the far end read the tail
 	# and the FIN (the code before), or once the relay read them (the
 	# relay's pong: pipe TestRelayedEndDropAfterLastByte); waiting past
 	# its connection's end; the joint's onward wait past the far end's
@@ -936,31 +932,31 @@ mutants)
 	# here that keeps the session's ENDACK wait (v0.12.19's Reset), and a
 	# Close after it that waits (a CloseWrite racing the Reset); the far
 	# end's whole close before the FIN reached it taken for its ENDACK
-	# (closeAckErr before lane ENDACKTRUTH).
-	# Lane ENDACK: the far end's Mux acknowledging the FIN it received,
+	# (closeAckErr before).
+	# The far end's Mux acknowledging the FIN it received,
 	# before its program read it (its program may still fail).
 	for m in close-before-ack relay-read-ack ack-lost-hang sync-hang fail-drops-fin abort-at-write-fail liveness-counts-as-progress reset-keeps-endack-wait close-after-reset-waits close-acks ack-on-receipt; do
 		job mutant "$rc1" 'Mutant = "none"' "Mutant = \"$m\"" RelayedClose.tla
 	done
 	for w in WitnessExitThenEof WitnessFinThenAbort WitnessHeld WitnessCloseErr WitnessIdle WitnessResetWaiting WitnessResetFirst WitnessCClose WitnessResetAfterArrival WitnessReadThenClose; do job witness "$rc1" $w RelayedClose.tla; done
 	# J's clean close (C closed whole first) read as a reset of an empty
-	# stream (closeAckErr, closedFirst after ENDACKTRUTH; lane PIPERESET2).
+	# stream (closeAckErr, closedFirst after ENDACKTRUTH).
 	job mutant RelayedCloseEmpty.cfg 'Mutant = "none"' 'Mutant = "close-resets"' RelayedClose.tla
 	job witness RelayedCloseEmpty.cfg WitnessEmptyClosed RelayedClose.tla
-	# Two joints' holds (HopHold.tla, lane ENDACK2D): a hold that ends at
+	# Two joints' holds (HopHold.tla): a hold that ends at
 	# the ENDACK (the code since RELAYCLOSE: crossing half closes wait for
 	# each other until the idle bound resets both), no hold, an end
 	# acknowledged at receipt, a held end that never acknowledges, a joint
-	# that closes its app before the app's end was acknowledged (lane PIPERESET).
+	# that closes its app before the app's end was acknowledged.
 	for m in hold-until-ack no-hold ack-on-receipt held-end-no-ack close-at-end; do
 		job mutant HopHold.cfg 'Mutant = "none"' "Mutant = \"$m\"" HopHold.tla
 	done
 	for w in WitnessHeldThenDone WitnessCrossing WitnessClosed; do job witness HopHold.cfg $w HopHold.tla; done
 	# A held end run inside its sync's receipt callback, onto a QUIC far end
-	# whose app reads only after its own CloseWriteSync (lane HOLDCB).
+	# whose app reads only after its own CloseWriteSync.
 	job mutant HopHoldSeq.cfg 'Mutant = "none"' 'Mutant = "hold-in-receipt"' HopHold.tla
 	job witness HopHoldSeq.cfg WitnessReadAfterTell HopHold.tla
-	# A joint of two syncing conns (lane LINKHOLD2): an exit end onto a
+	# A joint of two syncing conns: an exit end onto a
 	# QUIC far end passed unheld while the app's end syncs (the code
 	# before: HoldTruth, its app reading beside its CloseWriteSync), and
 	# the other way's hold (the app's FIN held for an exit end that waits
@@ -968,29 +964,27 @@ mutants)
 	job mutant HopHoldConc.cfg 'Mutant = "none"' 'Mutant = "sync-no-hold"' HopHold.tla
 	job mutant HopHoldSeq.cfg 'Mutant = "none"' 'Mutant = "hold-app-fin"' HopHold.tla
 	job witness HopHoldConc.cfg WitnessConcRead HopHold.tla
-	# One leg's end acknowledgement per transport (EndAckLeg.tla, lane
-	# ENDACK2D): acknowledged once written (quiclink, a TCP visitor, a gRPC
+	# One leg's end acknowledgement per transport (EndAckLeg.tla): acknowledged once written (quiclink, a TCP visitor, a gRPC
 	# Close today), an idle bound pings restart or a fixed one (pathswitch
 	# Close today); on QUIC an acknowledgement at the FIN's frame and a wait
 	# that a stream reset overtaking the acknowledgement ends, and a whole
-	# close before the end was read that acknowledges it (lane ENDACKQUIC;
-	# on link too: closeAckErr before lane ENDACKTRUTH).
+	# close before the end was read that acknowledges it (
+	# on link too: closeAckErr before).
 	# A clean whole close read as a reset of a stream that carried no byte
-	# (closeAckErr and closedFirst after ENDACKTRUTH; lane PIPERESET2).
-	# Lane ENDACK: acknowledged at the transport's receipt, before the far
+	# (closeAckErr and closedFirst after ENDACKTRUTH).
+	# Acknowledged at the transport's receipt, before the far
 	# end's program read the end (link's far end and pathswitch before).
 	for m in ack-at-write liveness-counts-as-progress total-bound close-acks close-resets ack-on-receipt; do
 		job mutant EndAckLeg.cfg 'Mutant = "none"' "Mutant = \"$m\"" EndAckLeg.tla
 	done
 	# QUIC: a clean Close's bare 'A', read as a reset of an empty stream
-	# (quiclink before lane QUICEND).
+	# (quiclink before).
 	for m in ack-at-final-size wait-on-stream-reset close-acks close-resets ack-on-receipt; do
 		job mutant EndAckLegQuic.cfg 'Mutant = "none"' "Mutant = \"$m\"" EndAckLeg.tla
 	done
 	for w in WitnessClean WitnessIdle WitnessEmptyClosed WitnessFailAfterArrival WitnessReadThenClose; do job witness EndAckLeg.cfg $w EndAckLeg.tla; done
 	for w in WitnessFinFirst WitnessEmptyClosed WitnessFailAfterArrival; do job witness EndAckLegQuic.cfg $w EndAckLeg.tla; done
-	# A QUIC receiver's ACK policy under ACK_FREQUENCY (AckFrequency.tla,
-	# lane SPEED-ACK): the fork's wasMissing rule before (an immediate ACK
+	# A QUIC receiver's ACK policy under ACK_FREQUENCY (AckFrequency.tla): the fork's wasMissing rule before (an immediate ACK
 	# for every reordered packet), no ACK for a deep hole, IMMEDIATE_ACK
 	# ignored, upstream's alarm moved by each packet, an ACK a packet late,
 	# the sender's packet threshold below the reordering.
@@ -998,11 +992,11 @@ mutants)
 		job mutant AckFrequency.cfg 'Mutant = "none"' "Mutant = \"$m\"" AckFrequency.tla
 	done
 	for w in WitnessTimer WitnessCount WitnessImm WitnessReorderReport WitnessLost WitnessLateQuiet WitnessWait; do job witness AckFrequency.cfg $w AckFrequency.tla; done
-	# A path reordering past R (AckFrequencyDeep.cfg, lane ACKFIX): the
+	# A path reordering past R (AckFrequencyDeep.cfg): the
 	# sender that never asks again once its packet threshold is off.
 	job mutant AckFrequencyDeep.cfg 'Mutant = "none"' 'Mutant = "no-update"' AckFrequency.tla
 	for w in WitnessSpurious WitnessApplied; do job witness AckFrequencyDeep.cfg $w AckFrequency.tla; done
-	# Growing windows (CreditGrow.tla, lane RELAYWIN): growth whatever the
+	# Growing windows (CreditGrow.tla): growth whatever the
 	# reader left unread or at every BLOCKED (a stopped reader's, a peer's
 	# early one), past the cap or the budget, an end that keeps its growth,
 	# growth sent but not counted, a sender capping credit at the hello's
@@ -1011,12 +1005,12 @@ mutants)
 		job mutant CreditGrowOne.cfg 'Mutant = "none"' "Mutant = \"$m\"" CreditGrow.tla
 	done
 	job mutant CreditGrow.cfg 'Mutant = "none"' 'Mutant = "no-budget"' CreditGrow.tla
-	# A wait for a turn (TurnBound, lane FAIRNESS): a session's data on the
+	# A wait for a turn (TurnBound): a session's data on the
 	# path past its window; growth puts more of it there than its first.
 	job mutant CreditGrowTurn.cfg 'Mutant = "none"' 'Mutant = "send-uncharged"' CreditGrow.tla
 	job witness CreditGrowOne.cfg WitnessAheadPastFirst CreditGrow.tla
 	for w in WitnessGrew WitnessCapped WitnessBudgetFull WitnessStoppedFull WitnessBlockedNoGrowth WitnessGrownDelivered; do job witness CreditGrow.cfg $w CreditGrow.tla; done
-	# A stream window auto-tuned up to MaxW (AutoWindow.tla, lane LONGFAT):
+	# A stream window auto-tuned up to MaxW (AutoWindow.tla):
 	# a window doubled past MaxW, an update counting bytes not yet read, a
 	# window halved (its limit falls below what was sent), an update that
 	# re-sends the old limit.
@@ -1024,7 +1018,7 @@ mutants)
 		job mutant AutoWindow.cfg 'Mutant = "none"' "Mutant = \"$m\"" AutoWindow.tla
 	done
 	for w in WitnessGrown WitnessFull; do job witness AutoWindow.cfg $w AutoWindow.tla; done
-	# A QUIC receiver's bounded ACK ranges (AckRanges.tla, lane SPURIOUS):
+	# A QUIC receiver's bounded ACK ranges (AckRanges.tla):
 	# the history's ranges only (quic-go before: a packet below the lowest
 	# range kept, dropped at once, never acknowledged), and the highest K
 	# ranges with the new packets not first.
@@ -1032,7 +1026,7 @@ mutants)
 		job mutant AckRanges.cfg 'Mutant = "none"' "Mutant = \"$m\"" AckRanges.tla
 	done
 	for w in WitnessEvicted WitnessFull WitnessOrphanAcked; do job witness AckRanges.cfg $w AckRanges.tla; done
-	# Credit's waiters (CreditWaiters.tla, lane LINKWAKE): the one-slot
+	# Credit's waiters (CreditWaiters.tla): the one-slot
 	# wake (the code before) strands a waiter and leaves its Acquire for
 	# good; passing the token on strands one that needs less (a stall
 	# until the next grant).
@@ -1059,27 +1053,27 @@ mutants)
 	done
 	job mutant CreditWaitersLive.cfg 'Mutant = "none"' 'Mutant = "one-slot"' CreditWaiters.tla
 	for w in WitnessTwoWait WitnessTooLittle WitnessWakeAll; do job witness CreditWaiters.cfg $w CreditWaiters.tla; done
-	# Session reads (SessionRead.tla, lane LINKREAD): no lock on s.rest
+	# Session reads (SessionRead.tla): no lock on s.rest
 	# (two readers) and the deadline flag looked at again after the
 	# queue's unlock (a cleared deadline read as io.EOF), the code before.
 	for m in no-read-lock flag-outside-lock; do
 		job mutant SessionRead.cfg 'Mutant = "none"' "Mutant = \"$m\"" SessionRead.tla
 	done
 	for w in WitnessTimeout WitnessEOF WitnessBothRead WitnessSharedTail; do job witness SessionRead.cfg $w SessionRead.tla; done
-	# A Read beside WriteTo (lane LINKREADWRITE): WriteTo wrote s.rest,
+	# A Read beside WriteTo: WriteTo wrote s.rest,
 	# then cut it and released s.cur, all without rmu (the code before).
 	job mutant SessionReadWriteTo.cfg 'Mutant = "none"' 'Mutant = "writeto-no-lock"' SessionRead.tla
 	for w in WitnessWriteToTail WitnessBothKinds; do job witness SessionReadWriteTo.cfg $w SessionRead.tla; done
-	# A Read after Pump (lane LINKTRACE2): it left a tail the drain's next
+	# A Read after Pump: it left a tail the drain's next
 	# run wrote after newer bytes (the code before: no errPumped).
 	job mutant SessionReadPump.cfg 'Mutant = "none"' 'Mutant = "read-beside-pump"' SessionRead.tla
 	for w in WitnessWriteToTail WitnessRefused; do job witness SessionReadPump.cfg $w SessionRead.tla; done
-	# WriteTo beside Pump, or a second Pump (lane SESSIONAPI): both popped
+	# WriteTo beside Pump, or a second Pump: both popped
 	# the queue, the joined session missing bytes (the code before: no claim).
 	job mutant SessionReadPumpWriteTo.cfg 'Mutant = "none"' 'Mutant = "writeto-beside-pump"' SessionRead.tla
 	for w in WitnessWriteToRefused WitnessPumpRefused; do job witness SessionReadPumpWriteTo.cfg $w SessionRead.tla; done
 	job witness SessionReadWriteTos.cfg WitnessTwoWriteTos SessionRead.tla
-	# Session writes (SessionWrite.tla, lane P2PLEFT): a Write waiting for
+	# Session writes (SessionWrite.tla): a Write waiting for
 	# credit on the nil channel when the first write deadline is set.
 	job mutant SessionWrite.cfg 'Mutant = "none"' 'Mutant = "nil-channel"' SessionWrite.tla
 	for w in WitnessTimeout WitnessWokenWaiter WitnessGranted; do job witness SessionWrite.cfg $w SessionWrite.tla; done
@@ -1109,7 +1103,7 @@ mutants)
 		cat "$work/job$i.txt"
 		[ ! -e "$work/job$i.fail" ] || fail=1
 	done
-	# The longest checks, for a timing table (lane SPECFAST).
+	# The longest checks, for a timing table.
 	cat "$work"/job*.secs | sort -rn | sed -n '1,8s/^/slowest: /p'
 	cat "$work"/job*.secs | awk '{ t += $1 } END { print "checks: " NR ", " t " s in all" }'
 	exit $fail
@@ -1238,7 +1232,7 @@ traces)
 			[ -z "${TRACE_KEEP:-}" ] || cp "$t" "$TRACE_KEEP/"
 		fi
 	done
-	# The path layer (pathswitch, lane DIRECTPATH2): each session's trace,
+	# The path layer (pathswitch): each session's trace,
 	# both directions, against DirectPath.tla (TraceDirectPath.tla).
 	mkdir -p "$work/dtraces"
 	(cd pathswitch && LINKTRACE=$work/dtraces GOWORK=off go test -tags linktrace -count=1 -run "${TRACE_PATHSWITCH_TESTS:-^(TestInOrderRelayed|TestInOrderAcrossMoves|TestNoLossDirectDies|TestDirectAgainAfterRebind|TestNetChangeReCheck|TestNetChangeTimers|TestAllDeliveredRelayRestart|TestEndOnceResentAcrossSwitch|TestResetReachesFromClient|TestResetReachesFromServer|TestStaleEpochRefused|TestCleanClose|TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN|TestCloseLeftAnswersAReattach|TestWaitAckedThenMove|TestCleanCloseThenStreamDiesEndsTheWriter|TestAbortAfterCleanKeepsTheTail|TestCloseReadDropsAndResets|TestEndAckedOnlyOnceRead|TestEndReadAfterMove|TestWindowGrowsTraced)\$}" .) >"$work/test.out" 2>&1 || {
@@ -1267,7 +1261,7 @@ traces)
 	done
 	echo
 	echo "path layer events no trace took:${gap:- none}"
-	# quiclink's end handshake (lane ENDACKQUIC): each session's trace, the
+	# quiclink's end handshake: each session's trace, the
 	# direction of its first SClose, against EndAckLeg.tla Kind quic
 	# (TraceEndAckLeg.tla).
 	mkdir -p "$work/eatraces"
@@ -1314,9 +1308,9 @@ traces)
 	echo
 	echo "events no trace took:${gap:- none}"
 	# Session reads (TraceSessionRead.tla), credit's waiters
-	# (TraceCreditWaiters.tla), lane LINKTRACE, and session writes
+	# (TraceCreditWaiters.tla), and session writes
 	# (TraceSessionWrite.tla) and a joint's side closed whole
-	# (TraceJoinClose.tla), lane LINKTRACE2: each session's (joint's) file, its
+	# (TraceJoinClose.tla),: each session's (joint's) file, its
 	# events counted; an event no trace took is a test gap.
 	for k in read wait write grow joinclose peerjoinclose relayed hophold hopholdquic hopholdconc ackfreq ackranges autowin; do
 		mkdir -p "$work/$k"
@@ -1328,18 +1322,18 @@ traces)
 		relayed) env=LINKTRACE_RELAYED check=rctrace tests=${TRACE_RELAYED_TESTS:-'^TestEndAck(WaitsForTheFarEnd|FailsWhenTheFarEndIsCut|FailsWhenItsConnectionIsCut|GivesUpWithoutProgress|ResetEndsTheWait|ExitThenTheFarEndWrites|CutThenTheFarEndWrites|CutWhileTheTailCopiesHoldsTheAbort|FailsWhenTheRelayIsGone|FarEndCloseBeforeFinFails)$'} model=TraceRelayedClose ;;
 		peerjoinclose) env=LINKTRACE_JOIN check=jctrace pkg=./peerlink/ tests=${TRACE_PEER_JOINCLOSE_TESTS:-'^TestPeerWholeCloseDeliversTheTail$'} model=TraceJoinClose ;;
 		hophold) env=LINKTRACE_HOPHOLD check=hhtrace pkg=./peerlink/ tests=${TRACE_HOPHOLD_TESTS:-'^TestJoinCrossingHalfClosesEnd$'} model=TraceHopHold ;;
-		# R's app a sequential QUIC far end (HopHold.tla SeqApp, lane LINKGATE): quiclink's module
+		# R's app a sequential QUIC far end (HopHold.tla SeqApp): quiclink's module
 		hopholdquic) env=LINKTRACE_HOPHOLD check=hhtraceseq mdir=peerlink/quiclink tests=${TRACE_HOPHOLD_QUIC_TESTS:-'^TestJoinsHoldOntoASequentialQuicApp$'} model=TraceHopHold ;;
-		# R's app a QUIC far end reading beside its CloseWriteSync (ConcApp, lane LINKHOLD2)
+		# R's app a QUIC far end reading beside its CloseWriteSync (ConcApp)
 		hopholdconc) env=LINKTRACE_HOPHOLD check=hhtraceconc mdir=peerlink/quiclink tests=${TRACE_HOPHOLD_CONC_TESTS:-'^TestJoinHoldsOntoAConcurrentQuicApp$'} model=TraceHopHold ;;
-		# The quic-go fork's 1-RTT receivers (ACK frequency, lane LINKSPEED2):
+		# The quic-go fork's 1-RTT receivers (ACK frequency):
 		# its own build tag; IMMEDIATE_ACK no sender of the fork's sends.
 		ackfreq) env=QUICACKTRACE check=aftrace mdir=peerlink/quiclink tags=quicacktrace tests=${TRACE_ACKFREQ_TESTS:-'^(TestAckFrequencyOnReorderingPath|TestRefusesPeerWithoutAckFrequency)$'} model=TraceAckFrequency ;;
 		# FeatureGrow on (the only recorder that keeps it: trace_grow_on.go traceFixedWindows)
 		grow) env=LINKTRACE_GROW check=gtrace tests=${TRACE_GROW_TESTS:-'^(TestWindowGrowsOverALongPath|TestGrantPastTheHelloWindow|TestMuxSlowSessionIsolated|TestMuxSessions|TestSessionCleanEnd|TestSessionReset)$'} model=TraceCreditGrow ;;
-		# The same receivers' ACK ranges (Ack lines' rs, lane SPURIOUS; fork v0.63.1-nfltr.10).
+		# The same receivers' ACK ranges (Ack lines' rs,; fork v0.63.1-nfltr.10).
 		ackranges) env=QUICACKTRACE check=artrace mdir=peerlink/quiclink tags=quicacktrace tests=${TRACE_ACKRANGES_TESTS:-'^(TestAckFrequencyOnReorderingPath|TestRefusesPeerWithoutAckFrequency)$'} model=TraceAckRanges ;;
-		# quiclink's auto-tuned stream windows (Config.MaxWindow, lane LINKLEFT): both ends' qlog events and the receiver's reads.
+		# quiclink's auto-tuned stream windows (Config.MaxWindow): both ends' qlog events and the receiver's reads.
 		autowin) env=LINKTRACE_AUTOWIN check=awtrace mdir=peerlink/quiclink tests=${TRACE_AUTOWIN_TESTS:-'^TestMaxWindowOnALongPath$'} model=TraceAutoWindow ;;
 		write) env=LINKTRACE_WRITE check=swtrace tests=${TRACE_WRITE_TESTS:-'^(TestSessionWriteWaitingForCreditSeesFirstDeadline|TestWriteDeadline|TestWriteDeadlineStuckNetwork)$'} model=TraceSessionWrite ;;
 		esac

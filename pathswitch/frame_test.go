@@ -59,7 +59,7 @@ func FuzzReadFrame(f *testing.F) {
 }
 
 // TestReadFrameDataInPlace: a DATA payload that fits the reader's buffer
-// is returned in place (nothing copied into buf; lane RECVCPU), and a cut
+// is returned in place (nothing copied into buf), and a cut
 // payload ends with the errors io.ReadFull gives: io.EOF right after the
 // header, io.ErrUnexpectedEOF inside it, whatever the buffer's size.
 func TestReadFrameDataInPlace(t *testing.T) {

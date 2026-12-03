@@ -366,7 +366,7 @@ func (m *Mux) serve(f rxFrame, accept func([]byte, *Session)) {
 		s.q.Close()            // reads end once the queue drains
 		s.kick()
 		// A far end acknowledges once its reader takes the end (readEnd),
-		// never here: its program may still fail (lane ENDACK).
+		// never here: its program may still fail.
 		if s.finSent.Load() { // not halfClosed: its CLOSE may not be buffered yet (review r2 LinkSession finding 1)
 			s.peerClosed.Store(true)
 			m.drop(s) // both sides stopped sending
@@ -1355,7 +1355,7 @@ func (s *Session) closeWrite(sync bool) (<-chan struct{}, error) {
 		s.peerClosed.Store(true) // both halves closed: nothing more to send
 		s.m.drop(s)
 	}
-	if err != nil { // review F9 (lane LINKF7): the code before returned nil
+	if err != nil { // review F9: the code before returned nil
 		return nil, fmt.Errorf("%w: %w", io.ErrClosedPipe, s.m.connErr())
 	}
 	return synced, nil
@@ -1431,14 +1431,14 @@ func (s *Session) Close() error {
 		} else if s.m.c.endAcks() && s.peerHalf.Load() && s.err.Load() == nil {
 			// both ends' halves passed, so no CLOSE goes: a clean close
 			// of a session whose peer's end its reader never took (a far
-			// end, lane ENDACK) or its join never passed on (a hop: the
+			// end) or its join never passed on (a hop: the
 			// onward peer closed whole first) ends the peer's wait as
 			// a whole close would: not known delivered, a reset (closeAckErr;
 			// relay-core TestConnIsANetConn hung on the agent's Close
 			// without; an ENDACK here was the lie of spec/RelayedClose.tla
 			// mutant close-acks, TestEndAckFarEndClosedFirstFails). A
 			// peer's end that carried no byte loses nothing: acknowledged
-			// (spec/RelayedClose.tla EmptyClosed, lane PIPERESET2)
+			// (spec/RelayedClose.tla EmptyClosed)
 			if s.got.Load() {
 				s.sendNack()
 			} else {

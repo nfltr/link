@@ -51,8 +51,7 @@ func BenchmarkBulkCPU(b *testing.B) {
 // conns QUIC connections (Config.Conns) from the dialler's one UDP socket
 // (sock=one: Transport.Dial; the listener has one socket either way) or a
 // socket each (sock=own: quic.DialAddr): whether one socket's read loop
-// caps a peer's connections (nfltr docs/decisions/send-line-rate-2026-11-21.md
-// "Step 3").
+// caps a peer's connections.
 func BenchmarkConnsCPU(b *testing.B) {
 	for _, conns := range []int{1, 4} {
 		for _, sock := range []string{"one", "own"} {

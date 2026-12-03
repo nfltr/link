@@ -1,6 +1,6 @@
 ------------------------- MODULE TraceSessionWrite -------------------------
 (* Trace validation of a Session's writes waiting for credit with a write *)
-(* deadline (spec/README.md "Session writes", lane LINKTRACE2): the steps  *)
+(* deadline (spec/README.md "Session writes"): the steps  *)
 (* one session recorded (-tags linktrace, LINKTRACE_WRITE;                *)
 (* trace_write_on.go) must be steps of SessionWrite.tla, in order. Each   *)
 (* call of Session.acquire is a writer of its own, needing its own n (its *)

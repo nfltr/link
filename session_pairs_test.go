@@ -14,7 +14,7 @@ import (
 )
 
 // Every pair of Session calls the docs let run at once (Session, net.Conn)
-// that no other test races, raced round after round (lane SESSIONAPI; the
+// that no other test races, raced round after round (the
 // table in spec/README.md "Session API pairs"): each byte handed out once
 // and in order, every call returns, the end once. The pairs a test of its
 // own races: Read/Read (TestSessionConcurrentReads), Read/WriteTo and
@@ -260,7 +260,7 @@ func waitFor(wg *sync.WaitGroup, d time.Duration) bool {
 // A CloseWriteSync racing Close returns at once: Close ended the ENDACK
 // waits before closeWrite registered its own, which waited out the idle
 // bound (30 s) for an ENDACK the closed session never gets (found by
-// TestSessionAPIPairs under -race, lane SESSIONAPI; as CloseWrite racing
+// TestSessionAPIPairs under -race,; as CloseWrite racing
 // Reset, spec/RelayedClose.tla close-after-reset-waits).
 func TestCloseWriteSyncRacingCloseReturns(t *testing.T) {
 	open := sessionOpener(t)

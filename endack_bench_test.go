@@ -10,7 +10,7 @@ import (
 )
 
 // BenchmarkCleanEnd: one session's whole clean end, Open, 64 bytes, the
-// opener's CloseWriteSync (its ENDACK: lane ENDACK moved it from the far
+// opener's CloseWriteSync (its ENDACK: moved from the far
 // end's receipt to its reader's EOF) and Close, the far end reading to EOF
 // and closing; hops 0 direct, more relayed (a hop, Config.Hop as
 // relay-core's, holds the ENDACK until the far end's).

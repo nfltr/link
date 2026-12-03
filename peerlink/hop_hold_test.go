@@ -29,7 +29,7 @@ func (s slowConn) Write(p []byte) (int, error) {
 	return s.Conn.Write(p)
 }
 
-// TestJoinCrossingHalfClosesEnd (spec/HopHold.tla, lane ENDACKJOIN): two
+// TestJoinCrossingHalfClosesEnd (spec/HopHold.tla): two
 // joints on one relayed path (the agent's, target <-> session; the
 // relay's, session <-> visitor), both TCP apps half-closing. Each app
 // reads the other's bytes and a clean io.EOF, and both joins return nil.
@@ -38,7 +38,7 @@ func (s slowConn) Write(p []byte) (int, error) {
 // the 30 s idle bound (ErrEndAckIdle). The crossing case also guards
 // mutant held-end-no-ack: a held end whose session ended meanwhile,
 // passed onto a TCP conn without ackEnd (joint.ended's Done branch), left
-// the agent's join waiting for the idle bound (lane ENDACKCODE: with that
+// the agent's join waiting for the idle bound (with that
 // ackEnd removed, crossing fails at 30.4 s, the agent's join reset).
 func TestJoinCrossingHalfClosesEnd(t *testing.T) {
 	for _, tc := range []struct {
@@ -215,9 +215,9 @@ func (g *readGate) Read(p []byte) (int, error) {
 // return nil: the held end, run at A's receipt, closed B's session whole
 // before the joint passed on the ENDACK of B's own end, and B's peer
 // read that close as a reset (spec/HopHold.tla CloseAfterAck, mutant
-// close-at-end; lane PIPERESET: nfltr-pipe's relayed listener exited 6).
+// close-at-end: nfltr-pipe's relayed listener exited 6).
 // The far ends read to their end, as a program does: each acknowledges
-// the other's end only then (lane ENDACK).
+// the other's end only then.
 func TestHopClosesASessionOnlyOnceItsEndIsAcknowledged(t *testing.T) {
 	ctx := context.Background()
 	joined := make(chan *link.Session, 2)
@@ -257,7 +257,7 @@ func TestHopClosesASessionOnlyOnceItsEndIsAcknowledged(t *testing.T) {
 	roundTrip(t, a, b, "up")
 	roundTrip(t, b, a, "down")
 
-	for _, s := range []*link.Session{a, b} { // the far programs read to the end: their ENDACKs go then (lane ENDACK)
+	for _, s := range []*link.Session{a, b} { // the far programs read to the end: their ENDACKs go then
 		go func() { _, _ = io.Copy(io.Discard, s) }()
 	}
 	gate.armed.Store(true)
@@ -286,7 +286,7 @@ type syncTCP struct{ *net.TCPConn }
 
 // wrappedSession is a link session behind another type (relay-core's
 // metered conn, a budgeted leg): every method passed on, and Unwrap
-// (Join's doc; lane LINKWRAP). Without Unwrap Join took it for a plain
+// (Join's doc). Without Unwrap Join took it for a plain
 // conn: its end onto a syncing conn passed unheld, its connection's end
 // unwatched.
 type wrappedSession struct{ *link.Session }
@@ -338,7 +338,7 @@ func gateJoints(t *testing.T, app, via net.Conn) *jointGate {
 }
 
 // TestJoinHoldsAnEndOntoASyncingApp (spec/HopHold.tla HopHoldConc.cfg,
-// mutant sync-no-hold; lane LINKHOLD2): two joints, G (a TCP target and a
+// mutant sync-no-hold): two joints, G (a TCP target and a
 // link session) and R (that session's peer and an app conn that syncs its
 // end too). The app half-closes first and reads on; R's sync of that end
 // waits before its CloseWrite (jointGate), so R's session has not ended

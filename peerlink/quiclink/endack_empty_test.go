@@ -36,7 +36,7 @@ func openEmpty(t *testing.T, a *quiclink.Node, acc chan peerlink.Session) (*quic
 
 // TestEndAckEmptyStreamAfterThePeersWholeClose (spec/EndAckLeg.tla Kind
 // quic, EmptyClosed, NoFalseReset, mutant close-resets: the bare 'A' of
-// quiclink's Close before lane QUICEND): the peer closed the session
+// quiclink's Close before): the peer closed the session
 // whole, cleanly, before or while this side ends a stream that carried no
 // byte: nothing is lost, CloseWriteSync and Close are nil, whether the
 // peer's 'C' 'A' or its STOP_SENDING arrives first (link's
@@ -77,7 +77,7 @@ func TestEndAckEmptyStreamPeerResetFails(t *testing.T) {
 // TestSessionIsANetConn: a session pair passes x/net/nettest's net.Conn
 // suite (relay-core's TestConnIsANetConn over link; BasicIO's c2, which
 // wrote nothing, Closes after c1's whole Close: its error was the peer's
-// STOP_SENDING before lane QUICEND).
+// STOP_SENDING before).
 func TestSessionIsANetConn(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	nettest.TestConn(t, func() (net.Conn, net.Conn, func(), error) {
@@ -148,7 +148,7 @@ func TestEndAckEmptyStreamRelayedCloseIsClean(t *testing.T) {
 }
 
 // TestEndAckRelayedCloseSequentialApp (spec/HopHold.tla HopHoldSeq.cfg,
-// mutant hold-in-receipt; lane HOLDCB): the shape of
+// mutant hold-in-receipt): the shape of
 // TestEndAckEmptyStreamRelayedCloseIsClean with an agent that reads the
 // session only once its CloseWriteSync returned. The relay's joint holds
 // the client's end while its sync of the agent's FIN runs; that held end
@@ -205,7 +205,7 @@ func TestEndAckRelayedCloseSequentialApp(t *testing.T) {
 // TestCloseUnblocksAWrite: Close ends a Write blocked on the peer's
 // window (net.Conn: "any blocked Read or Write operations will be
 // unblocked"), as nettest's CloseTimeout needs once its echo stopped
-// reading (it hung for its 60 s bound before lane QUICLINKCLOSE: the
+// reading (it hung for its 60 s bound before: the
 // peer's STOP_SENDING ended the echo, so nothing reopened the window).
 func TestCloseUnblocksAWrite(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)

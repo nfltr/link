@@ -17,7 +17,7 @@ import (
 // onward fails (the peer takes no more). The origin then reads every byte
 // the peer sent, then EOF: the failed write must not close the origin's
 // session before the other direction delivered (spec/JoinClose.tla
-// TailDelivered, mutant close-at-write-fail; nfltr lane REFUSALFLAKE: a
+// TailDelivered, mutant close-at-write-fail; nfltr: a
 // refused client read EOF without the agent's alert).
 func TestJoinWholeCloseDeliversTheTail(t *testing.T) {
 	tail := bytes.Repeat([]byte("alert"), 2*testWindow/5)

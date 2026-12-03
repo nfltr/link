@@ -1,6 +1,6 @@
 ----------------------------- MODULE AckRanges -----------------------------
 (* A QUIC receiver's bounded ACK range history against what its ACKs      *)
-(* report (spec/README.md "ACK ranges", lane SPURIOUS; RFC 9000 13.2.3,   *)
+(* report (spec/README.md "ACK ranges",; RFC 9000 13.2.3,   *)
 (* RFC 2018 section 4). quic-go's receiver keeps at most K ranges of the  *)
 (* packets it received (MaxNumAckRanges, a DoS bound) and drops the       *)
 (* lowest past it. A packet arriving below the lowest range kept made a   *)

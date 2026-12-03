@@ -90,7 +90,7 @@ WitnessQueueHeld == \A p \in Sides, s \in Sids : ~(cr[p][s].on /\ ss[p][s].q > 0
 WitnessFinRace == \A p \in Sides, s \in Sids : ~(ss[p][s].wfin /\ ~ss[p][s].fin /\ ss[p][s].rfin)
 \* DataOK's refusal clause: a Write holds credit while a Refuse's ABORT is due.
 WitnessRefusing == \A p \in Sides, s \in Sids : ~(Refusing(p, s) /\ pend[p][s] > 0)
-\* The drain's cut (lane LINKATOMIC): two calls of cut, one waiting for the
+\* The drain's cut: two calls of cut, one waiting for the
 \* other (DrainReturnsAfterCut's case); Session.Abort's ABORT read before
 \* the cut's, though the cut began (CONNDRAINFLAKE's open question: the
 \* peer reads the first ABORT buffered, either); the cut's ABORT of a
@@ -104,7 +104,7 @@ WitnessCutAbortsEnded ==
 \* send), every session open here had its ABORT sent or ended at the peer.
 \* An OPEN read after the write side shut can get no answer: its opener
 \* reads lost (spec-mutants expects the violation; one read before is
-\* refused: OpensAnswered, lane LINKOPENREFUSE).
+\* refused: OpensAnswered).
 CutAbortsAll ==
     \A p \in Sides, s \in Sids :
         (cut[p].st \in {"flushed", "close"} /\ closed[p] /\ ss[p][s].st = "open") =>

@@ -121,7 +121,7 @@ func newHopRigWith(t *testing.T, mute, cOpen bool) *hopRig {
 // the hop read it (pipe TestRelayedEndDropAfterLastByte: the hop's pong
 // let the agent exit 0 while the client's link was not carrying), nor
 // once C's Mux held it (pipe TestReceiverStopsAfterArrival: C's program
-// could still fail; lane ENDACK).
+// could still fail).
 func TestEndAckWaitsForTheFarEnd(t *testing.T) {
 	r := newHopRig(t)
 	r.armed.Store(true)

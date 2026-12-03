@@ -1,6 +1,6 @@
 ------------------------- MODULE TraceCreditGrow -------------------------
 (* Trace validation of a session's growing window (spec/README.md          *)
-(* "Growing windows", lane RELAYWIN2): the steps one receiving side's       *)
+(* "Growing windows"): the steps one receiving side's       *)
 (* sessions recorded (-tags linktrace, LINKTRACE_GROW; trace_grow_on.go),   *)
 (* its own and their senders', must be steps of CreditGrow.tla at the       *)
 (* code's grain: a data frame and a read of n bytes, an update per quarter  *)

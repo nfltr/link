@@ -451,7 +451,7 @@ func TestPingBeforeGoAwayIsNotTheBarrier(t *testing.T) {
 // TestCloseWriteSyncOnALeavingConnection: the peer's FIN came first, so
 // the CLOSE ends the session and the draining connection then closes
 // (Mux.leave); CloseWriteSync still returns nil: its ping went with the
-// CLOSE (spec/Join.tla DrainNeverResets, lane LINKDRAIN). CloseWrite then
+// CLOSE (spec/Join.tla DrainNeverResets). CloseWrite then
 // Sync failed: Sync's ping came after the connection's write side shut.
 func TestCloseWriteSyncOnALeavingConnection(t *testing.T) {
 	for i := range 50 {
@@ -472,7 +472,7 @@ func TestCloseWriteSyncOnALeavingConnection(t *testing.T) {
 		go func() { drained <- lm.Drain(context.Background()) }()
 		waitUntil(t, func() bool { return closed(lm.c.drained) }) // the peer read the GOAWAY
 		read := make(chan error, 1)
-		go func() { // the opener's reader takes the end: its ENDACK goes (lane ENDACK)
+		go func() { // the opener's reader takes the end: its ENDACK goes
 			b, err := io.ReadAll(o)
 			if err == nil && len(b) != 0 {
 				err = errors.New("the opener read bytes")
@@ -520,7 +520,7 @@ func TestDrainDeadlineAbortsAHeldSession(t *testing.T) {
 // ABORTs going out) is refused before the write side shuts: its opener
 // reads the refusal (CodeDraining), not the connection's end (spec/Link.tla
 // OpensAnswered, mutants open-after-goaway-unanswered and
-// shut-before-refusal; lane LINKOPENREFUSE).
+// shut-before-refusal).
 func TestOpenReadAfterTheCutsSnapshotIsRefused(t *testing.T) {
 	c, s := v2pair(t, v2cfg, v2cfg)
 	dm, lm := NewMux(c), NewMux(s)

@@ -225,7 +225,7 @@ type joint struct {
 	// (onwardTook), closed once it passed the answer back (AckEnd or the
 	// abort). The other direction's whole close of s[i] waits for it: the
 	// far end's ENDACK and its CLOSE, back to back on one stream, reach
-	// s[i]'s peer in that order (spec/RelayedClose.tla JAck; lane ENDACK,
+	// s[i]'s peer in that order (spec/RelayedClose.tla JAck;,
 	// TestJoinPassesTheEndAckBeforeTheClose).
 	taking [2]chan struct{}
 	moved  [2]atomic.Int64 // bytes written [0]->[1] and [1]->[0] (HopEvent.Moved)

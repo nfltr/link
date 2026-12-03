@@ -22,7 +22,7 @@ jobs:
   # (scripts/ci.sh) starts the jobs in this order, at most CI_JOBS (3) at
   # once, in one checkout; each job's steps run in order. make check is
   # check-static, the race and linkdebug tests and fuzz-short (Makefile).
-  # spec-mutants and spec-invariants: two jobs, side by side, first: the longest (lane CIFAST).
+  # spec-mutants and spec-invariants: two jobs, side by side, first: the longest.
   spec-mutants:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest

@@ -10,7 +10,7 @@ import (
 )
 
 // TestEndAckEmptyStreamAfterThePeersWholeClose (spec/EndAckLeg.tla
-// EmptyClosed, NoFalseReset, mutant close-resets; lane PIPERESET2): the
+// EmptyClosed, NoFalseReset, mutant close-resets): the
 // peer closed the session whole, cleanly, before this side's
 // CloseWriteSync on a stream that carried no byte: nothing is lost, nil
 // (TestEndAckPeerClosedWholeFirstFails: with a byte written, ErrReset).
@@ -35,7 +35,7 @@ func TestEndAckEmptyStreamAfterThePeersWholeClose(t *testing.T) {
 
 // TestEndAckEmptyStreamRelayedCloseRaceIsClean (spec/RelayedClose.tla
 // RelayedCloseEmpty.cfg NoFalseReset, mutant close-resets; relay-core
-// TestConnIsANetConn/BasicIO, lane PIPERESET2): C ended its stream and
+// TestConnIsANetConn/BasicIO): C ended its stream and
 // closes the session whole while A, which wrote nothing, ends its own: the
 // hop's close reaches A before or after A's FIN reached the hop, and A's
 // CloseWriteSync is nil either way.

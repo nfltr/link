@@ -1,8 +1,7 @@
 ----------------------------- MODULE DirectPath -----------------------------
 (* A session's byte stream moved between paths: relayed and direct (QUIC   *)
 (* hole punching), and back, with no byte lost, duplicated or reordered.   *)
-(* The design is nfltr docs/decisions/direct-paths-2026-11-11.md "Design"; *)
-(* this spec came before any code (lane DIRECTPATH).                       *)
+(* This spec came before any code.                                         *)
 (*                                                                         *)
 (* One direction of one session: the sender S hands bytes 0..Total-1 (the  *)
 (* end-to-end TLS stream's, opaque here) to the path layer, the receiver R *)
@@ -23,7 +22,7 @@
 (* organisation certificate and the session's exporter token, ProVerif     *)
 (* relay spec/proverif/e2ee_tcp.pv queries 21-24) refuses it.              *)
 (*                                                                         *)
-(* A direction's end (gap G1, lane DIRECTPATH2): after its Total bytes S   *)
+(* A direction's end (gap G1): after its Total bytes S   *)
 (* sends END, which takes position Total of the stream: retained, resent   *)
 (* from a RESUME and acknowledged like a byte (R's counts include it once  *)
 (* it took it). A session's reset (ABORT), by either end, at any time: the *)
@@ -32,7 +31,7 @@
 (* until the peer took it; an ABORT sent on a stream the peer left, or     *)
 (* lost with a path, is sent again on the next.                            *)
 (*                                                                         *)
-(* The session's close (lane PSCLOSE): the end that is not the decider     *)
+(* The session's close: the end that is not the decider     *)
 (* (the agent), once its view of the direction is complete (S: the END     *)
 (* acknowledged; R: the END taken and its last ACK sent), ends its stream  *)
 (* with FIN after its last frame and leaves. The decider, complete, waits  *)
@@ -43,7 +42,7 @@
 (* taken as complete already (the worst case: an end may leave as soon as  *)
 (* this direction allows).                                                 *)
 (*                                                                         *)
-(* The agent's address changes (lane DIRECTREBIND: a NAT rebinding, a new  *)
+(* The agent's address changes (a NAT rebinding, a new  *)
 (* network): its direct connection, a QUIC server's, does not migrate, so  *)
 (* the path to the old address dies (Rebind). The client re-punches once   *)
 (* at once (RePunch) with a fresh control exchange, so the candidate names *)
@@ -51,7 +50,7 @@
 (* tokens of the streams on it are made for it (TokenFresh). If the new    *)
 (* network lets no punch through (blocked), the session stays relayed.     *)
 (*                                                                         *)
-(* The client's own address changes (lane NETCHANGE: a new LAN address, a  *)
+(* The client's own address changes (a new LAN address, a  *)
 (* new network): every flow of its sockets now leaves from a new address   *)
 (* or router mapping, so the relayed path (its link to the relay) and the  *)
 (* direct one (the QUIC connection from its shared socket, and a punch in  *)
@@ -65,19 +64,18 @@
 (* configuration leaves them unfair, so the session must heal without any  *)
 (* timer firing (mutant "no-recheck" is caught by AllDelivered).           *)
 (*                                                                         *)
-(* The agent's proof (lane DIRECTSTALL): the token is made with the key of *)
+(* The agent's proof: the token is made with the key of *)
 (* the session's TLS, which the agent has only once its handshake ended:   *)
 (* once R holds the client's first Proof bytes (decider S), so R takes an  *)
 (* OPEN only then (its caller's gate). The client moves only once S's      *)
 (* bytes up to Proof are acknowledged: a move before left those bytes to   *)
 (* the new stream, which R takes only after them, and the session stalled  *)
-(* (mutant "move-before-proof"; nfltr                                      *)
-(* docs/decisions/perf-command-2026-11-12.md: a session opened after its   *)
-(* pair was direct reset at the agent's TLS bound). A path death or a      *)
+(* (mutant "move-before-proof": a session opened after its pair was direct   *)
+(* reset at the agent's TLS bound). A path death or a                      *)
 (* reset before R holds the proof is the handshake's failure (a TLS error, *)
 (* the agent's bound), not this layer's: not modelled.                     *)
 (*                                                                         *)
-(* The applications (lane DIRECTCLOSE, AppSteps): R's application reads    *)
+(* The applications (AppSteps): R's application reads    *)
 (* the bytes R took (got), waits in a Read when there is none (rBlocked),  *)
 (* and may close its end at any time (RClose: net.Conn's Close). A Close   *)
 (* wakes a Read waiting at once (CloseWakes); R still takes and            *)
@@ -97,7 +95,7 @@
 (* model; the code resets no session complete at its end (Abort is then   *)
 (* the clean end) and keeps a direction it took the END of readable.      *)
 (*                                                                         *)
-(* The END read (lane ENDACK): with the applications modelled, R counts    *)
+(* The END read: with the applications modelled, R counts    *)
 (* the END in its ACK (and RESUME) only once its application read it      *)
 (* (Read's io.EOF, AppEOF) or closed its end having read every byte; a    *)
 (* Close that dropped bytes (some unread, or arriving after it) never      *)
@@ -109,25 +107,25 @@ EXTENDS Integers, Sequences
 CONSTANTS
     Total,    \* bytes S writes, then it ends its direction (END)
     W,        \* the resume window S starts with (bytes it keeps until R acknowledges them), and R's ack gate (W \div 2 held)
-    MaxW,     \* the most S's window grows to (lane LINKLEFT; W: fixed)
+    MaxW,     \* the most S's window grows to (W: fixed)
     MaxDie,   \* how often each path may die
     MaxPunch, \* candidates the relay may offer (hole punches)
     MaxMoves, \* voluntary moves (relayed to direct, direct to relayed)
     MaxAbort, \* 0 or 1: whether an end may reset the session
     MaxRebind, \* how often the agent's address may change
-    MaxNetChange, \* how often the client's own address may change (lane NETCHANGE)
+    MaxNetChange, \* how often the client's own address may change
     Monitor,  \* the client has a network monitor (ReCheck); FALSE: timers only
     Timers,   \* the liveness timers (Expire) are fair: FALSE asks the monitor alone to heal
     Proof,    \* bytes R must hold before it takes an OPEN (decider S): the handshake; 0: none
-    AppSteps, \* TRUE: R's application's reads and close are modelled (lane DIRECTCLOSE)
+    AppSteps, \* TRUE: R's application's reads and close are modelled
     MaxVanish, \* 0 or 1: whether an end's process may vanish
     Mutant    \* "none" or a bug put back (spec-mutants); "ack-on-receipt":
               \* R counts the END once it took it, before its application
-              \* read it (pathswitch before lane ENDACK); "close-took-end":
-              \* a Close counts the END whatever it dropped (lane PIPERACE's
-              \* prototype); "ack-end-unsent": R's ACK counts an END it
+              \* read it (pathswitch before); "close-took-end":
+              \* a Close counts the END whatever it dropped
+              \* (a prototype); "ack-end-unsent": R's ACK counts an END it
               \* took on a stream it left, before S sent it again on this
-              \* one (pathswitch at lane ENDACK: "ACK(2797), sent 2796")
+              \* one (pathswitch at: "ACK(2797), sent 2796")
 
 Paths == {"relay", "direct"}
 Max(a, b) == IF a > b THEN a ELSE b
@@ -219,17 +217,16 @@ Cur == IF decider = "S" THEN sEp ELSE rEp     \* the decider's stream
 Sendable == IF hi = Total THEN Total + 1 ELSE hi
 \* R's count: the bytes it delivered, and the END once it took it. Mutant
 \* A RESUME carries R's count: an END taken but not yet read is not in it,
-\* so S sends the END again, and R drops the one it holds (RecvOn; lane
-\* ENDACK: the mutant "resume-drops-fin" of lane DIRECTPATH2 is the design
+\* so S sends the END again, and R drops the one it holds (RecvOn; the mutant "resume-drops-fin" is the design
 \* for such an END, and harmless).
 \* With the applications modelled the END counts once R's application read
-\* it, or closed its end having read every byte (lane ENDACK).
+\* it, or closed its end having read every byte.
 EndRead == ~AppSteps \/ Mutant = "ack-on-receipt" \/ rEOF \/ (rShut # "no" /\ (got = rcvd \/ Mutant = "close-took-end"))
 RPos == rcvd + (IF rEnds > 0 /\ EndRead THEN 1 ELSE 0)
 \* An ACK's count: RPos, the END only once R took it on rEp or the RESUME
 \* that opened rEp counted it. A RESUME without the END makes S send it
 \* again from there (nxt = Total), so until R took that one an ACK of it
-\* exceeds what S sent (AckSent; lane ENDACKFIX).
+\* exceeds what S sent (AckSent).
 AckPos == rcvd + (IF rEnds > 0 /\ EndRead /\ (rEndHere \/ Mutant = "ack-end-unsent") THEN 1 ELSE 0)
 RResume == RPos
 \* the direction ended cleanly: every byte and the END delivered, all freed
@@ -466,7 +463,7 @@ Resume ==
         /\ w' = IF Mutant = "resume-resets" THEN W ELSE w
         /\ UNCHANGED <<decider, st, d, hi, moves, sends>> /\ UNCHANGED <<rVars, endVars, pathVars>>
         /\ UNCHANGED closeVars
-\* The window (lane LINKLEFT): S's application waits on it (S keeps w
+\* The window: S's application waits on it (S keeps w
 \* bytes R may lack, more to write). An ACK that frees bytes while S was
 \* window-limited doubles w, up to MaxW, when it came fast (a window's
 \* bytes acknowledged within a few round trips: the environment's choice
@@ -545,7 +542,7 @@ RecvOn(e) ==
 Recv == RecvOn(rEp)
 RecvStale == Mutant = "read-stale" /\ \E e \in 1..(rEp - 1) : RecvOn(e)
 \* R acknowledges what it took, on its stream, while its application holds
-\* at most W \div 2 bytes unread (AckGate, lane LINKLEFT: pathswitch
+\* at most W \div 2 bytes unread (AckGate,: pathswitch
 \* ackDue, its own Config.Window, not the sender's grown one): a slow
 \* reader's ACKs wait, so its sender neither frees nor grows. A Close drops
 \* what the application did not read (Held 0). Mutants: "gate-at-cap" (the
@@ -561,7 +558,7 @@ Ack ==
     /\ UNCHANGED <<decider, st, d, rEp, rcvd, rEnds, out, rEndHere, moves, sends>> /\ UNCHANGED <<sVars, endVars, pathVars>>
     /\ UNCHANGED closeVars
 
-\* --- the close (lane PSCLOSE) ------------------------------------------
+\* --- the close ------------------------------------------
 Fin == [t |-> "fin"]
 \* the end's view of the direction is complete
 SDone == acked = Total + 1
@@ -606,10 +603,10 @@ SLeftAnswer ==
         /\ UNCHANGED <<decider, st, sWait, hi, nxt, acked, w, rFin, sGot, rGot, sLeft, rLeft, moves, sends>>
         /\ UNCHANGED <<rVars, endVars, pathVars>> /\ UNCHANGED appVars
 
-\* --- the applications (lane DIRECTCLOSE) ---------------------------------
+\* --- the applications ---------------------------------
 \* R's application reads a byte R took, after a reset too (S freed it on
 \* R's ACK). Mutant "reset-drops-taken": a reset drops them (pathswitch's
-\* Read before lane DIRECTCLOSE; relay PIPEMATRIX defect 1: the listener's
+\* Read before; relay PIPEMATRIX defect 1: the listener's
 \* stop reset the session after its clean Close, the dialler lost its tail).
 AppRead ==
     /\ AppSteps /\ RUp /\ rShut = "no" /\ got < rcvd
@@ -630,7 +627,7 @@ ReadEnd ==
     /\ UNCHANGED <<decider, st, d, k, moves, sends, got, rShut, vanished>> /\ UNCHANGED <<sVars, rVars, endVars, pathVars>>
     /\ UNCHANGED leaveVars
 \* R's application reads the END (io.EOF): every byte it took read, the END
-\* taken; R's next ACK counts it (lane ENDACK).
+\* taken; R's next ACK counts it.
 AppEOF ==
     /\ AppSteps /\ RUp /\ rShut = "no" /\ ~rEOF /\ ~rBlocked /\ got = rcvd /\ rEnds > 0
     /\ rEOF' = TRUE
@@ -638,7 +635,7 @@ AppEOF ==
     /\ UNCHANGED leaveVars
 \* R's application closes its end: a Read waiting returns at once. R goes
 \* on taking (and dropping) the peer's bytes. Mutant "close-no-wake": the
-\* Read waits on (relay client/agent psConn.Close before lane DIRECTCLOSE:
+\* Read waits on (relay client/agent psConn.Close before:
 \* until the peer's end, or 30 s).
 RClose ==
     /\ AppSteps /\ RUp /\ rShut = "no"
@@ -667,7 +664,7 @@ LingerOut(x) ==
 \* R's end closed having dropped bytes (unread at its Close, or arriving
 \* after it): once it took the END, which it never acknowledges, it resets
 \* the session (pathswitch Close: not clean, an ABORT), so S's Close reads
-\* a reset at once (lane ENDACK).
+\* a reset at once.
 RCloseReset ==
     /\ AppSteps /\ RLive /\ rShut # "no" /\ rEnds > 0 /\ ~EndRead /\ ab = "none" /\ ~sLeft
     /\ ab' = "R" /\ abSends' = abSends + 1 /\ rGone' = TRUE
@@ -681,7 +678,7 @@ RCloseReset ==
 \* pass (time abstract: the environment's assumption; LingerOut covers a
 \* vanished one). Mutant "total-bound": the Close gives up a fixed time
 \* after it began, whatever the progress (pathswitch Conn.Close before
-\* lane ENDACKCODE: waitHeard(Detach) with no stall bound): it resets a
+\* waitHeard(Detach) with no stall bound): it resets a
 \* live, slowly acknowledged tail (CloseKeepsLive; EndAckLeg.tla's
 \* total-bound, one leg).
 CloseGiveUp ==
@@ -749,11 +746,11 @@ NoLoss == acked <= RPos
 \* included (pathswitch take: "ACK(n), sent nxt" is the peer's protocol
 \* error, a reset). After a RESUME S sends again from its count, so an
 \* END R took on a stream it left counts in an ACK only once S sent it
-\* again (lane ENDACKFIX: "ACK(2797), sent 2796", a direct session's END
+\* again ("ACK(2797), sent 2796", a direct session's END
 \* read after the move).
 AckSent == (SLive /\ ~sWait /\ k[sEp] # <<>> /\ Head(k[sEp]).t = "ack") => Head(k[sEp]).n <= nxt
 \* S keeps at most w bytes per direction of a session; w starts at W and
-\* grows to MaxW at most (lane LINKLEFT).
+\* grows to MaxW at most.
 BufferBound == hi - acked <= w
 WindowBound == W <= w /\ w <= MaxW
 \* w never falls (an action property).
@@ -761,7 +758,7 @@ WindowMonotone == [][w' >= w]_vars
 \* R's application holds at most the gate plus a window unread, plus a
 \* window per stream after the first: a RESUME tells S every byte R took
 \* (S resends from there and frees below it), the gate or not, so a
-\* switch while the reader lags lets S send a window more (lane LINKLEFT;
+\* switch while the reader lags lets S send a window more (
 \* the bound before it: 1.5 W, plus W per switch).
 HeldBound == Held <= W \div 2 + w * Len(st)
 \* A stream goes only to the peer: never to whoever the relay pointed at.
@@ -795,15 +792,15 @@ ResetReaches == (ab # "none") ~> (((sGone \/ sLeft) /\ (rGone \/ rLeft)) \/ vani
 LeaveLast == (IF decider = "S" THEN sLeft ELSE rLeft) => Clean
 \* Both ends leave (Close, then Done) after a clean end, across any path
 \* switch and death, unless the session was reset: no end waits out a
-\* bound while both live (lane PSCLOSE).
+\* bound while both live.
 CloseEnds == <>((sLeft /\ rLeft) \/ ab # "none" \/ vanished # "none")
 \* Without an application's reset, no session is reset: a Close's bound
-\* never resets a live peer's slow tail (lane ENDACKCODE).
+\* never resets a live peer's slow tail.
 CloseKeepsLive == MaxAbort = 0 => ab = "none"
 \* S frees the END only once R's application read it, or closed its end
-\* having read every byte (lane ENDACK; pipe spec/Pipe.tla CleanExit).
+\* having read every byte (pipe spec/Pipe.tla CleanExit).
 EndTruth == (AppSteps /\ acked = Total + 1) => (rEOF \/ (rShut # "no" /\ got = Total))
-\* A Close wakes a Read waiting in it at once (lane DIRECTCLOSE).
+\* A Close wakes a Read waiting in it at once.
 CloseWakes == rShut # "no" => ~rBlocked
 \* R's application reads every byte R took, a reset or not, unless it
 \* closed its end (or vanished).
@@ -825,7 +822,7 @@ WitnessResent == ~(rcvd = Total /\ sends > Total + endSends)
 WitnessRogue == ~(dir.h = "rogue" /\ dir.s = "down")
 \* the window full: S keeps W bytes
 WitnessFull == hi - acked < W
-\* the window grew to its cap, and S kept that much (lane LINKLEFT)
+\* the window grew to its cap, and S kept that much
 WitnessGrown == ~(w = MaxW /\ MaxW > W /\ hi - acked = MaxW)
 \* R's ACK waited on its reader (the gate closed with bytes to acknowledge)
 WitnessGated == ~(AppSteps /\ RLive /\ RPos > rAck /\ ~AckGate)
@@ -848,24 +845,24 @@ WitnessRedirect == ~(rcvd = Total /\ rebinds > 0 /\ st[rEp].path = "direct" /\ s
 WitnessRebindRelayed == ~(Clean /\ blocked /\ rebinds > 0 /\ st[rEp].path = "relay"
                           /\ \E e \in DOMAIN st : st[e].path = "direct")
 \* direct, the client's address changed, back on the relay, direct again,
-\* every byte delivered (lane NETCHANGE)
+\* every byte delivered
 WitnessNetRedirect == ~(rcvd = Total /\ cnet > 0 /\ lostDir /\ st[rEp].path = "direct"
                         /\ \E e \in DOMAIN st : st[e].path = "relay" /\ e > 1)
 \* the client's new network blocks every punch: relayed after it, clean
 WitnessNetRelayed == ~(Clean /\ blocked /\ cnet > 0 /\ lostDir /\ st[rEp].path = "relay")
 \* no monitor: the timers noticed, the direction clean
 WitnessNetTimers == ~(Clean /\ cnet > 0 /\ lostDir /\ ~Monitor)
-\* R's application closed while a Read waited in it (lane DIRECTCLOSE)
+\* R's application closed while a Read waited in it
 WitnessCloseWake == rShut # "woke"
 \* the peer vanished; the closed end ended by its close bound, no ABORT
 WitnessLingerOut == ~(vanished # "none" /\ (sGone \/ rGone) /\ ab = "none")
 \* R took the reset and its application read every byte
 WitnessResetRead == ~(rGone /\ ab = "S" /\ got = Total)
-\* R's application read the END, S's direction clean (lane ENDACK)
+\* R's application read the END, S's direction clean
 WitnessEndRead == ~(AppSteps /\ Clean /\ rEOF)
 \* R's end closed with bytes dropped, the END taken: its reset reached S
 \* An END R took on a stream it left, S sent again and R acknowledged on the
-\* new one (lane ENDACKFIX).
+\* new one.
 WitnessEndAckMoved == ~(SLive /\ ~sWait /\ sEp > 1 /\ endSends > 1 /\ k[sEp] # <<>> /\ Head(k[sEp]) = [t |-> "ack", n |-> Total + 1])
 WitnessCloseDropReset == ~(ab = "R" /\ rShut # "no" /\ got < Total /\ sGone /\ rEnds > 0)
 =============================================================================

@@ -85,7 +85,7 @@ NoCredit == [on |-> FALSE, n |-> 0, held |-> 0, cons |-> 0]
 \* late: its OPEN read once this side could no longer send (OpensAnswered).
 \* own: this side's application Reset, Abort or Refuse of s, "" none: "here"
 \* when it ended the reader before any end reached it (Session.endHere ahead
-\* of the drop, lane LINKABORT), "after" when the reader had its end. Mutant
+\* of the drop), "after" when the reader had its end. Mutant
 \* local-abort-eof (the code before): never "here", the reader read io.EOF.
 NoSession == [st |-> "none", wfin |-> FALSE, rfin |-> FALSE, pclosed |-> FALSE, q |-> 0, acc |-> FALSE, closing |-> 0,
               code |-> NoCode, got |-> NoCode, fin |-> FALSE, refd |-> FALSE, late |-> FALSE, own |-> ""]
@@ -272,7 +272,7 @@ Refund(p, s) ==
 \* the CLOSE buffered (Send, finSent). A CLOSE that ends both halves (the
 \* peer's FIN read first) forgets the credit with it (Credit.halfClosed,
 \* under wmu): the peer may open another session once it reads this CLOSE.
-\* The session is dropped from the Mux after (Drop, lane LINKDROPSPLIT);
+\* The session is dropped from the Mux after (Drop);
 \* the receive of the peer's FIN after this side's CLOSE drops it at once
 \* (RecvClose: the receive loop's own step). Mutant drop-on-mark (the code
 \* before r2): the receive dropped it on the mark, and a leaving
@@ -364,7 +364,7 @@ End(p, s) ==
 \* looks at nothing, so the credit's forget does nothing more and the
 \* ABORT still goes out, which the peer drops (RecvClose of a session gone
 \* there: it follows every frame that ended the session there). Trace.tla
-\* only (events Forget 3, Close 3; lane LINKDROPSPLIT,
+\* only (events Forget 3, Close 3;,
 \* TestChainDrainMiddleHop), as the cut's ABORT of an ended session is
 \* in Next (CutForget).
 LateAbort(p, s) == ss[p][s].st = "gone" /\ ss[p][s].closing = 0
@@ -407,7 +407,7 @@ SendWindow(p, s) ==                              \* Credit.grant -> Conn.sendWin
 
 \* Also after the connection's end (a Drain of a connection that closed
 \* meanwhile: peerlink's Node, Pool.goAway): the frame goes nowhere (Send),
-\* the flags change nothing more (finding C1, lane CONFORM-link).
+\* the flags change nothing more.
 GoAway(p) ==                                     \* Mux.goAway -> Conn.GoAway
     /\ ga' = [ga EXCEPT ![p] = TRUE]
     /\ sentGA' = [sentGA EXCEPT ![p] = TRUE]
@@ -448,7 +448,7 @@ Flag(e) == err' = err \cup {e}
 \* where the cut takes its snapshot) is refused, as HTTP/2's
 \* REFUSED_STREAM: Conn.recv opens its credit (it counts until its
 \* refusal is buffered), Mux.serve queues the refusal (CodeDraining), no
-\* Mux session (lane LINKOPENREFUSE); one read before is in the snapshot.
+\* Mux session; one read before is in the snapshot.
 \* Mutant open-after-goaway-unanswered (the code before): it ran as any
 \* other, out of the snapshot, so it got no ABORT and its opener read the
 \* connection's end (OpensAnswered).
@@ -574,7 +574,7 @@ Down(p) ==                                       \* Mux.close: every session at 
 
 -----------------------------------------------------------------------------
 (* Mux.cut: a drain's deadline, in the steps the code takes them (README    *)
-(* "The drain's cut", lane LINKATOMIC). Two callers (the drain's timer,     *)
+(* "The drain's cut"). Two callers (the drain's timer,     *)
 (* goAway's AfterFunc, and Drain's ctx) enter it; the first takes the       *)
 (* sessions of Mux.sess under m.mu and a goroutine sends their ABORTs one   *)
 (* by one (Conn.sendAbort: forget the credit, then buffer the frame, which  *)
@@ -596,7 +596,7 @@ CutCand(p) == CutBase(p) \cup CutEnded(p)
 \* lag a RecvOpen, whose Mux.add follows its trace event).
 CutBegin(p, q) ==
     /\ sentGA[p] /\ cut[p].st = "no"
-    \* Mutant cut-closes-at-once (the code before lane LINKATOMIC): with no
+    \* Mutant cut-closes-at-once (the code before): with no
     \* ABORT to send, Mux.Close at once, what was buffered lost.
     /\ cut' = [cut EXCEPT ![p] = [NoCut EXCEPT !.st = IF Chain /\ (q # {} \/ Mutant # "cut-closes-at-once") THEN "run" ELSE "close",
                                               !.q = q, !.in = 1]]
@@ -812,7 +812,7 @@ DrainReturnsAfterCut == \A p \in Sides : cut[p].ret > 0 => cut[p].st = "done" /\
 \* F2; TestDrainDeadlineKeepsAnEndedSessionsClose).
 CutLosesNoEnd == \A p \in Sides : ~cut[p].lost
 \* Every session the peer opened ends refused, aborted or ended, never lost
-\* while this side could answer it (lane LINKOPENREFUSE): once this side's
+\* while this side could answer it: once this side's
 \* write side shut (Mux.leave's or the cut's closeFlushed), each session
 \* the peer opened whose OPEN this side read before has its end (refusal,
 \* ABORT, CLOSE) on the way, or ended at the peer. Not with a crash, nor

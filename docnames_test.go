@@ -185,8 +185,7 @@ var (
 // only what exists: no unexported identifier (closeAckErr), no member a
 // type lacks (Mux.OpenChain), and no name api/*.txt records as removed
 // unless the package exports it again (Pump, FeatureChain). A rename or
-// an unexport that leaves its docs behind fails here (lane LINKAPI round
-// 2 found 30 such references the v0.13.0 cut left).
+// an unexport that leaves its docs behind fails here (30 such references were left by the v0.13.0 cut).
 func TestDocsNameNoGhosts(t *testing.T) {
 	pkgs := map[string]docPkg{}
 	for name, dir := range docPkgs {

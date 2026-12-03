@@ -11,7 +11,7 @@ import (
 )
 
 // TestEndAckedOnlyOnceRead (spec DirectPath.tla EndTruth, mutants
-// ack-on-receipt and close-took-end; lane ENDACK): R holding every byte
+// ack-on-receipt and close-took-end): R holding every byte
 // and the END is no acknowledgement of the END. S's WaitAcked of it is
 // true only once R's application read it (io.EOF), or closed its end
 // having read every byte; R's Abort after arrival resets the session, and

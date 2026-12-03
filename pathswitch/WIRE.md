@@ -26,13 +26,12 @@ flag or a token over 256 bytes is a protocol error (`ErrProtocol`): the
 reader ends the stream. Positions count bytes from the session's start,
 and the END as one more.
 
-## Versions (decision, lane LINKV013, 2026-11-20)
+## Versions (decision, 2026-11-20)
 
 The wire carries no version field, and none is added in v0. The caller
 already names what a stream carries before pathswitch reads it (nf1: the
 client's first byte after the open's answer marks a framed session, a
-re-attach or a control exchange, relay `client/agent/direct_nf1.go`;
-nfltr `docs/decisions/direct-paths-2026-11-11.md`), so a new pathswitch
+re-attach or a control exchange, relay `client/agent/direct_nf1.go`), so a new pathswitch
 wire is a new mark there, chosen before the first OPEN, as link
 negotiates its own wire in the hello. Inside the wire the
 extension point is OPEN's flags: a reader refuses an unknown bit, so a

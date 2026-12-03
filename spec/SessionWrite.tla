@@ -1,6 +1,6 @@
 ------------------------- MODULE SessionWrite -------------------------
 (* Session.Write waiting for credit while the write deadline is set
-   (lane P2PLEFT, 2026-11-15; spec/README.md "Session writes").
+   (2026-11-15; spec/README.md "Session writes").
    Link.tla takes a Write as one step and CreditWaiters.tla the wait for
    a grant; neither models the write deadline. This model is the wait in
    Session.acquire: a Write takes the deadline's channel (writeWait),
@@ -19,7 +19,7 @@
    wdMu, so every waiting Write holds a channel the next
    SetWriteDeadline or timer closes.
 
-   Lane LINKTRACE2 (2026-11-20, for the trace, spec/TraceSessionWrite.tla):
+   For the trace (spec/TraceSessionWrite.tla):
    acquire looks at wd.past, then Credit.acquire at the credit under its
    own lock, two steps (CheckPast, CheckCredit), as the code does; the
    credit is a count, each Write's need its own (Need), and a grant adds

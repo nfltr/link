@@ -413,7 +413,7 @@ func TestPoolDrainFailingHalfwayStaysWithinMax(t *testing.T) {
 	})
 }
 
-// TestPoolDrainReservesWithItsSnapshot (finding C6, lane CONFORM-link;
+// TestPoolDrainReservesWithItsSnapshot (finding C6)
 // spec/Pool.tla mutant drain-reserve-late): Drain counts its first
 // replacement against Max under the lock it takes its snapshot under. The
 // Pool's only connection dies right after that snapshot (drainSnapped):
@@ -479,7 +479,7 @@ func TestPoolOpenFullAndClosed(t *testing.T) {
 	})
 }
 
-// TestPoolOpenWaitsForADialBesideAFullConnection (lane CONNCAP,
+// TestPoolOpenWaitsForADialBesideAFullConnection (
 // spec/Pool.tla FullOnlyAtMax, mutant full-with-dials): at Max 2, one
 // connection carries its most sessions and another Open's dial holds the
 // rest of the room. An Open then waits for that dial instead of failing

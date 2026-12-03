@@ -23,8 +23,7 @@ import (
 // not reading yet, writes a byte whose write onto the session fails. The
 // client then reads the whole tail, then EOF: the failed write does not
 // close the client before the other direction wrote the tail to it
-// (spec/JoinClose.tla TailDelivered, mutant close-at-write-fail; nfltr
-// lane REFUSALFLAKE: a refused client read EOF without the alert).
+// (spec/JoinClose.tla TailDelivered, mutant close-at-write-fail: a refused client read EOF without the alert).
 func TestPeerWholeCloseDeliversTheTail(t *testing.T) {
 	tail := bytes.Repeat([]byte("alert"), 1000)
 	ln, rn := tcpPair(t)
@@ -78,8 +77,7 @@ func TestPeerWholeCloseDeliversTheTail(t *testing.T) {
 // onto the session fails. The client then reads the whole tail, then
 // EOF: neither the failed write nor the watch of the session's
 // connection cuts the client before the other direction wrote the tail
-// to it (spec/RelayedClose.tla TailDelivered, mutant abort-at-write-fail;
-// lane RELAYCLOSE).
+// to it (spec/RelayedClose.tla TailDelivered, mutant abort-at-write-fail).
 func TestPeerFailureAfterFinDeliversTheTail(t *testing.T) {
 	tail := bytes.Repeat([]byte("agent"), 1000)
 	ln, rn := tcpPair(t)
@@ -139,7 +137,7 @@ func (c endConn) EndDelivered() { close(c.delivered) }
 // TestPeerEndDelivered: Join tells a source conn (an EndNotifier) once
 // its clean end, passed onto a link session, was read by the session's
 // peer (CloseWriteSync): the relay SDK's accepted conn waits for it in
-// Close (spec/RelayedClose.tla CloseTruth, lane RELAYCLOSE).
+// Close (spec/RelayedClose.tla CloseTruth).
 func TestPeerEndDelivered(t *testing.T) {
 	ln, rn := tcpPair(t)
 	ctx := context.Background()

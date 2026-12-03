@@ -1,15 +1,15 @@
 ------------------------- MODULE SessionRead -------------------------
-(* Session.Read inside (lane LINKREAD, 2026-11-14; spec/README.md
+(* Session.Read inside (2026-11-14; spec/README.md
    "Session reads"). Link.tla gives a session one reader and takes a Read
    as one pop of its queue; a read deadline changes nothing it models.
    This model is the Read itself: several goroutines reading one session
    at once (net.Conn allows it), the read deadline's flag (dlPast) set by
    its timer and cleared or moved by SetReadDeadline at any time, and the
    peer's slices and end arriving meanwhile. With Copier set, that reader
-   runs WriteTo instead (lane LINKREADWRITE, 2026-11-20): io.Copy(dst,
+   runs WriteTo instead (2026-11-20): io.Copy(dst,
    sess) beside a Read, which WriteTo's doc calls misuse but nothing
    stopped; Pump's drain takes the tail the same way (takeRest). With
-   Pumps set too, that reader runs Pump (lane LINKTRACE2, 2026-11-20):
+   Pumps set too, that reader runs Pump (2026-11-20):
    Pump called at any time, then its drain, a run of which starts with
    takeRest each time bytes arrive.
 
@@ -33,7 +33,7 @@
      "read-beside-pump").
    - WriteTo beside Pump (or a second Pump) was misuse by Pump's doc only:
      both popped the queue, so the bytes went to two writers, the joined
-     session missing some (lane SESSIONAPI, 2026-11-21; WCopier,
+     session missing some (2026-11-21; WCopier,
      "writeto-beside-pump").
 
    The design: Read holds the session's read lock (rmu) from its look at

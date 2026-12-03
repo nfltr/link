@@ -13,7 +13,7 @@ import (
 )
 
 // TestEndAckWaitsForTheReader (spec/EndAckLeg.tla ReadTruth, spec/RelayedClose.tla
-// ReadTruth, mutant ack-on-receipt; lane ENDACK): a far end's Mux holding
+// ReadTruth, mutant ack-on-receipt): a far end's Mux holding
 // every byte and the FIN is no acknowledgement: CloseWriteSync returns nil
 // only once the far end's reader took the end (io.EOF), or its program
 // closed the session after reading every byte; its program's reset after
@@ -75,7 +75,7 @@ func TestEndAckWaitsForTheReader(t *testing.T) {
 	}
 }
 
-// TestJoinPassesTheEndAckBeforeTheClose (lane ENDACK; spec/RelayedClose.tla
+// TestJoinPassesTheEndAckBeforeTheClose (spec/RelayedClose.tla
 // JAck: the join passes the far end's frames on in order): a far end that
 // reads to EOF and closes at once sends its ENDACK and its CLOSE back to
 // back. The hop's two directions raced: one passed the ENDACK on after its

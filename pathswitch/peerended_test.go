@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// TestPeerEnded (lane CATRELIABLE): PeerEnded is false until the peer's
+// TestPeerEnded: PeerEnded is false until the peer's
 // END came, true after, and once it is, Close ends the session at once
 // and Done follows (this end's ACK of that END and its FIN written).
 func TestPeerEnded(t *testing.T) {

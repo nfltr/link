@@ -13,7 +13,7 @@
 (* ends the client cleanly only after the sync; a connection that dies    *)
 (* before it resets the client.                                            *)
 (*                                                                         *)
-(* A drain (lane LINKDRAIN): the joint's side of the connection may drain *)
+(* A drain: the joint's side of the connection may drain *)
 (* (GOAWAY): once the session ended at its Mux (both FINs crossed) the    *)
 (* connection closes cleanly (Mux.leave: every buffered frame written,     *)
 (* then the write side shut; the peer reads to the end and closes, its   *)
@@ -35,7 +35,7 @@ CONSTANTS
              \* peer's FIN after the joint's CloseWrite drops the session
              \* (Done: both halves closed) and that branch closed the client
              \* whole without the hold (the same step as no-hold's);
-             \* "ping-late": the code before lane LINKDRAIN: Sync buffers its
+             \* "ping-late": the code before: Sync buffers its
              \* ping in a step of its own after the CloseWrite, so a drain that
              \* shut the connection's write side in between (the session ended
              \* at the Mux) never sends it, and the connection's clean end
@@ -209,7 +209,7 @@ TypeOK ==
 NoSilentLoss == clean /\ ~up => arcv = cw /\ afin /\ cfin
 
 \* A drained connection's clean end never resets the client: only a
-\* connection that died does (lane LINKDRAIN, peerlink ChainDrainMiddle).
+\* connection that died does (peerlink ChainDrainMiddle).
 DrainNeverResets == cend = "reset" => crashed
 
 \* A client whose link connection died ends (review r2 Join 2): reset, or

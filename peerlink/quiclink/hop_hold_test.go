@@ -53,13 +53,12 @@ func (w *writeSignal) Write(p []byte) (int, error) {
 }
 
 // TestJoinsHoldOntoASequentialQuicApp (spec/HopHold.tla HopHoldSeq.cfg,
-// spec/TraceHopHold.tla with SeqApp {"R"}, mutant hold-in-receipt; lane
-// LINKGATE): two joints on one path, G (a TCP target and a link session)
+// spec/TraceHopHold.tla with SeqApp {"R"}, mutant hold-in-receipt): two joints on one path, G (a TCP target and a link session)
 // and R (the link session's peer and a QUIC session whose app reads only
 // once its own CloseWriteSync returned). The app's FIN goes first; G's Mux
 // reads nothing until R's Mux answered the target's FIN, so R holds the
 // target's end while it syncs the app's. Run inside
-// the sync's receipt callback (the code before lane HOLDCB), that held
+// the sync's receipt callback (the code before), that held
 // end waited for the app's read, which waited for the ENDACK the sync
 // could not pass on: both waited out the idle bound. Under -tags
 // linktrace with LINKTRACE_HOPHOLD the two joints and the app's read are
@@ -156,7 +155,7 @@ func TestJoinsHoldOntoASequentialQuicApp(t *testing.T) {
 }
 
 // TestJoinHoldsOntoAConcurrentQuicApp (spec/HopHold.tla HopHoldConc.cfg,
-// mutant sync-no-hold; lane LINKHOLD2): two joints, G (a TCP target and
+// mutant sync-no-hold): two joints, G (a TCP target and
 // a link session) and R (the link session's peer and a QUIC session whose
 // app reads while its own CloseWriteSync waits). The app half-closes
 // first; R's sync of that end waits before its CloseWrite
@@ -164,7 +163,7 @@ func TestJoinsHoldOntoASequentialQuicApp(t *testing.T) {
 // target's FIN reaches R. R must hold that end until G's Mux has the
 // app's: the code before passed it onto the QUIC session with a sync of
 // its own, and the app read the peer's EOF with its own FIN still at R
-// (lane LINKGATE's trace hophold-branch2-sync-onto-app, 1 run in 4).
+// (the trace hophold-branch2-sync-onto-app, 1 run in 4).
 func TestJoinHoldsOntoAConcurrentQuicApp(t *testing.T) {
 	for _, w := range []struct {
 		name string
@@ -178,8 +177,7 @@ func TestJoinHoldsOntoAConcurrentQuicApp(t *testing.T) {
 }
 
 // wrappedSession is a link session behind another type (relay-core's
-// metered conn): every method passed on, and Unwrap (peerlink.Join's doc;
-// lane LINKWRAP). Without Unwrap R took it for a plain conn and passed
+// metered conn): every method passed on, and Unwrap (peerlink.Join's doc). Without Unwrap R took it for a plain conn and passed
 // its end onto the QUIC session unheld.
 type wrappedSession struct{ *link.Session }
 

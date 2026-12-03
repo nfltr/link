@@ -843,7 +843,7 @@ func TestChainMovedLive(t *testing.T) {
 // TestChainMiddleHopAbortsItsInbound: a hop that aborts its own inbound
 // session (a relay ending a revoked credential's sessions) ends the
 // onward one with that abort, never a clean close: the joint reads the
-// local abort, not io.EOF (lane LINKABORT, TestLocalAbortReadsTyped).
+// local abort, not io.EOF (TestLocalAbortReadsTyped).
 func TestChainMiddleHopAbortsItsInbound(t *testing.T) {
 	got := make(chan error, 1)
 	r := newChainRig(t, rigOpts{n: 2}, func(_ []byte, s *Session) {

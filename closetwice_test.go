@@ -11,8 +11,7 @@ import (
 )
 
 // TestCloseTwice: every Close of the API may be called again, and an end
-// called after another is a no-op, as the docs say (lane LINKAPI round 2,
-// "safe to misuse"): a Session's ends return nil once it ended, a Pool's
+// called after another is a no-op, as the docs say ("safe to misuse"): a Session's ends return nil once it ended, a Pool's
 // second Close nil, a Credit's no panic, a Mux's (and its Conn's) the
 // connection's close error.
 func TestCloseTwice(t *testing.T) {

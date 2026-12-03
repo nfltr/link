@@ -19,8 +19,7 @@ import (
 )
 
 // ALPNEndAck is the application protocol of a connection whose sessions
-// answer opens (ALPNChain's) and acknowledge their ends (since lane
-// ENDACKQUIC): a session's CloseWriteSync returns nil only once the far
+// answer opens (ALPNChain's) and acknowledge their ends: a session's CloseWriteSync returns nil only once the far
 // end read every byte and the FIN, through any joins (peerlink.Join
 // holds the end: HoldEndAck, AckEnd), as link's FeatureEndAck (WIRE.md
 // 13). A listener's TLS without NextProtos offers it first; a dialler
@@ -34,7 +33,7 @@ import (
 // (the far end holds it; a joint once its onward peer acknowledged it in
 // turn), 'A' never acknowledged (the side failed or closed first); 'C'
 // before an 'A' says the side closed cleanly (Close, not Reset): a wait
-// of a stream that carried no byte reads it nil (lane QUICEND; an older
+// of a stream that carried no byte reads it nil (an older
 // peer skips the 'C', no id follows it). A wait reads only these: the
 // stream's own RESET_STREAM, unordered with the control stream, may
 // overtake an 'E' (spec/EndAckLeg.tla, Kind quic, mutant

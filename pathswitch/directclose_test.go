@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Lane DIRECTCLOSE: a Close wakes a Read waiting in it, a Close whose
+// A Close wakes a Read waiting in it, a Close whose
 // peer is gone ends within Config.Linger, and a reset never takes bytes
 // an end already took from its application (spec/DirectPath.tla
 // CloseWakes, CloseBounded, TakenRead).
@@ -60,7 +60,7 @@ func TestCloseWakesABlockedRead(t *testing.T) {
 // After CloseRead the peer's bytes are taken, acknowledged and dropped
 // (its writes never stall on the window), but its END is never
 // acknowledged: this end's program did not read the stream (spec
-// DirectPath.tla EndTruth, mutant close-took-end; lane ENDACK). Its Close
+// DirectPath.tla EndTruth, mutant close-took-end). Its Close
 // then resets the session (RCloseReset), as a TCP close with data unread.
 func TestCloseReadDropsAndResets(t *testing.T) {
 	h := newHarness(t, 16, false)
@@ -155,7 +155,7 @@ func TestCloseWaitsForALivePeerPastLinger(t *testing.T) {
 		t.Fatalf("the peer's read: %v (reset by the Close's bound)", err)
 	}
 	// The bytes that came after the Close were dropped unread: a reset,
-	// not the clean end (lane ENDACK: spec RCloseReset).
+	// not the clean end (spec RCloseReset).
 	h.c.mu.Lock()
 	err := h.c.err
 	h.c.mu.Unlock()
@@ -180,7 +180,7 @@ func TestAbortAfterCleanKeepsTheTail(t *testing.T) {
 		err error
 	}
 	rc := make(chan res, 1)
-	go func() { b, err := io.ReadAll(h.c); rc <- res{b, err} }() // the END is acknowledged once read (lane ENDACK)
+	go func() { b, err := io.ReadAll(h.c); rc <- res{b, err} }() // the END is acknowledged once read
 	if _, err := h.s.Write(want); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestResetKeepsACleanDirection(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = h.s.CloseWrite()
-	if !h.s.WaitAcked(h.s.Written(), 5*time.Second) { // every byte taken; the END too, unread (lane ENDACK)
+	if !h.s.WaitAcked(h.s.Written(), 5*time.Second) { // every byte taken; the END too, unread
 		t.Fatal("not acknowledged")
 	}
 	waitFor(t, func() bool { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.rEnd })
@@ -255,7 +255,7 @@ func TestWaitAckedBoundHoldsOnAnIdleConn(t *testing.T) {
 // no progress (link spec/RelayedClose.tla, mutant
 // liveness-counts-as-progress). Before, a peer that wrote but took
 // nothing held it to its own bound (relay TestNF1DirectModelBindings:
-// 600 s in a Close, lane V1READY).
+// 600 s in a Close).
 func TestWaitAckedLivePeerWithoutProgress(t *testing.T) {
 	h := newHarness(t, 64<<10, false)
 	h.c.cfg.Detach = 300 * time.Millisecond
@@ -288,13 +288,13 @@ func TestWaitAckedLivePeerWithoutProgress(t *testing.T) {
 // Detach with nothing acknowledged, never Detach from the Close
 // (spec/DirectPath.tla CloseKeepsLive, mutant total-bound; link
 // spec/EndAckLeg.tla IdleTruth). Before, the Close reset a tail still
-// being acknowledged once Detach passed (lane ENDACKCODE).
+// being acknowledged once Detach passed.
 func TestCloseSlowTailNotReset(t *testing.T) {
 	// An ACK comes per 16 KiB frame, 16 sleeps of the slow path: 160 ms
 	// asked, up to 1.7 times that on a loaded Mac under taskpolicy -b
 	// (timer slack). Detach stays well above it and well below the tail:
 	// with 5 ms sleeps and Detach 300 ms a frame outlasted Detach under
-	// load and the Close reset (r97 link make ci, lane R97RED).
+	// load and the Close reset (r97 link make ci).
 	h := newHarness(t, 256<<10, false)
 	h.c.cfg.Detach = time.Second
 	h.str[0].sv.r.set(func(p *pipe) { p.slow = 10 * time.Millisecond }) // 256 KiB take at least 2.6 s

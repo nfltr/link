@@ -512,7 +512,7 @@ func (f fairness) String() string {
 // waits 43-55%, once its run was in that phase; link fbc982501,
 // 5f322678d). At 2 MiB/s a round is a quarter, but under load a session
 // misses a round now and then: its waits reached 4.2 MiB, 56% (2 of 16
-// runs failed at GOMAXPROCS=2 beside go build -a, lane LINKSTABLE3). A
+// runs failed at GOMAXPROCS=2 beside go build -a). A
 // wait is bounded by the other sessions' credit, 7 x 1 MiB: what is ahead
 // of a session's bytes on the path was sent within the others' windows.
 // At fairRate half the run (8 MiB) is past that bound, so on any path the
@@ -521,7 +521,7 @@ func (f fairness) String() string {
 // and checks the constants keep it so. That is the bound of fixed windows:
 // grown ones put more of each session on the path (spec/CreditGrow.tla
 // TurnBound), and on a deep path a wait then reached 9.2 MiB, past half
-// the run (lane FAIRNESS), so that path with growth is held to the share
+// the run, so that path with growth is held to the share
 // alone (TestFairnessOnADeepPathGrowing).
 func (f fairness) verdict() error {
 	if err := f.share(); err != nil {

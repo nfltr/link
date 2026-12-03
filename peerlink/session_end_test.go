@@ -13,7 +13,7 @@ import (
 	"github.com/nfltr/link"
 )
 
-// TestNodeSessionPassesTheEndOn (lane ENDTRACE): a Node's session, the one
+// TestNodeSessionPassesTheEndOn: a Node's session, the one
 // net.Conn wrapper of link over a link session, has every end method of
 // its *link.Session (a joint's sync, its receipt and its reset find them
 // through it: syncerOf, receiptSyncer, EndAcker, HoldEndAck) and its own

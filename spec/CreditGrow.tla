@@ -1,5 +1,5 @@
 ---------------------------- MODULE CreditGrow ----------------------------
-(* A session's window grown with the path (lane RELAYWIN, 2026-11-22;
+(* A session's window grown with the path (2026-11-22;
    spec/README.md "Growing windows"; WIRE.md section 7). One connection,
    the sessions Sids each sending Total bytes from the dialer to the
    listener; Link.tla is the rest of the session protocol with fixed
@@ -226,7 +226,7 @@ StoppedGrowsOnce == \A s \in Sids : stopped[s] => win[s] <= 2 * stopWin[s]
 \* (epoch: the bytes received when it last grew).
 NoGrowthAhead == \A s \in Sids : win[s] = W \/ (win[s] <= 2 * epoch[s] /\ epoch[s] <= rcvd[s])
 
-\* A session's wait for its turn (lane FAIRNESS, spec/README.md "A wait
+\* A session's wait for its turn (spec/README.md "A wait
 \* for a turn"): what is on the path ahead of a session's next byte is the
 \* other sessions' data, at most their windows, which with growth are their
 \* first windows plus the connection's growth, not the first windows alone

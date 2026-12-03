@@ -38,7 +38,7 @@ func TestFairnessCatchesAWait(t *testing.T) {
 // others move theirs, about 2 MiB. Fairness's verdict holds there: the run
 // moves enough that this round of grants is not half of it (at 1 MiB/s
 // over 4 s it was, and Fairness failed a fair Link: link fbc982501,
-// 5f322678d; at 2 MiB/s, under load, now and then: lane LINKSTABLE3).
+// 5f322678d; at 2 MiB/s, under load, now and then).
 // Half the run is past the wait the others' credit allows (verdict). The
 // windows stay fixed (WindowMax = Window): that bound is the others' first
 // windows, and growth makes it their grown ones (spec/CreditGrow.tla
@@ -59,7 +59,7 @@ func TestFairnessOnADeepPath(t *testing.T) {
 // grown windows, not by the run: each window's growth leaves with one
 // update, so the round in which the sessions grow puts a growth-sized run
 // of each on the path, and a session waited 7.2-9.2 MiB, past half the
-// run (10 of 50 runs failed the verdict with -race, lane FAIRNESS; fixed
+// run (10 of 50 runs failed the verdict with -race,; fixed
 // windows 2.0-3.9 MiB, none). Every session still gets its share.
 func TestFairnessOnADeepPathGrowing(t *testing.T) {
 	f := measureFairness(t, func(t *testing.T) Pair { return linkPair(t, 16<<20, 0) })

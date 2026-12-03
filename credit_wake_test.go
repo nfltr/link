@@ -13,7 +13,7 @@ import (
 // TestConcurrentAcquiresShareAGrant: three goroutines Acquire on one
 // session (5, 2 and 1 bytes), its credit spent; a grant of 3 is enough
 // for the 2 and the 1, and both must return, the 5 waiting on; the next
-// grant returns it (spec/CreditWaiters.tla, lane LINKWAKE). The code
+// grant returns it (spec/CreditWaiters.tla). The code
 // before woke one waiter per grant: the other slept with credit there.
 func TestConcurrentAcquiresShareAGrant(t *testing.T) {
 	c := NewCredit(8, 8, func(string, int) {})

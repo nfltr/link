@@ -154,14 +154,14 @@ Pick(o) ==
                   /\ dials' = dials + 1 /\ gr' = o
        ELSE IF Staying < Max /\ FreeId # {}
                \* full-below-max: a full connection fails the Open (one
-               \* connection only, tcp-connect before lane CONNPERF)
+               \* connection only, tcp-connect before)
                /\ ~(Mutant = "full-below-max" /\ Staying > dials)
        THEN /\ dials' = dials + 1
             /\ op' = [op EXCEPT ![o].st = "dial"]
             /\ UNCHANGED <<opw, gr>>
        ELSE IF IF Mutant = "full-with-dials" THEN Staying > dials ELSE dials = 0
             \* ErrFull: the room full and no dial in flight, so no change will
-            \* make room (full-with-dials, the code before lane CONNCAP: a
+            \* make room (full-with-dials, the code before: a
             \* connection at its most sessions beside dials in flight failed
             \* the Open, a burst past one connection's sessions)
        THEN op' = [op EXCEPT ![o] = [st |-> "idle", c |-> 0]] /\ UNCHANGED <<dials, opw, gr>>
@@ -424,8 +424,7 @@ OpensProgress == (\E o \in Opens : op[o].st \in {"pick", "dial", "wait", "late",
 \* one more, and no dial is in flight that would make room (an Open's pick
 \* -> idle step without Close is its ErrFull). A client whose peer caps
 \* sessions per connection (tcp-connect: the relay's max_sessions, 1,024)
-\* opens past the cap by Max > 1 (lane CONNPERF), in a burst too (lane
-\* CONNCAP: mutant full-with-dials).
+\* opens past the cap by Max > 1, in a burst too (mutant full-with-dials).
 ErrFullStep(o) == op[o].st = "pick" /\ op'[o].st = "idle" /\ ~Closed
 FullOnlyAtMax == [][\A o \in Opens : ErrFullStep(o) => ~(Staying < Max /\ FreeId # {}) /\ dials = 0]_vars
 
@@ -450,7 +449,7 @@ WitnessClosed == ~(pc = "done" /\ \E c \in Ids : cs[c] = "closed") \* NoLeak wit
 WitnessBesideLeaving == ~\E o \in Opens : op[o].st = "open" /\ \E c \in Ids : Up(c) /\ ga[c]
 WitnessAtMax == ~(Staying = Max /\ \E o \in Opens : op[o].st = "wait")
 \* FullOnlyAtMax's new case: an Open waits beside a connection at its most
-\* sessions, on a dial in flight (lane CONNCAP).
+\* sessions, on a dial in flight.
 WitnessWaitBesideFull == ~\E o \in Opens : op[o].st = "wait" /\ \E c \in Ids : Stays(c) /\ sess[c] = Cap
 \* FullOnlyAtMax's case: an Open fails ErrFull (an action: checked as a
 \* PROPERTY, violated).

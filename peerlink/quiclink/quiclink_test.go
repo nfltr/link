@@ -65,8 +65,7 @@ var testPKI = sync.OnceValue(func() *pki {
 // TestPKIOutlivesTheTestBinary: testPKI is made once per test binary, so
 // it must stay valid as long as one runs. Valid for an hour, it expired
 // in the 62nd minute of a -count=20 loop under test-under-load (90 m
-// timeout) and every later TLS test failed with "certificate has expired"
-// (lane QUICLINKLOAD).
+// timeout) and every later TLS test failed with "certificate has expired".
 func TestPKIOutlivesTheTestBinary(t *testing.T) {
 	for name, c := range testPKI().certs {
 		leaf, err := x509.ParseCertificate(c.Certificate[0])
@@ -137,7 +136,7 @@ func TestConformanceWithoutChain(t *testing.T) {
 }
 
 // TestConformanceWithoutEndAck: a dialler offering ALPNChain and ALPN
-// (quiclink before lane ENDACKQUIC) gets chaining sessions without end
+// (quiclink before) gets chaining sessions without end
 // acknowledgements, which keep the contract.
 func TestConformanceWithoutEndAck(t *testing.T) {
 	t.Parallel() // waits on timers and peers, not the CPU: overlaps the others

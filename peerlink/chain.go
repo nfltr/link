@@ -72,7 +72,7 @@ var (
 // connection's end is watched; its bytes still go through the wrapper,
 // and its end through the wrapper's own methods (CloseWrite,
 // CloseWriteSync, EndAcker, ...), which a wrapper passes on. Without
-// Unwrap a wrapped session is a plain conn (lane LINKWRAP).
+// Unwrap a wrapped session is a plain conn.
 func Join(a, b net.Conn) error {
 	if la, lb := native(a), native(b); la != nil && lb != nil {
 		err := linkhook.Join(la, lb)
@@ -617,8 +617,7 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 			// ended whole as well (our CloseWrite still to come): passed
 			// with a sync of its own and no hold, the app read it while its
 			// own FIN was on the wire (spec/HopHold.tla HopHoldConc.cfg,
-			// mutant sync-no-hold; TestJoinHoldsAnEndOntoASyncingApp, lane
-			// LINKHOLD2). The other way never holds: the app's end waits
+			// mutant sync-no-hold; TestJoinHoldsAnEndOntoASyncingApp). The other way never holds: the app's end waits
 			// for no end onto the app (mutant hold-app-fin).
 			end := func() {
 				if ds != nil {
@@ -639,7 +638,7 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 					// of dst's own end, then finish closes dst): a close here,
 					// before that ENDACK, is a reset to dst's peer when dst is
 					// a session (link Session.Close's nack; spec/HopHold.tla
-					// CloseAfterAck, mutant close-at-end, lane PIPERESET)
+					// CloseAfterAck, mutant close-at-end)
 					j.closeWrite(dst)
 				}
 				if ds == nil { // onto a conn that acknowledges nothing: passed on is acknowledged (spec/HopHold.tla, mutant held-end-no-ack)
@@ -711,7 +710,7 @@ func (j *joint) sync(src net.Conn, ds endSyncer) {
 	go func() {
 		// the ping with the CLOSE: a drained connection closes once the
 		// session ended, and a ping after that close never goes (spec/Join.tla
-		// DrainNeverResets, lane LINKDRAIN)
+		// DrainNeverResets)
 		// The hold ends at the next hop's receipt, never at the far end's
 		// ENDACK: with FINs crossing, two joins each held the end the
 		// other's ENDACK waits for (spec/HopHold.tla, mutant hold-until-ack).

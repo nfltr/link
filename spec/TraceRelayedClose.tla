@@ -1,6 +1,6 @@
 ------------------------- MODULE TraceRelayedClose -------------------------
 (* Trace validation of a relayed session's Close (spec/README.md            *)
-(* "RelayedClose.tla", lane ENDACKCODE): the steps the sessions of one     *)
+(* "RelayedClose.tla"): the steps the sessions of one     *)
 (* relayed path recorded (-tags linktrace, LINKTRACE_RELAYED;              *)
 (* trace_relayed_on.go) must be steps of RelayedClose.tla, in order. The   *)
 (* bytes are not logged (A's writes, J's and C's receipt of data, J's      *)

@@ -50,7 +50,7 @@ Per side `p` and session `s`:
   (WIRE.md section 5; `reopen-known` puts the sender's reuse back).
   A `Conn` caller's own `Credit.Open` before its `SendOpen` is no session
   (`ss` stays `none` until the OPEN): the code's check is `Credit.inUse`,
-  credit the link opened, not any credit (lane LINKBUMP).
+  credit the link opened, not any credit.
 - `max_sessions` (`MaxSess`, the same both ways): a side counts its own
   sessions by their credit; `RecvOpen` flags an open past it (`ErrFull`).
   The write scheduler's tickets are not modelled: a frame that waits may be
@@ -83,7 +83,7 @@ Per side `p` and session `s`:
 | `SendData(p, s)` | the two at once, a frame that did not wait: checked again just before it is buffered (C12; Trace.tla only) |
 | `Refund(p, s)` | `Credit.refund` (a `Write`'s credit given back, nothing sent: its write side closed, its credit ended or its deadline passed) |
 | `CloseWrite(p, s)` | `Session.CloseWrite` (and `CloseWriteSync`): `closeWrite` -> `Conn.sendClose` code 1, in two steps: `CloseWriteMark` (`halfClosed` set) and `CloseWriteSend` (the CLOSE buffered, `finSent`; review r2 LinkSession 1). Trace.tla takes the two as one (`Close` code 1) |
-| `Drop(p, s)` | `Mux.drop` after `closeWrite`'s CLOSE ended both halves (trace `Drop`): the session leaves `Mux.sess`; its credit went with the CLOSE (`Credit.halfClosed`, lane LINKDROPSPLIT) |
+| `Drop(p, s)` | `Mux.drop` after `closeWrite`'s CLOSE ended both halves (trace `Drop`): the session leaves `Mux.sess`; its credit went with the CLOSE (`Credit.halfClosed`) |
 | `LateAbortForget(p, s)`, `LateAbortSend(p, s)` | `Session.Abort`/`AbortWith` of a session already gone at `p`: `Conn.sendAbort` (trace `Forget` 3, `Close` 3) forgets nothing more and buffers an ABORT the peer drops (Trace.tla only) |
 | `RefuseMark(p, s)` | `Session.AbortWith`/`answer`'s refusal: `ans` taken, the credit forgotten (`Credit.forget` code 4, trace `Forget` 4); its ABORT then is `End` (trace `Close` 4) |
 | `Closing(p, s, code)` | `Conn.sendClose` (code 0 from `Session.Close`, 2 from `Session.Reset`) and `Conn.sendAbort` (3, from `Session.Abort`/`AbortWith`): the credit forgotten (`Credit.forget`) |
@@ -160,8 +160,8 @@ return `ErrCredit`/`ErrFrame` or break 2-4, so one invariant,
 violation for each. Its checks (mutants, witnesses, trace fixtures) run
 `SPEC_JOBS` (default 4) at a time, one TLC worker each, the next starting
 as soon as any one ends; `make spec-invariants` runs Link's configurations
-beside the other models (lane CIFAST), `Pool.cfg` and `PoolGrow.cfg` a
-third group beside both (lane SPECFAST); make ci runs the two as jobs of
+beside the other models, `Pool.cfg` and `PoolGrow.cfg` a
+third group beside both; make ci runs the two as jobs of
 their own. Checks that need no more run on smaller constants derived in
 `scripts/spec.sh`: `Link.cfg` without its crash (`Crash = 0`, a tenth of the
 states; `WitnessLost`, `CleanEndReceived` and `lost-as-eof` need the crash
@@ -179,17 +179,16 @@ and `make spec-invariants` checks every invariant on the full ones:
   of another goroutine sends after its FIN (finding 1, the code before
   its fix).
 - `drop-forgets-late` (`LinkSessHalf.cfg`): a CLOSE that ends both
-  halves leaves the credit to the drop after it (the code before lane
-  LINKDROPSPLIT): the peer opens again on reading it, past max_sessions;
+  halves leaves the credit to the drop after it (the code before): the peer opens again on reading it, past max_sessions;
 - `open-after-goaway-unanswered` (`LinkCut.cfg`): an OPEN read after
-  the cut's snapshot runs (the code before lane LINKOPENREFUSE) and gets
+  the cut's snapshot runs (the code before) and gets
   no ABORT (`OpensAnswered`); `shut-before-refusal` (`LinkCut.cfg`): the
   write side shuts with a refusal still to buffer;
 - `turns-no-recheck`, `open-no-recheck`, `abort-forget-early`,
   `reopen-known`, `release-early`: the review's F1, F2, F3, F5 and F6
   ("Review findings").
 
-## The session interface (LinkSession.tla, 2026-11-02, lane LINKIFACE)
+## The session interface (LinkSession.tla, 2026-11-02)
 
 `LinkSession.tla` is what a layer above link may assume of its sessions
 (the guarantees the README's "What a session guarantees" lists), small
@@ -204,7 +203,7 @@ allows any step in which every guarantee holds, so one step of `Link`
 | `GSessions` | an id goes none, open, gone, once (never reused); the opener opens only before GOAWAY (a failed Open, ErrGoAway or the connection's end, is none to gone); the peer's end opens only an id its opener opened; a session ends with a reason (its own whole close, a FIN each way, the peer's Close or reset, the connection's end) | `open-after-goaway`, `open-no-recheck` |
 | `GWrites` | writes only on a session opened here whose write side is not ended (no data after FIN, Close or reset); credit: the bytes written that the peer's reader has not taken are at most the peer's window | `write-race`, `turns-no-recheck` (data after FIN); `grant-early`, `release-early` (past the window) |
 | `GReads` | a reader gets a prefix of what the peer wrote (in order), at most its window unread, nothing after its end | (a consequence of `GWrites` in Link) |
-| `GEnds` | a writer's end is typed once (`fin`, then perhaps `close` or `reset`); a reader's end is `eof` only after every byte the peer wrote before its FIN or Close, `reset` only from the peer's Reset or Abort, `lost` only with the connection's end, `here` only from this side's own Reset, Abort or Refuse, and always from it when the reader had no end yet (`shut` typed `close` or `reset`; lane LINKABORT) | `fin-skips-queue` (EOF before the data), `abort-as-fin` (a reset read as EOF), `lost-as-eof` (a cut session read as EOF), `local-abort-eof` (a session this side reset or aborted read as a clean end: the code before LINKABORT; witness `WitnessHere`) |
+| `GEnds` | a writer's end is typed once (`fin`, then perhaps `close` or `reset`); a reader's end is `eof` only after every byte the peer wrote before its FIN or Close, `reset` only from the peer's Reset or Abort, `lost` only with the connection's end, `here` only from this side's own Reset, Abort or Refuse, and always from it when the reader had no end yet (`shut` typed `close` or `reset`) | `fin-skips-queue` (EOF before the data), `abort-as-fin` (a reset read as EOF), `lost-as-eof` (a cut session read as EOF), `local-abort-eof` (a session this side reset or aborted read as a clean end: the code before LINKABORT; witness `WitnessHere`) |
 | `GConn` | GOAWAY and the connection's end are final; the end ends every session at that side; no protocol error | `abort-forget-early` (open past max_sessions), `reopen-known` (open of an id in use): both only as a protocol error |
 
 The mapping (`MCLink.tla`, `LS`): `st` is `Mux.sess`'s state, `w` the
@@ -221,7 +220,7 @@ states they tell apart).
 `LinkDrain.cfg` and `LinkSess.cfg` (`Crash = 0`) and on `LinkCrash.cfg`
 and `LinkSessHalf.cfg`;
 `make spec-invariants` (CI) only on `LinkCrash.cfg`, where it costs
-seconds (on the three it tripled CI's run, lane SPECTRIM); `make
+seconds (on the three it tripled CI's run); `make
 spec-nightly` on `Link.cfg` with its crash. `make
 spec-mutants` checks each mutant above with `Refines` alone (every
 invariant of Link left out), the two mutants that exist only for the
@@ -279,7 +278,7 @@ the ABORT and a CloseWrite a half CLOSE (`Session.Close`'s `once` and `halfClose
 ignores it (the session is gone there) and the writer's end stays typed
 as the reset. Harmless; the model has it (`End` and `CloseWrite` keep `code`).
 
-**Finding I1 (spec, lane LINKIFACE): `Link.cfg`'s crash was never
+**Finding I1 (spec): `Link.cfg`'s crash was never
 taken.** `Crashed` set `crashes' = crashes + 1` while `CloseConn`, which
 it called, left `crashes` unchanged: the conjunction was never true, so
 no connection ever closed in `Link.cfg` (it has no GOAWAY, the other way
@@ -290,16 +289,15 @@ only on connections that never end. Found by the interface's witness
 Severity: medium (a vacuous part of the model, not a code bug: the
 connection's end was checked by `LinkDrain.cfg`'s drain and the traces).
 `make spec` runs `Link.cfg` with `Crash = 0`; `make spec-invariants` (CI)
-leaves it to `make spec-nightly` (4.6 million states, its long pole; lane
-CIFAST), and `make spec-mutants` runs its mutants and witnesses.
+leaves it to `make spec-nightly` (4.6 million states, its long pole), and `make spec-mutants` runs its mutants and witnesses.
 With the crash taken, invariants and `Refines` hold on `Link.cfg`
 (checked once, 2026-11-02: 87,768,000 states, 20,031,413 distinct, depth
 43, 51 min with 3 workers on a loaded Mac): `make spec-nightly` (the Linux
 runner's nightly, `CI_NIGHTLY`). In CI the crash is `LinkCrash.cfg`'s (one
-byte, invariants and `Refines`, 143,610 states, lane SPECTRIM) and the mutants' and
+byte, invariants and `Refines`, 143,610 states) and the mutants' and
 witnesses' (`WitnessLost`, `CleanEndReceived`, `lost-as-eof`).
 
-**Finding I2 (model, lane LINKIFACE): an OPEN that waited its turn could
+**Finding I2 (model): an OPEN that waited its turn could
 open its session after the connection ended.** With I1 fixed, TLC found
 `OpenCheck`, a crash, `Down`, then `OpenBuffer`: a session open at a side
 whose Mux had stopped (the interface: a connection's end ends every
@@ -311,7 +309,7 @@ an `Open` logged after the close to the refusal). The interface's refused
 open is any failed Open (ErrGoAway, the connection's end), before any
 byte. Severity: low (model only).
 
-## A relayed session's Close (RelayedClose.tla, 2026-11-20, lane RELAYCLOSE)
+## A relayed session's Close (RelayedClose.tla, 2026-11-20)
 
 An agent's accepted relayed session (the relay SDK's `QueueConn`, joined
 to its agent-link session by `peerlink.join`) returned from `Close` at
@@ -341,7 +339,7 @@ peer's (RFC 4254 5.3), passed hop by hop as Chaining's accept is. Every such
 wait (A's, the joint's onward one) gives up N s after its last progress
 (the session's bytes acknowledged advancing), whatever the connection's
 pings say, so a far end that answers pings but never acknowledges (mute)
-holds no Close (lane V1READY's finding: relay psConn.Close held 600 s);
+holds no Close (the finding: relay psConn.Close held 600 s);
 prior art TCP's user timeout (RFC 5482), which counts unacknowledged
 data, not keepalives.
 `RelayedClose.tla` (`RelayedClose.cfg`, `make spec` and `make
@@ -352,7 +350,7 @@ its other direction failed); C's
 connection may be cut; the relay may crash; C may write a byte, turn
 mute (`CMute`) or close the session whole before A's FIN reached it
 (`CClose`: J's onward wait, or its copy onto C, ends with an error and J
-fails A's session, so A's Close says not delivered; lane ENDACKTRUTH); A's and J's idle timers (`AIdle`, `JIdle`) fire only
+fails A's session, so A's Close says not delivered); A's and J's idle timers (`AIdle`, `JIdle`) fire only
 while no acknowledgement is under way (`Stalled`: time is abstract).
 Invariants `NoSilentLoss`, `CloseTruth` (clean only once C holds every
 byte and the FIN: pipe `spec/Pipe.tla` CleanExit); liveness
@@ -369,7 +367,7 @@ bound; nfltr connect's `Pump`, a local EOF then a local failure) and
 `close-after-reset-waits` (link v0.12.19: a `CloseWrite` racing the
 `Reset` registered its wait after the Reset ended the waits; box
 `TestConnectMappings` drain_at_shutdown) (`CloseEnds`), `close-acks`
-(link before lane ENDACKTRUTH: `closeAckErr` read a clean whole close as
+(link before: `closeAckErr` read a clean whole close as
 the ENDACK, and a hop's `Session.Close` acknowledged an end its join never
 passed on: `TestEndAckFarEndCloseBeforeFinFails`) (`CloseTruth`). Witnesses: `WitnessExitThenEof`, `WitnessFinThenAbort`,
 `WitnessHeld`, `WitnessCloseErr`, `WitnessIdle`, `WitnessResetWaiting`, `WitnessResetFirst`, `WitnessCClose`.
@@ -377,7 +375,7 @@ passed on: `TestEndAckFarEndCloseBeforeFinFails`) (`CloseTruth`). Witnesses: `Wi
 | assumption | source |
 |---|---|
 | Each link connection is one FIFO; a connection's end loses the frames not yet read | WIRE.md 1, 4; TCP (RFC 9293) |
-| A far end acknowledges a half close once its reader took it (io.EOF, or a Close after every byte); a hop only once passed on | WIRE.md 13 (`Config.Hop`), lane ENDACK |
+| A far end acknowledges a half close once its reader took it (io.EOF, or a Close after every byte); a hop only once passed on | WIRE.md 13 (`Config.Hop`) |
 | A connection whose peer is gone ends (the dead-peer bound) | `Liveness.tla` `DetectBound` |
 | A program's exit ends its connections; a relay's crash ends both of its | the OS closes a process's sockets |
 
@@ -387,7 +385,7 @@ passed on: `TestEndAckFarEndCloseBeforeFinFails`) (`CloseTruth`). Witnesses: `Wi
 | `JRecv`, `JDown`, `CRecv`, `CEnd` (`ReadsEof`) | `mux.go` `Mux.handle` (CLOSE, ENDACK), `Mux.close`, `Session.fail`, `Session.end`; `conn.go` (frame 11) |
 | `D1Copy`, `D1End`, `JAck`, `JSyncFail`, `D0CFail`, `D0Fail` | `join.go` `joint.ended` (`onwardTook`), `peerlink/chain.go` `joint.ended`, `sync`, `holdEnds`, `ackEnd` |
 
-Trace recorder (lane ENDACKCODE; `-tags linktrace`,
+Trace recorder (`-tags linktrace`,
 `LINKTRACE_RELAYED=<dir>`, `trace_relayed_on.go`): a test marks the
 four sessions of one relayed path (`traceRelayed`: A, J's in and out,
 C; the hop rig of `endack_test.go`), and each of RelayedClose's steps
@@ -397,7 +395,7 @@ frame's send logged before its write, its receipt after its read, so
 the order is causal; no vector clocks). Logged: `AClose`, `ARecv`,
 `ADown`, `AIdle`, `AReset` (one of the three resets, by `ret`),
 `JRecv`, `D1End`, `JAck`, `JIdle`, `JSyncFail`, `D0CFail`, `CRecv`,
-`JAck` also for C's clean whole close (lane ENDACKTRUTH),
+`JAck` also for C's clean whole close,
 `JDown` (J's Mux ends a live session from A with its connection,
 `Mux.close`), `D0Fail` (`join.go`: `held` 1 when its abort of C waits
 for d1, `cutLater`), and the test's `Cut`, `CCut`, `CMute`, `CClose`, `Exit`,
@@ -410,8 +408,7 @@ lets TLC take them (K = 1). `make spec-traces` checks the traces of
 `...FailsWhenItsConnectionIsCut` (`ADown`, the gap the first box run
 named), `...GivesUpWithoutProgress`, `...ResetEndsTheWait`,
 `...FarEndCloseBeforeFinFails` (`CClose`; `CDrop` is taken by TLC,
-C's dropped frames being logged as `CRecv`), and (lane
-LINKTRACE2, C not half-closed: `newHopRigWith`)
+C's dropped frames being logged as `CRecv`), and (C not half-closed: `newHopRigWith`)
 `...ExitThenTheFarEndWrites` (`Exit`, `JDown`, `D0Fail`),
 `...CutThenTheFarEndWrites`, `...CutWhileTheTailCopiesHoldsTheAbort`
 (`D0Fail` held) and `...FailsWhenTheRelayIsGone` (`RelayGone`);
@@ -432,7 +429,7 @@ code's A giving up at the idle bound while J's abort (after `JIdle`)
 travelled to it was no behaviour of the model; an abort is no
 acknowledgement (`waitAck` counts the session's acknowledged bytes), so
 `Stalled` now excludes only an ENDACK in flight (the mutants still
-fail as before). Finding (lane LINKTRACE2, `...CutThenTheFarEndWrites`):
+fail as before). Finding (`...CutThenTheFarEndWrites`):
 the model held d0's abort of C (`D0Fail`) while d1 synced as well as
 while it copied; the code (`cutLater`) holds it only while d1 copies:
 once the FIN went to C the abort goes at once, behind it on the same
@@ -446,7 +443,7 @@ its holds are `TraceHopHold.tla`'s). A link `Join` hop
 whose onward peer lacks the bit acknowledges at the onward pong (the
 next hop read it).
 
-An empty stream's end (lane PIPERESET2, 2026-11-21). After ENDACKTRUTH
+An empty stream's end (2026-11-21). After ENDACKTRUTH
 a far end's clean whole close before A's FIN reached it failed A's Close
 also when A wrote nothing (`closeAckErr`, `closedFirst`): relay-core
 `TestConnIsANetConn/BasicIO` (x/net/nettest: c1 writes and closes, c2
@@ -467,7 +464,7 @@ Close whose peer's end its join never passed on (both halves passed: no
 CLOSE goes) acknowledges that end instead of resetting it when the peer
 sent no byte (`Session.got`, `mux.go` Close).
 
-## A joint's side closed whole (JoinClose.tla, 2026-11-12, lane REFUSALFLAKE)
+## A joint's side closed whole (JoinClose.tla, 2026-11-12)
 
 nfltr's connect conformance `TestE2EE/exit_10` flaked on Linux: a client
 refused by an organisation service read EOF without the agent's TLS
@@ -497,10 +494,10 @@ session). Mutants: `close-at-write-fail` (the code before, caught by
 caught by `AClosedInTheEnd`). Witnesses: `WitnessFailFirst`,
 `WitnessHalfThenWhole`. Guards: `link` `TestJoinWholeCloseDeliversTheTail`
 and `peerlink` `TestPeerWholeCloseDeliversTheTail` (both failed before,
-5 of 5: the client read the first window, or nothing, then EOF). Open (closed by lane LINKTRACE2, below): the joint's trace recorder
+5 of 5: the client read the first window, or nothing, then EOF). Open (closed by, below): the joint's trace recorder
 logged no step of this path.
 
-**Traces** (lane LINKTRACE2, 2026-11-20): `link.join`'s and `Forward`'s
+**Traces** (2026-11-20): `link.join`'s and `Forward`'s
 joint (`join.go`) records, with `-tags linktrace` and
 `LINKTRACE_JOIN=<dir>`, its steps of this model to
 `<dir>/joinclose-<n>.ndjson` (`trace_join_on.go`): `D1Copy` (a write onto
@@ -516,7 +513,7 @@ spec-traces`: `TestJoinWholeCloseDeliversTheTail` and
 (`closeNow` closes A at once); the guard failed and the trace was
 rejected at the `D0Fail` (fixture `joinclose-close-at-write-fail`);
 `joinclose-ok` accepted. peerlink's joint of a plain conn (A) and a
-link session (B) records the same steps (lane LINKTRACE2,
+link session (B) records the same steps (
 `peerlink/trace_on.go`, `<dir>/joinclose-peer-<n>.ndjson`: `D1Copy` per
 write onto A, `D1End` kind close when B's session ended whole, else fin,
 `D0Fail` in `ended`'s clean-close branch); `make spec-traces` checks
@@ -527,7 +524,7 @@ rejected at the `D0Fail`) rejected. JoinClose has no failure step, so
 `TestPeerFailureAfterFinDeliversTheTail` (a FIN, then the connection's
 end) is `RelayedClose.tla`'s, not checked here.
 
-## Join's clean end (Join.tla, 2026-11-03, lane SPECTRIM)
+## Join's clean end (Join.tla, 2026-11-03)
 
 relay-core finding 23: `peerlink.join` of a client's TCP conn and a link
 session ended the client cleanly once both directions ended, while the
@@ -560,7 +557,7 @@ peer's FIN passed on while the sync waits), both caught by
 `NoSilentLoss`. Witnesses: `WitnessClean`, `WitnessReset`, `WitnessHeld`.
 Guard: `peerlink` `TestJoinCleanEndOnlyOnceThePeerReadTheFIN` (failed
 before: Join returned nil with the tail in the dead connection's buffer).
-Review r2 finding 1 (high, lane W5-LINK): the peer's FIN arriving while
+Review r2 finding 1 (high): the peer's FIN arriving while
 the sync waits ended the session at the joint (both halves closed:
 `Mux.drop`, `Done`), and `ended`'s branch for a session closed whole
 closed the client at once, outside the hold: a clean end with the tail
@@ -576,7 +573,7 @@ recorder and `TraceJoin.tla`: "Conformance" below. `LostEnds` (weak
 fairness on the joint's and the connection's steps, none on the
 client's): a client whose connection died ends, however idle (Join 2,
 mutant `no-watch`).
-A drain (lane LINKDRAIN, 2026-11-08: peerlink `ChainDrainMiddle` on a
+A drain (2026-11-08: peerlink `ChainDrainMiddle` on a
 Reverse pair failed about 1 in 75 runs under load, the joined session
 reset after every byte arrived): the joint's side of the session's
 connection drains (`Drain`); once the session ended at its Mux (the
@@ -607,7 +604,7 @@ x 150 (failed 3 of 4 before; after, 0 in 30 such rounds).
 | the ping and its pong | `mux.go` (`Session.sync`), `conn.go` (`sync`, `synced`, `pingTime`, `keepAlive`) |
 | `ARecv` | `conn.go` (`recv`: a ping handed to `keepAlive` after every frame before it) |
 
-## Session reads (SessionRead.tla, 2026-11-14, lane LINKREAD)
+## Session reads (SessionRead.tla, 2026-11-14)
 
 `Link.tla` gives a session one reader and takes a `Read` as one pop of
 its queue; a read deadline changes nothing it models. `SessionRead.tla`
@@ -640,7 +637,7 @@ bytes and ending; each read takes one byte.
   every byte it sent read (or in another reader's hands): a deadline, set
   or cleared, never reads as the end.
 
-With `Copier` set (lane LINKREADWRITE, 2026-11-20), that reader runs
+With `Copier` set (2026-11-20), that reader runs
 `WriteTo` instead of `Read`: `io.Copy(dst, sess)` beside a `Read`, which
 the `Session` doc calls misuse but nothing stopped outside `-tags
 linkdebug`. The code before (mutant `writeto-no-lock`) wrote `s.rest`,
@@ -671,7 +668,7 @@ the other one's pop); on `SessionReadWriteTo.cfg`, the mutant
 run before, and -race's report) and
 `TestSessionReadDeadlineClearedNeverEOF` (20,000 rounds: red 6 runs in 10 before, green after, with -race).
 
-**Traces** (lane LINKTRACE, 2026-11-20): with `-tags linktrace` and
+**Traces** (2026-11-20): with `-tags linktrace` and
 `LINKTRACE_READ=<dir>` each session writes its readers' steps to
 `<dir>/read-<n>.ndjson` (`trace_read_on.go`; the queue's steps through a
 hook `internal/bytequeue` calls under its lock, `trace_on.go` there), and
@@ -688,7 +685,7 @@ ordered with the pop that looks at it. Readers are goroutines (minus the
 goroutine for its `WriteTo`); every step is logged, so a line the model
 cannot take rejects the trace. In `make spec-traces`: the three guards
 above, sized down under the tag (2,000 bytes; 400 rounds; 4 rounds),
-every event taken. Code mutant (planted by hand, lane LINKTRACE):
+every event taken. Code mutant (planted by hand):
 `Read` without `rmu` (the code before LINKREAD): `TestSessionConcurrentReads`
 passed without `-race`, its trace was rejected at line 3 (a second
 `Begin` while the first reader held `rmu`); kept as fixture
@@ -699,7 +696,7 @@ end read before the peer's, `NoForgedEOF`), `read-timeout-unfired`,
 `read-twice` (WriteTo takes bytes a Read had, `Once`) and `read-lost`
 (fewer bytes written than taken, `NoLoss`) rejected.
 
-**Pump** (lane LINKTRACE2, 2026-11-20): LINKTRACE left `Pump` untraced,
+**Pump** (2026-11-20): LINKTRACE left `Pump` untraced,
 and found why the model's copier did not fit it: its drain runs on a
 goroutine per burst and takes the tail (`takeRest`) at each run, so a
 `Read` beside it (forbidden by `Pump`'s doc only) could leave a tail the
@@ -725,7 +722,7 @@ traced now, and `TestSessionReadAfterPumpRefused` and
 the guard failed and the traces were rejected at the `Begin` after
 `Pump` (fixture `read-beside-pump`); `read-ok-pump` accepted.
 
-**WriteTo beside Pump** (lane SESSIONAPI, 2026-11-21): `Pump`'s doc
+**WriteTo beside Pump** (2026-11-21): `Pump`'s doc
 forbade a `WriteTo` (or a second `Pump`) beside it, and nothing stopped
 one: both popped the queue, so the joined session missed the bytes the
 `WriteTo` took. `WCopier` is a second reader running `WriteTo`: beside
@@ -757,7 +754,7 @@ refused) and `read-ok-writeto-refuses-pump` accepted;
 bytes, the Pump ran), `TestSessionWriteTosShareTheSession`.
 
 
-## Session API pairs (lane SESSIONAPI, 2026-11-21)
+## Session API pairs (2026-11-21)
 
 Every public `Session` method that reads, writes or ends, and every pair
 of them that may run at once. Allowed pairs (`Session`'s doc, net.Conn)
@@ -795,7 +792,7 @@ beside `Close` waited out the ENDACK idle bound (30 s, then
 racing it, `close-after-reset-waits`): the wait ends with
 `io.ErrClosedPipe`. Code mutant (by hand): without the look the guard
 fails (round 4 of 300 with `-race`, round 58 without).
-## Session writes (SessionWrite.tla, 2026-11-15, lane P2PLEFT)
+## Session writes (SessionWrite.tla, 2026-11-15)
 
 `Link.tla` takes a `Write` as one step and `CreditWaiters.tla` the wait
 for a grant; neither models the write deadline. `SessionWrite.tla` is the
@@ -820,8 +817,7 @@ grant happen at any time.
   `os.ErrDeadlineExceeded`.
 
 `SessionWrite.cfg` (in `make spec` and `spec-invariants`): two writers,
-two `SetWriteDeadline` calls: 6,712 distinct states (4,592 before lane
-LINKTRACE2 split the check and counted the credit), about a second;
+two `SetWriteDeadline` calls: 6,712 distinct states (4,592 before the check was split and counted the credit), about a second;
 every action taken (`-coverage 1`). Mutant (`make spec-mutants`):
 `nil-channel` (the code before: `writeWait` returned `wdCh`, nil until a
 first `SetWriteDeadline`, so a Write waiting when the first deadline was
@@ -831,7 +827,7 @@ set waited on nil) breaks `NoStrandedWriter`. Witnesses (violated):
 every run before; found by nettest's PresentTimeout, 1 run in 40, through
 relay's `client/nfnet` `TestConnIsANetConn`).
 
-**Traces** (lane LINKTRACE2, 2026-11-20): the model before took
+**Traces** (2026-11-20): the model before took
 `acquire`'s two looks (`wd.past`, then the credit under `Credit.mu`) as
 one step and a grant as credit for every Write; a trace of the code
 needs both as they are: `CheckPast` and `CheckCredit`, a deadline set
@@ -855,11 +851,11 @@ nil-channel bug put back (`writeWait` makes no channel); the guard hung
 to its bound and the trace was rejected at line 2 (a `Take` of channel
 0), fixture `write-nil-channel`; `write-ok` accepted.
 
-## Growing windows (CreditGrow.tla, 2026-11-22, lane RELAYWIN)
+## Growing windows (CreditGrow.tla, 2026-11-22)
 
 A session's window was the hello's `window` for its whole life, so one
 session moved at most a window per round trip: 1 MiB at 20 ms is 52 MB/s
-(lane NF1TEST: a relayed nf1 session 398 Mbit/s at 20 ms against 3.1
+(a relayed nf1 session 398 Mbit/s at 20 ms against 3.1
 Gbit/s at 0). On a connection where both sides announce FeatureGrow
 (WIRE.md section 6) a session's window starts at the hello's `window` and
 grows with the path, as TCP's receive window does (dynamic right sizing:
@@ -910,7 +906,7 @@ connection's at most `sessions x W + G`), `NeverReadNoGrowth` (a reader that
 never read leaves its window as it was: a stopped reader grows no one's
 memory), `StoppedGrowsOnce` (one that stopped lets it grow at most once
 more), `NoGrowthAhead` (at most a doubling per window received).
-Trace recorder (lane RELAYWIN2): `trace_grow_on.go` (`-tags linktrace`,
+Trace recorder: `trace_grow_on.go` (`-tags linktrace`,
 `LINKTRACE_GROW=<dir>`) writes one file per receiving side of a connection,
 `<pair>.grow-<side>.ndjson`: its sessions' Open, Send, Block, Data,
 Blocked, Read, Win and Drop, both sides' lines under their Credit's lock
@@ -948,7 +944,7 @@ Witnesses (each violated): `WitnessGrew`, `WitnessCapped`,
 `WitnessBudgetFull`, `WitnessStoppedFull`, `WitnessBlockedNoGrowth`,
 `WitnessGrownDelivered`, `WitnessAheadPastFirst`.
 
-### A wait for a turn (TurnBound, lane FAIRNESS)
+### A wait for a turn (TurnBound)
 
 What is on the path ahead of a session's next byte is the other sessions'
 data, at most their windows (`TurnBound`): with fixed windows `(n-1) x W`,
@@ -961,7 +957,7 @@ peerlinktest's Fairness verdict rests on. A window's growth leaves with one
 update, so the round in which the sessions grow puts a growth-sized run of
 each on the path: `TestFairnessOnADeepPath` (16 MiB deep, 8 sessions at
 4 MiB/s, `-race`) waited 7.2-9.2 MiB with growth, past the 7 MiB of fixed
-windows in every run and past half the run in 10 of 50 (lane FAIRNESS);
+windows in every run and past half the run in 10 of 50;
 with fixed windows 2.0-3.9 MiB, none of 49 past it. That case runs with
 fixed windows (`WindowMax` = `Window`) and holds the verdict's wait bound;
 with growth it holds the share (every session at least a quarter of a fair
@@ -969,11 +965,10 @@ share), as a wait there is bounded by the grown windows, not the run.
 Mutant `send-uncharged` (a data frame that takes no credit) fails
 `TurnBound` alone (`CreditGrowTurn.cfg`).
 
-## Credit's waiters (CreditWaiters.tla, 2026-11-05, lane LINKWAKE)
+## Credit's waiters (CreditWaiters.tla, 2026-11-05)
 
 `Credit`'s methods are safe from any goroutine, so several senders may
-`Acquire` on one session at once (relay's `serverStream.Send` did: lane
-FLAKECC, 427 of 500 frames, every sender waiting). `Link.tla` gives a
+`Acquire` on one session at once (relay's `serverStream.Send` did: 427 of 500 frames, every sender waiting). `Link.tla` gives a
 session one writer and takes `Acquire` as one step; `CreditWaiters.tla`
 is the wait inside it: `Waiters` acquiring `Need[w]` bytes `K` times each
 on one session of window `W`, the receiver reading the bytes one at a
@@ -1018,7 +1013,7 @@ grant) and keeps `AllDone`. Witnesses (violated): `WitnessTwoWait`,
 `TestConcurrentAcquiresShareAGrant` (credit_wake_test.go: waiters of 5, 2
 and 1 bytes, a grant of 3; red 20 of 20 before the fix).
 
-**Traces** (lane LINKTRACE, 2026-11-20): with `-tags linktrace` and
+**Traces** (2026-11-20): with `-tags linktrace` and
 `LINKTRACE_WAIT=<dir>` each session's send credit writes, under
 `Credit.mu`, its start (`Open`: the window), each `acquire` check (took
 or waits) and each grant or refund to `<dir>/wait-<n>.ndjson`
@@ -1046,7 +1041,7 @@ the guard test and `CreditWaitersLive.cfg` catch it. Fixtures
 `wait-over-window` (a grant past what was taken, `Conservation`)
 rejected.
 
-## The drain's cut (Link.tla "Mux.cut", 2026-11-09, lane LINKATOMIC)
+## The drain's cut (Link.tla "Mux.cut", 2026-11-09)
 
 CONNDRAINFLAKE found a race in `Mux.cut` (fixed in 7dabd5e, guard
 `TestDrainReturnsAfterTheCutItRaced`): the drain's timer and Drain's ctx
@@ -1068,7 +1063,7 @@ goroutine or timer.
 | credit grant, window update | `credit.go` `Credit.Consumed`, `conn.go` `Conn.sendWindow` | `credit.mu`: count, grant decided; unlock; `wmu`: WINDOW | the session's reader (`OnPop`) | no | already split: `Read` (gpend), `SendWindow`; a grant after the session's ABORT goes out and the peer ignores it (`RecvWindow` of an unknown session) |
 | Write | `mux.go` `Session.send`, `credit.go` `Credit.acquire`, `conn.go` `Conn.sendData` | credit taken; `wmu`: check, frame (may wait), check again | the writer | no | already split: `Acquire`, `SendCheck`, `SendBuffer`, `Refund` |
 | open | `mux.go` `Mux.openChain`, `conn.go` `Conn.sendOpen` | `goingAway`; `m.mu`: `add`; `wmu`: check, frame (may wait), check again; Flush; on error `drop` | the opener | no | already split: `OpenCheck`, `OpenBuffer`, `OpenRefused`; a session in `Mux.sess` before its OPEN is in the cut's snapshot (`CutCand`); against the connection's close: `OpenRefused` (closed during the wait), `CloseAt` (a buffered OPEN dropped), `Down` (the opener reads lost) |
-| accept of a peer's open | `conn.go` `Conn.recv` (credit opened, trace `Recv`), `mux.go` `Mux.serve` (`add` under `m.mu`) | two: the credit, then the Mux | the receive loop | no: the cut's snapshot can fall between | `RecvOpen` one step; the trace's `CutBegin` takes a snapshot that may lack it; since lane LINKOPENREFUSE one read after the snapshot is refused (`Mux.add` under `m.mu`: `OpensAnswered`, "The crossed open's refusal") |
+| accept of a peer's open | `conn.go` `Conn.recv` (credit opened, trace `Recv`), `mux.go` `Mux.serve` (`add` under `m.mu`) | two: the credit, then the Mux | the receive loop | no: the cut's snapshot can fall between | `RecvOpen` one step; the trace's `CutBegin` takes a snapshot that may lack it; now one read after the snapshot is refused (`Mux.add` under `m.mu`: `OpensAnswered`, "The crossed open's refusal") |
 | answer | `chain.go` `Session.answer`, `conn.go` `Conn.sendAccept` | `ansOnce`; `wmu`: ACCEPT | `autoAccept` (first frame), `AcceptPath` | one `wmu` step; not checked against a forgotten credit: an ACCEPT after the cut's ABORT goes out, the peer ignores it | `Accept` (no credit guard, as the code) |
 | Close, Reset, Abort | `mux.go` `Session.Close`/`Reset`, `chain.go` `Session.AbortWith`, `conn.go` `sendClose`/`sendAbort` | `once`; `wmu`: forget, frame (may wait); `m.mu`: `drop` | the application, a joint (`joint.abort`, `ended`) | no: the drop follows the frame | already split: `Closing`, `End`; the gap before the drop puts an ended session in the cut's snapshot (`CutCand`: its ABORT goes out after the CLOSE, the peer drops it) |
 | CloseWrite | `mux.go` `Session.closeWrite` | `halfClosed`; `wmu`: CLOSE; `finSent` | the application, a joint | no | already split (review r2 LinkSession 1): `CloseWriteMark`, `CloseWriteSend` |
@@ -1126,7 +1121,7 @@ relay, a joint aborts the client session only when the agent's side ended
 first; after 7dabd5e a single relay lets its agents go only once its
 clients' cuts ended, so the agent's end no longer comes first there.
 
-**Finding (low; decided again and fixed in lane LINKOPENREFUSE, "The
+**Finding (low; decided again and fixed in, "The
 crossed open's refusal" below)**: `CutAbortsAll` (once the cut
 closed the connection, every session open here had its ABORT sent or
 ended at the peer) does not hold: an OPEN that crossed the GOAWAY and was
@@ -1138,7 +1133,7 @@ above); an ABORT or refusal for it could only race the close the same
 way. The cut's doc says "each session still open"; it means the ones in
 its snapshot.
 
-**Traced since lane LINKDROPSPLIT**: `TestChainDrainMiddleHop`'s
+**Traced**: `TestChainDrainMiddleHop`'s
 connections were rejected here, at the drop of a session whose CLOSE
 ended both halves (README "The drop's split" below).
 
@@ -1163,9 +1158,9 @@ cut's ABORTs are buffered. In `make spec-traces`:
 `Close 5`/`Forget 5`. `TestDrainDeadlineAbortsReachABusyPeer` was checked
 once (21 traces, 80 cut ABORT events, all accepted; about 13k lines a
 connection, 40 min): too long for each night. `TestChainDrainMiddleHop`
-is traced (lane LINKDROPSPLIT).
+is traced.
 
-## The crossed open's refusal (Link.tla `RecvOpen`, 2026-11-09, lane LINKOPENREFUSE)
+## The crossed open's refusal (Link.tla `RecvOpen`, 2026-11-09)
 
 LINKATOMIC's finding F1 (`CutAbortsAll` violated): an OPEN that crossed
 the GOAWAY and was read after the drain deadline's snapshot became a
@@ -1242,7 +1237,7 @@ refusal Mux.shutWrite drops (read after the shut was decided, before
 closeFlushed logs `Leave`) leaves the model's refusal due: the trace
 check does not hold `Leave` to it for that reason.
 
-## The drop's split (Link.tla `Drop`, 2026-11-09, lane LINKDROPSPLIT)
+## The drop's split (Link.tla `Drop`, 2026-11-09)
 
 LINKATOMIC found `TestChainDrainMiddleHop`'s traces rejected: the model
 dropped a session whose CLOSE ended both halves (`CloseWrite` after the
@@ -1292,7 +1287,7 @@ step for (`Closing` needs the session open); `LateAbortForget` and
 `LateAbortSend` (Trace.tla only) take them, the ABORT dropped by the peer.
 `TestChainDrainMiddleHop` and the guard are in `make spec-traces`.
 
-## Two joints' holds (HopHold.tla, 2026-11-20, lane ENDACK2D)
+## Two joints' holds (HopHold.tla, 2026-11-20)
 
 A path with a joint at each end of the agent link: the agent's
 (`joinTarget`: its TCP target and the agent-link session) and the
@@ -1306,14 +1301,14 @@ the relay's ENDACK of the visitor-bound end, which the relay holds until
 its own sync returns with the agent's ENDACK, which the agent holds until
 its sync returns: a cycle only the idle bound breaks, 30 s later, with a
 reset of both apps although every byte arrived (finding 1, confirmed in
-code: `~/nfltr-evidence/ENDACK2D/crossing_halfclose_test.go.txt`, both
+code: both
 apps read every byte, then `connection reset by peer` at 30.15 s, both
 joins `ErrEndAckIdle`). Fixing the hold alone left the second defect
 (finding 2): the held end whose session ended meanwhile (the `Done`
 branch of `joint` direction end) closes a TCP app without `ackEnd`, so
 the peer's `CloseWriteSync` still waited 30 s; with both fixed the run
 ends cleanly in 263 ms (`chain-fix-experiment.diff` there, not landed:
-lane LINKV013 owns the code).
+ owns the code).
 
 Design: the hold ends at the receipt (the Sync pong after the CLOSE:
 the next hop's Mux holds the tail and the FIN, `Join.tla`'s original
@@ -1333,13 +1328,13 @@ idle bound may be needed; failures are `RelayedClose.tla`'s and
 `no-hold` (`HoldTruth`), `ack-on-receipt` (relay-core's gRPC stream
 today: `AckTruth`). Witnesses: `WitnessHeldThenDone`, `WitnessCrossing`.
 
-A joint's close (lane PIPERESET, 2026-11-20): a joint closes its app's
+A joint's close (2026-11-20): a joint closes its app's
 conn whole (and the session) only once both its directions ended, its
 app's end acknowledged and the other end passed to the app (`JointDone`,
 peerlink `joint.finish`). An app conn may be a link session (a relay SDK
 end; at the relay, the session toward a joint whose other side syncs
 too), whose peer reads a whole close before its end was acknowledged as
-a reset (`Session.Close`'s nack since lane ENDACKTRUTH). The held end of
+a reset (`Session.Close`'s nack since). The held end of
 a session that ended (both halves: `joint.ended`'s `Done` branch) closed
 its destination at once (`dst.Close`), before the other direction, still
 in its sync, passed the ENDACK of that conn's own end: on nfltr-pipe's
@@ -1350,12 +1345,11 @@ the listener exited 6 after a clean two-sided end (pipe
 was acknowledged), liveness `Closed`; mutant `close-at-end` (the code
 before: `CloseAfterAck`); witness `WitnessClosed`. Guard
 `TestHopClosesASessionOnlyOnceItsEndIsAcknowledged`. The recorder logs
-each close of an app conn whole as `Closed` (`JointDone`; lane
-ENDTRACE): `joint.finish`, and the `Done` branch's close while the
+each close of an app conn whole as `Closed` (`JointDone`): `joint.finish`, and the `Done` branch's close while the
 direction from that conn still runs, so a trace of the code with
 `close-at-end` put back is rejected (`hophold-close-at-end`).
 
-Trace recorder (lane LINKTRACE2; `-tags linktrace`,
+Trace recorder (`-tags linktrace`,
 `LINKTRACE_HOPHOLD=<dir>`, `peerlink/trace_on.go`): a test marks the
 two joints of one path by their app conns (`TraceHopHold`: G's target,
 R's visitor), and each joint's `CloseWrite` (`AppFin` of the direction
@@ -1380,8 +1374,7 @@ resets: an end never acknowledged), `hophold-close-at-end` (crossing:
 R's `Closed` after its `Synced`, before its `Acked`) and
 `hophold-unknown-step` (the same run with its `Lost` lines) rejected.
 
-A held end run inside a receipt callback (lane QUICEND found it, lane
-HOLDCB, 2026-11-21): a joint whose held end is the other side's whole
+A held end run inside a receipt callback (2026-11-21): a joint whose held end is the other side's whole
 close ran that end's `CloseWriteSync` inside the receipt callback of its
 own sync (`joint.sync` -> `CloseWriteSyncReceived(received)` -> `unhold`
 -> `fin` -> `ended`'s `ds.CloseWriteSync()`), so the sync's own
@@ -1408,7 +1401,7 @@ end on its own goroutine (`unhold(ok, async)`); after
 `CloseWriteSyncReceived` returned the held end still runs inline. 10 runs
 in 0.5 s.
 
-Traced with a QUIC far end (lane LINKGATE, 2026-11-21): quiclink's
+Traced with a QUIC far end (2026-11-21): quiclink's
 `TestJoinsHoldOntoASequentialQuicApp` builds the two joints in quiclink's
 module (peerlink's tests cannot: quiclink's module requires link), G a
 TCP target and a link session, R that session's peer and a quiclink
@@ -1427,8 +1420,7 @@ module step is taken by a trace now. With the mutant put back
 `hopholdseq-hold-in-receipt` (the lines before the idle bound's `Lost`:
 rejected) in `make spec-mutants`.
 
-A joint of two syncing conns (lane LINKHOLD2, 2026-11-21; found by lane
-LINKGATE): R joins the link session toward G and a quiclink session
+A joint of two syncing conns (2026-11-21): R joins the link session toward G and a quiclink session
 whose app is a QUIC far end. Its app's FIN goes onto the session with
 `joint.sync` (syncing, the hold on); the session's end, G's FIN, took
 `joint.ended`'s `Done` branch (held) only once the session had ended
@@ -1468,16 +1460,16 @@ too (a whole close's `dst.Close` only when the session ended whole).
 before the test's failure) rejected. A link session behind another type
 (relay-core's metered conn, a budgeted nf1 leg) is a link session to
 these rules when the wrapper has `Unwrap() net.Conn` (`peerlink.Join`'s
-doc, `linkOf`; lane LINKWRAP): hidden, its end onto a quiclink session
+doc, `linkOf`): hidden, its end onto a quiclink session
 took `joint.sync`, unheld, and its connection went unwatched (Join.tla
 `Lost`). The spec is unchanged (the bug was the classification); guards
 the `wrapped` cases of `TestJoinHoldsAnEndOntoASyncingApp`,
 `TestJoinLostWhileTheClientIsIdle` and quiclink
 `TestJoinHoldsOntoAConcurrentQuicApp`.
 
-## The end read by the far program (lane ENDACK, 2026-11-27)
+## The end read by the far program (2026-11-27)
 
-Finding (lane PIPERACE, pipe `TestReceiverStopsAfterArrival`, 100 of 100
+Finding (pipe `TestReceiverStopsAfterArrival`, 100 of 100
 runs red on the Linux VM on both paths; pipe `docs/reliability.md`
 defect 5): a receiver whose transport holds the whole stream and whose
 program then fails (its stdout broke) left the sender's clean Close nil:
@@ -1511,7 +1503,7 @@ Who acknowledges when:
 TLS close_notify: crypto/tls reads nothing past the close_notify, so a
 reader under end-to-end TLS never reads the link's END itself. With the
 acknowledgement at the reader's io.EOF and tlsend's Read stopping at the
-close_notify (lane PIPERACE's prototype), each end's `CloseWriteSync`
+close_notify (the prototype), each end's `CloseWriteSync`
 waited for the other's ENDACK, which each end's Close (after its own
 `CloseWriteSync`, nfltr-pipe's order) was to send: every clean relayed
 session held 30 s (the idle bound) and exited 6. The acknowledgement is
@@ -1565,7 +1557,7 @@ the design, R drops the END sent again), relay `TLSEnd.tla` (mutants
 `ack-on-receipt`, `stop-at-notify`). Every earlier mutant is still
 caught, every witness reached.
 
-An END taken on a stream left (lane ENDACKFIX): a RESUME (OPEN) sent
+An END taken on a stream left: a RESUME (OPEN) sent
 while the END was taken but not yet read has no END, so S sends it
 again from there (nxt = Total). R's ACK of the END, once its program
 read it, then exceeded what S had sent on that stream, S's protocol
@@ -1604,15 +1596,15 @@ did; before, its Mux's receipt ended the wait at once.
 Dogfood: nfltr-pipe (nfltr's own pipe, its matrix in pipe's `make ci`)
 is the first user; `TestReceiverStopsAfterArrival` runs on both paths.
 
-## One leg's end acknowledgement (EndAckLeg.tla, 2026-11-20, lane ENDACK2D)
+## One leg's end acknowledgement (EndAckLeg.tla, 2026-11-20)
 
-Lane PIPERESET2 (2026-11-21): S may end its stream after any number of
+ S may end its stream after any number of
 bytes, and on link R's clean whole close (`RClose`, `rclosed`) is a
 `"close"` frame S reads clean when it wrote nothing (`EmptyClosed`,
 `NoFalseReset`, `AckTruth` admits it; mutant `close-resets`, witness
 `WitnessEmptyClosed`).
 
-Lane QUICEND (2026-11-21): QUIC too (`CloseKinds`). quiclink's clean
+ QUIC too (`CloseKinds`). quiclink's clean
 `Close` sends 'C' 'A' on the control stream, a `Reset` (or an abort, a
 refusal) a bare 'A'; the waiter reads 'C' 'A' as R's `"close"`: nil when
 its session wrote no byte, else `ErrReset`. When R's STOP_SENDING
@@ -1644,8 +1636,7 @@ idle bound fires only on a far end that acknowledges nothing); liveness
 `WaitEnds`. Mutants: `ack-at-write` (quiclink's `CloseWrite`, the
 relay's TCP visitor leg "once passed on", the SDK's Close on a gRPC
 stream: the code today: `AckTruth`), `liveness-counts-as-progress`
-(`WaitEnds`), `total-bound` (pathswitch `Conn.Close` before lane
-ENDACKCODE: `waitHeard(Detach)` with no stall bound gave up 30 s after
+(`WaitEnds`), `total-bound` (pathswitch `Conn.Close` before: `waitHeard(Detach)` with no stall bound gave up 30 s after
 the Close whatever the progress: `IdleTruth`; DirectPath.tla's
 `CloseKeepsLive`); on QUIC `ack-at-final-size`
 (acknowledging at the FIN's frame, quic-go's final-size callback:
@@ -1654,22 +1645,22 @@ the Close whatever the progress: `IdleTruth`; DirectPath.tla's
 is taken on the QUIC configuration only. `RClose` on link is the far
 end's whole CLOSE before its ENDACK: `closeAckErr` ends the wait with
 `ErrReset` (mutant `close-acks` on `EndAckLeg.cfg` too, `AckTruth`; link
-before lane ENDACKTRUTH ended it nil).
+before ended it nil).
 
-quiclink (lane ENDACKQUIC) is the `quic` leg on a connection that
+quiclink is the `quic` leg on a connection that
 negotiated `ALPNEndAck` ("peerlink-chain-endack"): its control stream
 carries 'R' (receipt), 'E' (the end acknowledgement, `back`'s "eack") and
 'A' (`back`'s "abort"), each with the stream's id (RFC 9000 varint).
 `RClose` is the receiver's whole `Close` before it read the end: 'C' 'A'
 (`back`'s "close"), the end not known delivered (mutant `close-acks`,
-`AckTruth`) unless the stream carried no byte (lane QUICEND). The protocol is
+`AckTruth`) unless the stream carried no byte. The protocol is
 fixed at the handshake, so negotiation is no state of this model: on a
 connection without `ALPNEndAck` (an older peer) `CloseWriteSync` is
 `CloseWrite`, the contract before (`ack-at-write`, best effort, as a link
 peer without FeatureEndAck), and no control byte beyond 'G' and 'D' is
 sent, which an older peer would misread (`TestEndAckOldPeer*`).
 
-Its recorder (lane ENDACKQUIC): `-tags linktrace` with
+Its recorder: `-tags linktrace` with
 `LINKTRACE_ENDACK=<dir>` makes both ends of each session on an
 `ALPNEndAck` connection write its steps to one file per stream
 (`peerlink/quiclink/trace_on.go`: `SClose`, `SRecv`, `SRet`, `SIdle`,
@@ -1697,7 +1688,7 @@ steps the same set.
 | Two QUIC streams are not ordered with each other | RFC 9000 2.2 |
 | A ConnectTCP gRPC stream is one FIFO | gRPC over HTTP/2: one stream's DATA frames in order (RFC 9113 5.1) |
 
-## ACK frequency (AckFrequency.tla, 2026-11-21, lane SPEED-ACK)
+## ACK frequency (AckFrequency.tla, 2026-11-21)
 
 A QUIC receiver's ACK policy under the ACK Frequency extension
 (draft-ietf-quic-ack-frequency-14) against the sender's loss detection.
@@ -1711,8 +1702,7 @@ or a packet R or more below the Largest Acked (draft 6.2). Before this the
 fork's receiver decimated on its own (every 10th packet, min RTT/4) but
 acknowledged at once every packet below the last ACK's largest (Chromium's
 `wasMissing`): on a path that delivers a quarter of its packets 1-9 places
-late that was 0.15-0.36 M ACKs per GiB, a third of both ends' CPU (nfltr
-`docs/decisions/send-cpu-per-gib-2026-11-21.md`).
+late that was 0.15-0.36 M ACKs per GiB, a third of both ends' CPU.
 
 | Invariant | Meaning | Mutant that breaks it |
 | --- | --- | --- |
@@ -1727,9 +1717,9 @@ late that was 0.15-0.36 M ACKs per GiB, a third of both ends' CPU (nfltr
 
 Witnesses (each violated): `WitnessTimer`, `WitnessCount`, `WitnessImm`,
 `WitnessReorderReport`, `WitnessLost`, `WitnessLateQuiet`, `WitnessWait`.
-`AckFrequencyDeep.cfg` (lane ACKFIX; Reorder = R = S = 3, no IMMEDIATE_ACK,
+`AckFrequencyDeep.cfg` (Reorder = R = S = 3, no IMMEDIATE_ACK,
 15718 states, every action taken): a path reordering past R. On Helsinki ->
-Singapore (lane REORDERWAN) quiclink v0.8.0's single request left 2 of 3
+Singapore quiclink v0.8.0's single request left 2 of 3
 one-connection runs at 0.30-0.35 ACK packets per data packet: the receiver
 acked at once each packet arriving R or more late or past a hole R deep,
 although the sender had turned its packet threshold off at the first
@@ -1764,8 +1754,7 @@ quiclink asks for) and `ackfreq.go` (the refusal of a peer without
 `min_ack_delay`).
 Conformance: the fork's `TestAckFrequencyPolicyInvariants`
 (`internal/ackhandler`) drives the real tracker through random reorderings
-and losses and checks this spec's invariants on each step. Trace recorder (lane
-LINKSPEED2): the fork's `internal/ackhandler/trace_on.go` (tag
+and losses and checks this spec's invariants on each step. Trace recorder: the fork's `internal/ackhandler/trace_on.go` (tag
 `quicacktrace`, `QUICACKTRACE=<dir>`): each 1-RTT receiver writes its
 policy, every packet received, IMMEDIATE_ACK, IgnoreBelow and every ACK
 built, with the ACK queued, the alarm and the lowest packet held after the
@@ -1784,7 +1773,7 @@ sender's packet threshold (S = R: the fork's
 `TestSentPacketHandlerSetPacketThreshold`); IMMEDIATE_ACK is never taken (no
 sender of the fork's sends it; the fork's unit tests cover the receiver).
 
-## Auto-tuned windows (AutoWindow.tla, 2026-11-22, lane LONGFAT)
+## Auto-tuned windows (AutoWindow.tla, 2026-11-22)
 
 One QUIC stream's receive window auto-tuned from `W0` up to `MaxW`:
 quiclink `Config.MaxWindow` sets the fork's `MaxStreamReceiveWindow` above
@@ -1827,7 +1816,7 @@ here `peerlink/quiclink/knobs.go` (`MaxStreamReceiveWindow` from
 ms path), quiclink `TestMaxWindowOnALongPath` (4 MiB over a 10 ms path, a
 window of 128 KiB that grows to 1 MiB).
 
-Trace recorder (lane LINKLEFT, 2026-11-22): `-tags linktrace`,
+Trace recorder (2026-11-22): `-tags linktrace`,
 `LINKTRACE_AUTOWIN=<dir>` (`peerlink/quiclink/trace_autowin_on.go`). The
 fork's flow controller has no hook, so quiclink records it from outside:
 a `quic.Config.Tracer` on both ends turns their qlog events into one file
@@ -1859,11 +1848,10 @@ way at an update) is accepted. Not checkable from a trace: `stale-update`
 (a resent old limit is a legitimate resend; `AllRead` is the model's), and
 "fast" (the fork's RTT-timed epoch). The recorded run: 7,090 lines,
 18 updates, the window 128 KiB -> 256 KiB -> 512 KiB -> 1 MiB, accepted.
-## ACK ranges (AckRanges.tla, 2026-11-22, lane SPURIOUS)
+## ACK ranges (AckRanges.tla, 2026-11-22)
 
-Finding (lane SPURIOUS; Helsinki ccx23 -> GCP asia-southeast1-b, 260 ms,
-nfltr-send v0.1.13 on the fork with its sender loss trace,
-`~/nfltr-evidence/spurious-2026-11-22/`): the 0.6-2.4 % "resent" lanes
+Finding (Helsinki ccx23 -> GCP asia-southeast1-b, 260 ms,
+nfltr-send v0.1.13 on the fork with its sender loss trace): the 0.6-2.4 % "resent" lanes
 REORDERWAN and FINALWAN estimated were not spurious losses. The sender
 declared 1.2-4.6 % of a 4-connection run's packets lost (time threshold,
 age = 9/8 RTT) on a path that lost 0.01-0.03 %, and almost none of them was
@@ -1930,11 +1918,11 @@ its first ACK leaving a dropped packet out. `make spec-traces`'s
 `ackranges` kind checks the files quiclink's
 `TestAckFrequencyOnReorderingPath` and `TestRefusesPeerWithoutAckFrequency`
 write (quiclink requires fork `v0.63.1-nfltr.10`, whose Ack lines carry
-`rs`; lane INTEG39). The fork's `loss_trace_on.go` (`QUICLOSSTRACE`)
+`rs`). The fork's `loss_trace_on.go` (`QUICLOSSTRACE`)
 records the sender's losses by cause, each acknowledged later, and each
 range the receiver's history drops: the measurements above.
 
-## Code map (lane W5-LINK)
+## Code map
 
 The files each model stands for (`scripts/check-spec-drift.sh`: a commit
 range that changes one changes `spec/` too, or says why the spec still
@@ -1961,12 +1949,12 @@ holds in a `Spec-Reviewed:` trailer).
 | `DirectPath.tla`, `TraceDirectPath.tla` | the path layer: OPEN, RESUME, ACK, END, ABORT, the window and its growth, `Move` and `Attach` | `pathswitch/conn.go`, `pathswitch/config.go`, `pathswitch/grow.go`, `pathswitch/frame.go`, `pathswitch/trace_on.go` |
 | `AutoWindow.tla`, `TraceAutoWindow.tla` | a stream's receive window auto-tuned up to `MaxWindow` (the fork's flow controller); the windows quiclink asks for | `peerlink/quiclink/knobs.go`, `peerlink/quiclink/trace_autowin_on.go` |
 
-## Action map (lane CONFORM-link)
+## Action map
 
 Each spec action and the code that performs it, and each write of the
 code to state a model stands for and the action it implements. An entry
 without a counterpart on the other side is a finding (spec/README.md
-"Conformance (lane CONFORM-link)").
+"Conformance").
 
 **`Link.tla`**: action to code is "Actions and the Go they model" above;
 every event the recorder writes (`trace_on.go`'s `traceEvent`, `traceLive`)
@@ -2082,7 +2070,7 @@ deadline's abort of both sides, and the peer's whole close (`cleanClose`:
 Join 6, decided; modelled since in `JoinClose.tla`, above). The joint's fields are in package `peerlink`, not
 covered by `TestSpecWritesMapped`.
 
-## Conformance (lane CONFORM-link, 2026-11-04)
+## Conformance
 
 The pass that checks the code follows each model exactly (owner
 2026-11-04): an action map both ways, the real tests' traces checked,
@@ -2101,7 +2089,7 @@ the interface allows a drop or a cut, `Link.tla` models the cut).
 `scripts/spec.sh` (now with the refusals: `TestChainRefuse`,
 `TestRefusedOpenReadsReset`, `TestWriteAfterRefuseSendsNoData`,
 `TestCloseWriteRacingThePeersFINDropsAfterItsCLOSE`,
-`TestMuxOpenSkipsAnIDThePeerTook`: LinkSession 8; lane LINKF7:
+`TestMuxOpenSkipsAnIDThePeerTook`: LinkSession 8:
 `TestReceiveLoopReadsWhileARefusalWaits`, F7, and
 `TestCloseWriteReportsAFailedFIN`, F9), the dead-peer tests,
 and peerlink's `TestJoin*`: their joints against `TraceJoin.tla` and their
@@ -2182,10 +2170,10 @@ property of `Link.tla` (LinkSession 3, Join 7: decided, argued below).
 | C8 | `TracePool.tla`: `Pool.Close` cancelled `p.ctx` before taking `p.mu`; a pick in between returned `net.ErrClosed` before Close's snapshot | neither: a pick then fails as after Close | **decided**, the code tightened for the recorder: `p.cancel` under `p.mu`, so a pick or dial sees the Pool open or closed with Close's snapshot (`CloseStart`) |
 | C9 | `Trace.tla`, peerlink traces under load: `Leave` (`closeFlushed`) logged after `ConnClose`, and a `CloseWrite`'s CLOSE buffered after `Down` cut its session (it checked the session open just before) | neither: both act on a closed connection, the frame goes nowhere, nothing changes | **decided**: the trace maps both to a stutter when the side is closed (and the session cut), as C1 does `GoAway`; no code change |
 | C10 | `TracePool.tla`, `TestPool` (3 of 15 runs rejected): a pick saw a connection leaving (the peer's GOAWAY, or Drain's own between its frames and its `GoAway` line) or ended before the watcher, `Serve` or Drain logged it | neither: the trace's order was not the order the Pool acted on | **decided**, the code tightened (as C8): Drain marks its connections leaving under `p.mu` with its `GoAway` line, before the frames; the recorder logs, before each decision under `p.mu`, the ends and GOAWAYs it sees first (their later lines are stutters). 0 of 15 runs rejected after |
-| C11 | `Trace.tla`, `TestReceiveLoopReadsWhileARefusalWaits` (lane LINKF7, 1 of 3 runs rejected): a refusal's `Forget` (code 4) logged after `Down` cut the session: `Mux.refuse`'s goroutine ran after the connection's end | neither: its ABORT goes nowhere, nothing changes | **decided**: as C9, the trace maps a refusal's `Forget` and `Close` (code 4) of a session the peer opened to a stutter when the side is closed and the session cut before its refusal began; no code change. Fixture `link-ok-refuse-after-down` (accepted; rejected before) |
-| C12 | `Trace.tla`, `TestChainRefuse` under load (lane LINKF7; lane LINKC12 measured 12 of 30 runs with a rejected trace, two shapes): (a) the opener's `SendData` logged after its `Recv` close 4 (the peer's refusal forgot the credit); (b) the refusing side's `Recv` data with credit -1 between its `Forget` 4 and `Close` 4 | (a) code: `Conn.sendData` checked `sendable` under `wmu` once, but the receive loop's `Credit.Forget` does not take `wmu`, so a frame checked before the refusal was read was buffered and logged after it (the peer dropped it: no credit there, WIRE.md section 5); `sendData` promises no data once the credit ended, as the model says. (b) neither: `Conn.sendAbort` forgets the credit, then buffers the ABORT (`wmu` held, the receive loop not stopped: F7), where `End` does both at once; the data goes to no reader either way | **fixed** (lane LINKC12): (a) `frameWaitLocked` checks every data frame again just before it is buffered and `Credit.sendable` logs its `SendData` under the credit's lock, so a `Forget` is either before the check (nothing buffered, `Refund`) or after the logged step; the receive loop takes no new lock. (b) `Trace.tla`'s `RecvStep` takes data dropped (credit -1) on a session that is `Refusing` (marked, ABORT not yet buffered): the model queues it for a session nothing reads, which `End` drops. Fixtures `link-data-after-refusal` (a's trace, rejected), `link-ok-data-during-refusal` (b's, accepted; rejected before) and `link-data-dropped-while-open` (b's with the `Forget` after the data: dropped on an open session, rejected). `TestChainRefuse` traced 30 of 30 runs accepted under `taskpolicy -b` |
+| C11 | `Trace.tla`, `TestReceiveLoopReadsWhileARefusalWaits` (1 of 3 runs rejected): a refusal's `Forget` (code 4) logged after `Down` cut the session: `Mux.refuse`'s goroutine ran after the connection's end | neither: its ABORT goes nowhere, nothing changes | **decided**: as C9, the trace maps a refusal's `Forget` and `Close` (code 4) of a session the peer opened to a stutter when the side is closed and the session cut before its refusal began; no code change. Fixture `link-ok-refuse-after-down` (accepted; rejected before) |
+| C12 | `Trace.tla`, `TestChainRefuse` under load (measured 12 of 30 runs with a rejected trace, two shapes): (a) the opener's `SendData` logged after its `Recv` close 4 (the peer's refusal forgot the credit); (b) the refusing side's `Recv` data with credit -1 between its `Forget` 4 and `Close` 4 | (a) code: `Conn.sendData` checked `sendable` under `wmu` once, but the receive loop's `Credit.Forget` does not take `wmu`, so a frame checked before the refusal was read was buffered and logged after it (the peer dropped it: no credit there, WIRE.md section 5); `sendData` promises no data once the credit ended, as the model says. (b) neither: `Conn.sendAbort` forgets the credit, then buffers the ABORT (`wmu` held, the receive loop not stopped: F7), where `End` does both at once; the data goes to no reader either way | **fixed**: (a) `frameWaitLocked` checks every data frame again just before it is buffered and `Credit.sendable` logs its `SendData` under the credit's lock, so a `Forget` is either before the check (nothing buffered, `Refund`) or after the logged step; the receive loop takes no new lock. (b) `Trace.tla`'s `RecvStep` takes data dropped (credit -1) on a session that is `Refusing` (marked, ABORT not yet buffered): the model queues it for a session nothing reads, which `End` drops. Fixtures `link-data-after-refusal` (a's trace, rejected), `link-ok-data-during-refusal` (b's, accepted; rejected before) and `link-data-dropped-while-open` (b's with the `Forget` after the data: dropped on an open session, rejected). `TestChainRefuse` traced 30 of 30 runs accepted under `taskpolicy -b` |
 
-## Environment assumptions (lane W5-LINK)
+## Environment assumptions
 
 What the models take of the world below link, and where that is stated.
 
@@ -2195,20 +2183,20 @@ What the models take of the world below link, and where that is stated.
 | a connection that ends loses what is on the way: any suffix of the frames sent (`CloseAt`'s `k`, `Crash`) | `Link`, `Join` | RFC 9293 section 3.6 (an abort: RST discards queued data); WIRE.md section 1 |
 | a process that dies or a path that breaks ends nothing by itself: the peer learns only by silence (the liveness bound) | `Liveness`, `Pool` (`dead`) | RFC 9293 section 3.8.4 (keep-alives are optional, off by default); WIRE.md section 8 |
 | timers fire at or after their deadline, late by a bounded amount on a loaded machine (`Late`) | `Liveness` | Go `time.Timer` docs ("at least duration d"); `TraceLive.tla` checks the real fires |
-| a process may not run at all for any time (starved, a stopped VM: `Sleep`); its timers and its receive loop then wait and the peer's bytes wait in the socket; once a goroutine blocks on a timer, the runtime polls the network and runs the goroutines it readies before the process stops again (A1) | `Liveness` (`LivenessStarve.cfg`) | Go runtime: `findRunnable` polls the network before it parks a P idle; the OS scheduler (any process may be descheduled); lane RCFOLLOW's measured stalls of 5.1-7.3 s |
+| a process may not run at all for any time (starved, a stopped VM: `Sleep`); its timers and its receive loop then wait and the peer's bytes wait in the socket; once a goroutine blocks on a timer, the runtime polls the network and runs the goroutines it readies before the process stops again (A1) | `Liveness` (`LivenessStarve.cfg`) | Go runtime: `findRunnable` polls the network before it parks a P idle; the OS scheduler (any process may be descheduled); the measured stalls of 5.1-7.3 s |
 | the monotonic clock never goes back (`now`, `rxAt`, ping times) | `Liveness`, `Link` (drain barrier) | Go `time` package docs, "Monotonic Clocks" |
 | a goroutine may pause between any two steps (the scheduler): steps under one lock are atomic, nothing else is | every model | Go memory model (sync.Mutex, sync/atomic: sequentially consistent) |
 | a dial may fail or hang; the peer may refuse (end a connection early) or send GOAWAY at any time | `Pool` | `pool.go` (`Dial`), WIRE.md section 9 |
 | a process may vanish (killed, its host gone) and nothing tells its peer: a direct QUIC path idles out only after its idle timeout (30 s), a relayed stream when the relay sees the agent link end | `DirectPath` (`Vanish`) | RFC 9000 section 10.1 (idle timeout); quic-go `Config.MaxIdleTimeout` (default 30 s) |
-| each path stream is an authenticated channel that delivers in order or is cut (a forged, dropped or reordered byte is a channel error: that epoch's end, never a changed frame): an nf1 session's epoch 0 is its own TLS, a direct epoch the QUIC connection, each relayed re-attach a fresh TLS 1.3 to the pinned key; an organisation session's frames are under its end-to-end TLS. No new action: a channel error is a path death (`PathDies`), and an attach's handshake before its OPEN is the token check `Attach` already abstracts | `DirectPath` | relay `spec/proverif/direct_once.pv` (queries 1-10; nfltr `docs/decisions/direct-once-2026-11-22.md`), `e2ee_tcp.pv` 21-28; RFC 8446 section 5.2 (record AEAD), RFC 9001 section 5 (QUIC packet protection) |
+| each path stream is an authenticated channel that delivers in order or is cut (a forged, dropped or reordered byte is a channel error: that epoch's end, never a changed frame): an nf1 session's epoch 0 is its own TLS, a direct epoch the QUIC connection, each relayed re-attach a fresh TLS 1.3 to the pinned key; an organisation session's frames are under its end-to-end TLS. No new action: a channel error is a path death (`PathDies`), and an attach's handshake before its OPEN is the token check `Attach` already abstracts | `DirectPath` | relay `spec/proverif/direct_once.pv` (queries 1-10), `e2ee_tcp.pv` 21-28; RFC 8446 section 5.2 (record AEAD), RFC 9001 section 5 (QUIC packet protection) |
 | a live peer answers a closing end within `Config.Linger` (an ACK, a byte, its END or FIN): a peer silent that long is taken as gone, as TCP's user timeout takes unacknowledged data (`LingerOut` fires only once the peer vanished) | `DirectPath` (`LingerOut`) | RFC 5482 (TCP User Timeout); pathswitch `Config.Linger` |
 | a host's own address or route change is reported by its OS as it happens: Linux sends rtnetlink link, address and route messages to a bound group socket (a full socket buffer drops them with ENOBUFS, read as a change); macOS and the BSDs write RTM_NEWADDR, RTM_DELADDR, RTM_IFINFO and route messages to every route socket; elsewhere (Windows) a poll of the interface addresses sees one within 2 s. A change of the source address the route toward a peer leaves from ends that path: TCP is bound to its address, and a QUIC server does not migrate | `DirectPath` (`NetChange`, `ReCheck`; `Expire` when none reports it) | rtnetlink(7), netlink(7) (ENOBUFS); route(4) (FreeBSD, macOS); RFC 9000 section 9 (only the client migrates); relay `client/agent/netmon*.go` |
 | a peer may send any frame at any time, a BLOCKED among them: the receiver's growth rule holds against any peer, not only an honest one (`Block`'s second branch) | `CreditGrow` | WIRE.md section 7; RFC 9000 section 19.13 (STREAM_DATA_BLOCKED is advisory) |
 
-## Review findings (2026-11-02, lane LINKREVIEW)
+## Review findings (2026-11-02)
 
 The independent review of this model against the code
-(`~/nfltr-evidence/specreview/Link.md`) found the model weaker than the
+found the model weaker than the
 code in four places: check and send were one step (the write
 scheduler's waits not modelled), one session at a time, no
 `max_sessions`, ids that could not be reused. The model now has them
@@ -2224,11 +2212,11 @@ counterexample of the code before its fix (`make spec-mutants`):
 | F4 the Mux capped both directions at 1024 | medium | (no state machine: a constant) | | the cap removed, the Conn's per-direction counts rule (`TestMuxHonoursConfigMaxSessions`) |
 | F5 an open of an id in use restarted the session | medium | `reopen-known` (`LinkSess.cfg`) | open of an id in use, 7 | a protocol error (`ErrFrame`), `SendOpen` refuses it; WIRE.md section 5 says so (`TestOpenOfAnOpenIDIsRefused`) |
 | F6 no invariant said why the receive loop never waits | low | `release-early` | `QueueWithinHeld`, 9 | the invariant |
-| F7 the receive loop wrote refusals inline | low | `reader-writes` (`Liveness.tla`, lane LINKPOOL) | `NoFalseDead`, 9 | `Mux.refuse`: a goroutine sends them, the queue bounded by max_sessions (`TestReceiveLoopReadsWhileARefusalWaits`); `Liveness.tla`'s assumption now holds |
+| F7 the receive loop wrote refusals inline | low | `reader-writes` (`Liveness.tla`) | `NoFalseDead`, 9 | `Mux.refuse`: a goroutine sends them, the queue bounded by max_sessions (`TestReceiveLoopReadsWhileARefusalWaits`); `Liveness.tla`'s assumption now holds |
 | F8 a grant was bounded loosely | low | (a faulty peer: not modelled) | | `Grant` counts a Write's credit not yet sent (`TestGrantCountsCreditInAWrite`) |
-| F9 `CloseWrite` returned nil when its CLOSE could not be written (lane LINKF7) | low | (a return value: no state changes, so no mutant; `CloseWriteSend` is the same step either way) | | **decided: returned**, as `Write` returns its bytes' failure and `grpclink`/`quiclink` return theirs: `io.ErrClosedPipe` wrapping the connection's end, so a caller knows the peer will never read its `io.EOF`; nil still means buffered, not delivered (`Sync`) (`TestCloseWriteReportsAFailedFIN`) |
+| F9 `CloseWrite` returned nil when its CLOSE could not be written | low | (a return value: no state changes, so no mutant; `CloseWriteSend` is the same step either way) | | **decided: returned**, as `Write` returns its bytes' failure and `grpclink`/`quiclink` return theirs: `io.ErrClosedPipe` wrapping the connection's end, so a caller knows the peer will never read its `io.EOF`; nil still means buffered, not delivered (`Sync`) (`TestCloseWriteReportsAFailedFIN`) |
 
-Each test failed on the code before its fix. F7 re-checked (lane LINKF7,
+Each test failed on the code before its fix. F7 re-checked (
 after a review read "the code today" in the mutant's note as
 the code now): no step of `Mux.Serve`'s loop (`Conn.recv`, `Mux.data`,
 `Mux.serve`) waits on the network: a pong goes through `keepAlive`, a
@@ -2237,11 +2225,10 @@ goroutine, a window update from the reader's `Consumed`; what runs on the
 loop are `OnGrant` and `Observer` callbacks, documented as not to block.
 `TestReceiveLoopReadsWhileARefusalWaits` fails with the refusal sent
 inline again, and its trace is checked (`make spec-traces`). Left open then: F7's related
-note, the slow frame (fixed, lane W5-LINK: "The Pool and liveness"), and
-a `Mux` refusing a peer's open of an id of its own parity (decided, lane
-W5-LINK, below).
+note, the slow frame (fixed: "The Pool and liveness"), and
+a `Mux` refusing a peer's open of an id of its own parity (decided, below).
 
-**Witnesses (lane W5-LINK).** Every invariant has a witness that
+**Witnesses.** Every invariant has a witness that
 `make spec-mutants` requires TLC to violate, so the case the invariant
 guards is reached: `NoProtocolError` `WitnessOpenAtMax` (an OPEN on its
 way to a side at max_sessions, `LinkSess.cfg`), `CreditBounds`
@@ -2255,10 +2242,9 @@ at once), all on `Link.cfg` but the first; `Liveness.tla` `WitnessDead`,
 up), `WitnessAtMax` (`MaxHolds`); `Join.tla` `WitnessCleanDown`
 (`NoSilentLoss`: a clean end, then the connection gone).
 
-## Review r2 (2026-11-03, lane W5-LINK)
+## Review r2 (2026-11-03)
 
 The round-2 reviews of `LinkSession.tla` and `Join.tla`
-(`~/nfltr-evidence/specreview/r2-link-LinkSession.md`, `r2-link-Join.md`)
 and the leftovers of LINKREVIEW, LINKPOOL and LINKIFACE. Each fixed one has
 a test that failed on the code before and a mutant that `make spec-mutants`
 requires TLC to catch.
@@ -2268,32 +2254,32 @@ requires TLC to catch.
 | Join 1: the peer's FIN during the sync ended the session whole and reached the client outside the hold | high | **fixed** (`done-skips-hold`, `TestJoinPeerFinDuringSyncIsHeld`; "Join's clean end") |
 | LinkSession 1: the peer's FIN applied between `CloseWrite`'s `halfClosed` and its CLOSE dropped the session; a leaving connection then shut its write side before the CLOSE, and the peer read a graceful end as lost | medium | **fixed**: `CloseWriteMark`/`CloseWriteSend`, the drop on `finSent` (Dekker with `peerHalf`); invariant `FinBeforeShut` (`LinkDrain.cfg`), mutant `drop-on-mark`, witness `WitnessFinRace`; `TestCloseWriteRacingThePeersFINDropsAfterItsCLOSE` |
 | LinkSession 2: a `Refuse` racing a `Write` sent data before any answer; the opener ended the whole connection (`ErrFrame`) | medium | **fixed**: `sendData` sends only on credit `sendable` (an ACCEPT went for a session the peer opened); `RefuseMark` and `Refusing` in `Link.tla`, `LinkRefuse.cfg` (invariants, liveness and `Refines` in CI, seconds), mutant `refuse-then-write`, witness `WitnessRefusing`; `TestWriteAfterRefuseSendsNoData` |
-| LinkSession 3: the interface states no answer, no Sync guarantee, no liveness | medium | **decided** (lane CONFORM-link): liveness is `SessionsEnd`/`ConnEnds`/`DrainEnds` and the answer is `Link.tla`'s (`RefuseMark`, `Accept`, traced); Sync's guarantee (its pong answers every frame sent before its ping) follows from what `Link.tla` checks, frames in order on one connection (`GWrites`, `Conservation`) and a pong sent only after the ping is read, and holds with a pong replaced by a later one, since pings carry strictly growing times and `Sync` takes any pong at or past its own. It stays `Join.tla`'s assumption; `TraceJoin.tla` checks the joint takes `Synced` only from a pong. A `Sync` action in `Link.tla` would add ping identities to its largest state space for this argument |
-| LinkSession 4: an application's `Abort` modelled as `Mux.cut`'s (kept open) | low | **decided** (lane CONFORM-link): a refusal drops (`End`); `Session.Abort`'s drop of an accepted session is the interface's either-or (drop or cut, `GEnds`), and `Link.tla` checks the cut, the one with more steps after it |
+| LinkSession 3: the interface states no answer, no Sync guarantee, no liveness | medium | **decided**: liveness is `SessionsEnd`/`ConnEnds`/`DrainEnds` and the answer is `Link.tla`'s (`RefuseMark`, `Accept`, traced); Sync's guarantee (its pong answers every frame sent before its ping) follows from what `Link.tla` checks, frames in order on one connection (`GWrites`, `Conservation`) and a pong sent only after the ping is read, and holds with a pong replaced by a later one, since pings carry strictly growing times and `Sync` takes any pong at or past its own. It stays `Join.tla`'s assumption; `TraceJoin.tla` checks the joint takes `Synced` only from a pong. A `Sync` action in `Link.tla` would add ping identities to its largest state space for this argument |
+| LinkSession 4: an application's `Abort` modelled as `Mux.cut`'s (kept open) | low | **decided**: a refusal drops (`End`); `Session.Abort`'s drop of an accepted session is the interface's either-or (drop or cut, `GEnds`), and `Link.tla` checks the cut, the one with more steps after it |
 | LinkSession 5: data after the peer's FIN is a protocol error in the model, dropped (and its charge kept) in the code | low | **decided**: keep both. The model's flag is how `write-race` and `turns-no-recheck` are caught (this side never sends it); the code tolerates a faulty or older peer (link before the F1 fix could send it in a race) rather than end every session on the connection; the charge it keeps is on a session whose reads have ended |
 | LinkSession 6: `GReads` allowed bytes at a side whose session is `none` | low | **fixed**: `GReads` requires the session not `none` |
-| LinkSession 7: configurations miss a listener-opened session, crossed opens, data both ways | low | **done** (lane CONFORM-link): `LinkBoth.cfg` (a session of each side opened at once, a byte each way on each, a FIN each way; invariants and `Refines`) in `make spec-nightly-wide` |
-| LinkSession 8: traces cover no answers (refusal code 4, `Drop`) | low | **done** (lane CONFORM-link): `Trace.tla` maps code 4 (W5-LINK); the refusal tests are traced, 29 refusals accepted ("Conformance") |
-| Join 2: a dead link connection does not end the joint while the client is idle | medium | **fixed** (lane CONFORM-link, C2): `joint.watch`, `LostEnds`, mutant `no-watch`, `TestJoinLostWhileTheClientIsIdle` |
+| LinkSession 7: configurations miss a listener-opened session, crossed opens, data both ways | low | **done**: `LinkBoth.cfg` (a session of each side opened at once, a byte each way on each, a FIN each way; invariants and `Refines`) in `make spec-nightly-wide` |
+| LinkSession 8: traces cover no answers (refusal code 4, `Drop`) | low | **done**: `Trace.tla` maps code 4 (W5-LINK); the refusal tests are traced, 29 refusals accepted ("Conformance") |
+| Join 2: a dead link connection does not end the joint while the client is idle | medium | **fixed**: `joint.watch`, `LostEnds`, mutant `no-watch`, `TestJoinLostWhileTheClientIsIdle` |
 | Join 3: `link.join` (two sessions, a forwarding hop) passes a FIN on without a sync | medium | **decided**: a clean end is per link: `Join.tla` models one link, `link.join`'s doc says so; end to end over several hops needs the far end's answer (an application acknowledgement), not a sync per hop |
-| Join 4: no trace recorder for the joint | medium | **done** (lane CONFORM-link): `peerlink/trace_on.go`, `TraceJoin.tla`, in `make spec-traces`; fixtures in `make spec-mutants` |
+| Join 4: no trace recorder for the joint | medium | **done**: `peerlink/trace_on.go`, `TraceJoin.tla`, in `make spec-traces`; fixtures in `make spec-mutants` |
 | Join 5: steps the code takes that `Join.tla` does not model | low | **done**: listed in "Action map" (Forward's answer wait, a write deadline, the peer's whole close: outside the model on purpose); the traced `TestJoin*` take none |
 | Join 6: a peer's whole close during the client's tail ends the client cleanly | low | **decided**: as WIRE.md section 5 says, a whole close (code 0) is "neither sends nor reads more": bytes after it are dropped by the peer's choice, not lost; `NoSilentLoss` is stated for a peer that reads to the FIN |
 | Join 7: Sync's guarantee assumed, not tied to `Link.tla` | low | **decided** with LinkSession 3 |
 | LINKREVIEW: one frame slower than Interval + Timeout read as a dead peer | low | **fixed** (`Conn.read`, `TestSlowFrameIsNoDeadPeer`; "The Pool and liveness") |
 | LINKREVIEW: a `Mux` takes a peer's open of an id of its own parity | low | **decided and fixed**: a `Conn` peer picks its own ids (WIRE.md section 5), so the `Mux` keeps taking them and `Open` skips an id the peer took instead of failing (`TestMuxOpenSkipsAnIDThePeerTook`, failed before: `session id in use`) |
 | LINKREVIEW: the model's OPEN waits for no pending close, stricter than the code's ticket order | low | **decided**: a sound reduction. The code's OPEN may check while a close waits its turn, but that close's ticket is earlier, its credit is already forgotten (the count the check reads is the same) and it goes out first: the same frames in the same order. A trace with `OpenWait` between a `Forget` and its `Close` would be rejected (a false alarm, never a missed bug); no test logs one |
-| LINKREVIEW: the recorder logs steps the model lacks when a test closes mid-write | low | **decided** (lane CONFORM-link, C4): such tests are not traced; a step after `ConnClose` stays a rejection |
+| LINKREVIEW: the recorder logs steps the model lacks when a test closes mid-write | low | **decided**: such tests are not traced; a step after `ConnClose` stays a rejection |
 | LINKPOOL L1: two Drains at once replace the same connections twice | low | **decided**: one at a time; `Pool.Drain`'s doc says so (a second Drain while one runs holds both sets of replacements beside the old ones) |
 | LINKPOOL L5: `Pool.cfg` is the smallest shape only | low | **done**: `PoolWide.cfg` (two Opens racing for the last of Max 2, Min 1) in `make spec-nightly-wide`. It found that `OpensOpen` does not hold with two Opens: one that closes and opens again can take the room the other picked each time, and the other re-picks forever. **Decided**: the Pool promises progress, not fairness among Opens (`OpensProgress`); a queue of Opens is the fix if a starved Open is ever seen |
-| LINKPOOL M5: background growth not modelled | medium | **done** (lane CONFORM-link): `gr`, `Pick`'s growth, `GrowDial`; `PoolGrow.cfg` in `make spec`, mutant `grow-past-max` |
-| LINKPOOL M6: no trace recorder for the Pool | medium | **done** (lane CONFORM-link): `trace_pool_on.go`, `TracePool.tla`, the Pool tests in `make spec-traces`, fixtures `pool-*` in `make spec-mutants`; it found C6 |
-| LINKPOOL L2: Drain's wait and deadline cut | low | **decided**, then **superseded** (lane LINKATOMIC, 2026-11-09): the cut as one connection's end hid CONNDRAINFLAKE's race (Drain returned while the other call's ABORTs were unsent, fixed in 7dabd5e); the cut is now modelled in its steps with Drain's return (`DrainReturnsAfterCut`, "The drain's cut") |
+| LINKPOOL M5: background growth not modelled | medium | **done**: `gr`, `Pick`'s growth, `GrowDial`; `PoolGrow.cfg` in `make spec`, mutant `grow-past-max` |
+| LINKPOOL M6: no trace recorder for the Pool | medium | **done**: `trace_pool_on.go`, `TracePool.tla`, the Pool tests in `make spec-traces`, fixtures `pool-*` in `make spec-mutants`; it found C6 |
+| LINKPOOL L2: Drain's wait and deadline cut | low | **decided**, then **superseded** (2026-11-09): the cut as one connection's end hid CONNDRAINFLAKE's race (Drain returned while the other call's ABORTs were unsent, fixed in 7dabd5e); the cut is now modelled in its steps with Drain's return (`DrainReturnsAfterCut`, "The drain's cut") |
 | LINKPOOL L3: Open re-picks at once while `takes` and the Conn disagree | low | **decided**: a short spin, not a hang (the Conn agrees once the dropped session's CLOSE is buffered); `Place`'s retry is fair and `OpensProgress` holds |
 | LINKPOOL L4: refused backoff not modelled | low | **decided**: a delay without state; `TestPoolBacksOffRefusingPeer` |
 | LINKPOOL L6: slot shortage turns a dial into a wait the code never does | low | **decided**: a model artifact of a finite `Ids`; the trace check sizes slots from the trace, one spare, so no traced dial waits on it |
 | LINKPOOL L7: peer-opened sessions not modelled | low | **decided**: outside the model; `TestPoolAccept` traced |
-| LINKIFACE: a small crash config in CI | | **done** before this lane (`LinkCrash.cfg`, lane SPECTRIM) |
+| LINKIFACE: a small crash config in CI | | **done** before this lane (`LinkCrash.cfg`) |
 | LOADTESTS: nfltr's `TestRelayDrain` saw `connection lost` instead of the drain deadline's ABORT | | **decided**: link's guarantee is the interface's: a session cut at the drain deadline ends `reset` (the ABORT read) or `lost` (the connection's end) (`GEnds`). `Mux.cut` writes the ABORTs, half-closes and closes within 2 s: a deadline must end, and a peer too starved to read for 2 s reads the end of the connection instead. The test (nfltr) should accept `lost` past the drain's deadline; no link change |
 
 ## Trace validation
@@ -2332,7 +2318,7 @@ joint's (`LINKTRACE_JOIN`, `TraceJoinClose.tla`, one file per joint):
 two peerlink joints' holds (`LINKTRACE_HOPHOLD`, `TraceHopHold.tla`, one
 file per test): "Two joints' holds".
 
-Recorders per spec (lane LINKTRACE2, 2026-11-20):
+Recorders per spec (2026-11-20):
 
 | spec | recorder | checked |
 |---|---|---|
@@ -2342,14 +2328,14 @@ Recorders per spec (lane LINKTRACE2, 2026-11-20):
 | `Join.tla` | `TraceJoin.tla`, `peerlink/trace_on.go` | yes |
 | `JoinClose.tla` | `TraceJoinClose.tla`, `trace_join_on.go`; peerlink's joint `peerlink/trace_on.go` | yes |
 | `SessionRead.tla`, `SessionWrite.tla`, `CreditWaiters.tla` | `TraceSessionRead.tla`, `TraceSessionWrite.tla`, `TraceCreditWaiters.tla` | yes |
-| `CreditGrow.tla` | `TraceCreditGrow.tla`, `trace_grow_on.go` (`LINKTRACE_GROW`, FeatureGrow on; lane RELAYWIN2) | yes |
+| `CreditGrow.tla` | `TraceCreditGrow.tla`, `trace_grow_on.go` (`LINKTRACE_GROW`, FeatureGrow on) | yes |
 | `RelayedClose.tla` | `TraceRelayedClose.tla`, `trace_relayed_on.go`: every step but `AWrite`, `D1Copy`, `CWrite`, `CRead`, `CEnd` (TLC's, unlogged) | yes |
-| `HopHold.tla` | `TraceHopHold.tla`, `peerlink/trace_on.go` (`LINKTRACE_HOPHOLD`); `AppRead` by `peerlink/quiclink/trace_on.go` through `internal/linkhook` (`SeqApp = {"R"}`, lane LINKGATE) | yes |
+| `HopHold.tla` | `TraceHopHold.tla`, `peerlink/trace_on.go` (`LINKTRACE_HOPHOLD`); `AppRead` by `peerlink/quiclink/trace_on.go` through `internal/linkhook` (`SeqApp = {"R"}`) | yes |
 | `DirectPath.tla` | `TraceDirectPath.tla`, `pathswitch/trace_on.go` | yes |
-| `AutoWindow.tla` | `TraceAutoWindow.tla`, `peerlink/quiclink/trace_autowin_on.go` (`LINKTRACE_AUTOWIN`, both ends' qlog events; lane LINKLEFT) | yes |
+| `AutoWindow.tla` | `TraceAutoWindow.tla`, `peerlink/quiclink/trace_autowin_on.go` (`LINKTRACE_AUTOWIN`, both ends' qlog events) | yes |
 | `QuicWatch.tla` | none: `MBTWatch.tla` drives quiclink's watch from TLC's behaviours (`watch_mbt_test.go`) | MBT |
 | `LinkSession.tla` | none: an interface; `Link.tla` refines it (`Refines`) | refinement |
-| `EndAckLeg.tla` | `TraceEndAckLeg.tla`, `peerlink/quiclink/trace_on.go` (`LINKTRACE_ENDACK`, Kind quic, lane ENDACKQUIC); its link leg is `RelayedClose.tla`'s A-J and J-C legs (recorded); gRPC and TCP legs are relay-core's and the relay SDK's | yes (quic) |
+| `EndAckLeg.tla` | `TraceEndAckLeg.tla`, `peerlink/quiclink/trace_on.go` (`LINKTRACE_ENDACK`, Kind quic); its link leg is `RelayedClose.tla`'s A-J and J-C legs (recorded); gRPC and TCP legs are relay-core's and the relay SDK's | yes (quic) |
 
 ## Design of the fixes (2026-11-02)
 
@@ -2492,7 +2478,7 @@ before the cut: 115 to 15,068 lines seen; TLC checks about 40 lines a
 second at background priority (400 at normal priority), one state per
 line.
 
-## The Pool and liveness (2026-11-02, lane LINKPOOL)
+## The Pool and liveness (2026-11-02)
 
 Two more models, each small enough for CI (`make spec-invariants` checks
 both in full, liveness included; `make spec-mutants` their mutants).
@@ -2527,7 +2513,7 @@ racing `maintain`, three connection slots, two environment events; about
   `no-wake-on-dial-fail` (finding H2: a failed dial leaves `p.changed`
   open). An `Open` whose dial failed picks again (Backoff) or returns the
   dial's error (Backoff nil, its ctx ended); `OpensOpen` counts both.
-- Since lane POOLFIX (review r2 M1-M4) the model has a session cap per
+- now (review r2 M1-M4) the model has a session cap per
   connection (`Cap`, the peer's max_sessions: a full connection counts
   against Max but takes no session; `Open` fails `ErrFull` when such ones
   hold the room), `Close` (cancel `p.ctx`, then close a snapshot of the
@@ -2548,7 +2534,7 @@ racing `maintain`, three connection slots, two environment events; about
   (C6, the code before) caught by `MaxHolds` on `Pool.cfg`. Decided, not
   modelled: concurrent Drains (L1), the refused backoff (L4), sessions the
   peer opens (L7).
-- A client past its peer's max_sessions (lane CONNPERF: tcp-connect's
+- A client past its peer's max_sessions (tcp-connect's
   data connections, the relay's 1,024 sessions each): `FullOnlyAtMax`, an
   action property on every Pool config: an `Open` fails `ErrFull` only
   with the room full (every connection that counts against Max at its Cap,
@@ -2559,9 +2545,9 @@ racing `maintain`, three connection slots, two environment events; about
   only, the code before) caught by `FullOnlyAtMax`; witness
   `WitnessActFull` (an `ErrFull` is reached; `WitnessAct*` are action
   properties, checked as a `PROPERTY`) on `PoolClientWake.cfg`, since
-  lane CONNCAP (below) two `Open`s no longer fill `PoolClient.cfg`'s room. Min 0 leaves `maintain`'s and
+  (below) two `Open`s no longer fill `PoolClient.cfg`'s room. Min 0 leaves `maintain`'s and
   `Drain`'s reservations untaken there: `Pool.cfg` covers them.
-- A burst of opens past one connection's sessions (lane CONNCAP:
+- A burst of opens past one connection's sessions (:
   tcp-connect at 2,000 new connections at once failed hundreds with
   `ErrFull` while its second connection was being dialled):
   `FullOnlyAtMax` also requires no dial in flight, so an `Open` beside a
@@ -2604,15 +2590,14 @@ up to twice for as long as it may (Rtt 1); seconds ("Starvation" below).
   on, not Interval: the next ping goes late, `DetectBound` breaks),
   `deadline-from-rx` (the verdict at `rxAt + Interval + Timeout` whatever
   the ping's time: `NoFalseDead` breaks once a fire is late),
-  `reader-writes` (finding F7 of the spec review, the code before lane
-  LINKREVIEW: the receive loop waits on a write, `NoFalseDead` breaks).
+  `reader-writes` (finding F7 of the spec review, the code before: the receive loop waits on a write, `NoFalseDead` breaks).
 - Assumption: the receive loop never waits on the network, so a live
-  peer's frames are read as they arrive. True since lane LINKREVIEW
+  peer's frames are read as they arrive. True since
   (review F7, "Review findings"): `Mux.serve` hands an OPEN's refusal to
   `Mux.refuse`, whose goroutine buffers and flushes it; the queue is
   bounded by `max_sessions` (a refused session keeps its credit, and
   counts, until its refusal is buffered; an OPEN past the max ends the
-  connection, `ErrFull`). The slow frame (fixed, lane W5-LINK): `rxAt`
+  connection, `ErrFull`). The slow frame (fixed): `rxAt`
   was set per frame header, so one frame slower to arrive than Interval +
   Timeout (64 KiB from a `Mux`, up to 1 MiB on the wire, on a slow path)
   read as a dead peer. Now every read of the connection that returns bytes
@@ -2724,11 +2709,11 @@ mechanism's own lateness, not a fault.
 - **M4. `Open`'s error exits were not modelled** (review r2; medium): an
   `Open` now ends with its dial's error, `ErrFull` or `net.ErrClosed`.
 
-## Starvation (2026-11-04, lane LIVESTARVE)
+## Starvation (2026-11-04)
 
 **Finding S1** (medium, fixed). A process that does not run for longer
 than its Timeout (5.1-7.3 s measured under two GOMAXPROCS=1 low-priority
-test processes with build loops, lane RCFOLLOW; link's `falsedead` cell at
+test processes with build loops,; link's `falsedead` cell at
 0.1 CPU with `fast`) took a live peer for dead. The pong it waited for was
 in the socket; when the process ran again, `keepAlive`'s timer (long
 overdue) ran before the receive loop and saw `rxAt` older than the ping.
@@ -2803,7 +2788,7 @@ idle timeout now a backstop (4 x (Interval + Timeout), the watch closing
 first with CONNECTION_CLOSE) that path is gone if that was the cause; a
 qlog of both ends would settle it.
 
-## quiclink's watch (QuicWatch.tla, 2026-11-04, lane QLWATCH)
+## quiclink's watch (QuicWatch.tla, 2026-11-04)
 
 `conn.watch` and quic-go beneath it, in quarter ticks (G = Timeout/4 = 4,
 Interval 8, Timeout 16: the shape of every preset, Timeout = 2 x
@@ -2908,7 +2893,7 @@ does; the dead-peer bound on such a path is 1.5 PTO + Timeout, not
 Interval + Timeout (`DeadAfter`'s doc). The same holds under load: RTT
 samples taken while a process is starved inflate rttvar.
 
-**Finding QW2** (low, fixed, lane QW2). A stop shorter than 1.25 ticks
+**Finding QW2** (low, fixed). A stop shorter than 1.25 ticks
 does not show in the tick gaps, yet it delays quic-go's keep-alive and
 counted as silence: two such stops (TLC: 5 and 2 quarter ticks, the
 keep-alive due in the first) ended a live peer on a running process. The
@@ -2924,7 +2909,7 @@ K after the last packet on a running process). Mutant
 failed before (a tick 7 after a keep-alive sent one late: the code closed,
 the model did not).
 
-**Finding QW4** (low, fixed, lane FLAKEQW4). The other half of a short stop: one that
+**Finding QW4** (low, fixed). The other half of a short stop: one that
 starts after the peer's answer reached the socket and ends at the verdict
 tick, which runs before quic-go reads the answer (the run loop and the
 watch's ticker wake together). The idle start cannot see it (the
@@ -2956,16 +2941,14 @@ reproduced (a qlog of both ends would settle it); the QW1 fix removes
 that path.
 
 
-## Direct paths (DirectPath.tla, 2026-11-11, lane DIRECTPATH)
+## Direct paths (DirectPath.tla, 2026-11-11)
 
-A design, checked before any code (AGENTS.md "Engineering Quality Bar"):
-nfltr `docs/decisions/direct-paths-2026-11-11.md`. An end-to-end encrypted
+A design, checked before any code (AGENTS.md "Engineering Quality Bar"). An end-to-end encrypted
 session (organisation-mode tcp first) starts relayed and may move to a
 direct QUIC path between the two machines (hole punched under quiclink),
 and back, with the relayed path as the fallback that always works. The
 layer that moves it sits between the session's byte stream (the end-to-end
-TLS records, opaque to it) and the paths: package `pathswitch` (lane
-DIRECTPATH2), whose trace recorder `make spec-traces` checks against this
+TLS records, opaque to it) and the paths: package `pathswitch`, whose trace recorder `make spec-traces` checks against this
 model (`TraceDirectPath.tla`, below).
 
 One direction of one session: S hands bytes `0..Total-1` to the path
@@ -3007,7 +2990,7 @@ organisation certificate and the session's exporter token, relay
 | `AllDelivered` (liveness) | every byte and the END arrive and S frees them all, or the reset reached both ends (paths die at most `MaxDie` times; TLC with `-deadlock`, so a stuck state violates it) |
 | `ResetReaches` (liveness) | a reset, across any switch, reaches both ends |
 
-A direction's end and a session's reset (gap G1, lane DIRECTPATH2): after
+A direction's end and a session's reset (gap G1): after
 its `Total` bytes S sends `END`, which takes position `Total`: retained,
 resent from a RESUME and acknowledged like a byte (R's counts include it
 once taken). Either end may reset the session (`AbortBy`, `MaxAbort` 1)
@@ -3017,7 +3000,7 @@ data and keeps answering every stream the session opens with `ABORT`
 the peer took it, so an ABORT sent on a stream the peer left, or lost
 with a path, is sent again on the next.
 
-The session's close (lane PSCLOSE, after relay's leakcheck found an
+The session's close (after relay's leakcheck found an
 agent's `Close` waiting out the 30 s detach bound after a relayed
 fallback: the client had left once its last ACK, of the agent's END, was
 written, and a stream dropped on the client's `Done` lost it, while only
@@ -3042,7 +3025,7 @@ done. A reset needs both ends present (`AbortBy` only before either left).
 
 `DirectPath.cfg` (3 bytes, window 2, each path dies once, one candidate,
 two moves, either decider, no reset): 430,763 distinct states, depth 48
-(333,496 and 47 before the close, lane PSCLOSE), 3 min with the liveness
+(333,496 and 47 before the close), 3 min with the liveness
 properties, invariants only in `make spec-invariants`. `DirectPathReset.cfg`
 (2 bytes, window 2, each path dies once, one candidate, one move, a
 reset): 221,178 distinct states, depth 38, 1.5 min with the liveness
@@ -3053,8 +3036,7 @@ action on `DirectPathReset.cfg` and `DirectPath.cfg` (but `AbortBy`,
 `STakeAbort`, `SAnswerAbort` there: no reset); the three that only a
 mutant enables (`SendStale`, `RecvStale`, `SendEndEarly`) take none.
 
-The agent's proof (lane DIRECTSTALL, 2026-11-13, after nfltr's lane
-PERFCMD saw sessions opened after their pair was direct reset at the
+The agent's proof (2026-11-13: sessions opened after their pair was direct reset at the
 agent's 10 s TLS bound): the token is made with the key of the session's
 TLS, which the agent has only once its handshake ended, so its caller
 takes an OPEN only once R holds the client's first `Proof` bytes (decider
@@ -3085,16 +3067,16 @@ Mutants (`make spec-mutants`), each caught:
 | `no-bind` | the direct handshake takes whoever answers at the address: the relay redirects | `OnlyPeer` |
 | `keep-dead-path` | a dead direct path is kept, no fallback | `AllDelivered`, `CloseEnds` |
 | `end-early` | S sends END once the application closed, before its last bytes went | `EndAfterData` |
-| `ack-on-receipt` (`DirectPathClose.cfg`) | R counts the END once taken, before its application read it: S's Close clean while R's program may still fail (pathswitch before lane ENDACK) | `EndTruth` |
-| `close-took-end` (`DirectPathClose.cfg`) | a Close counts the END whatever it dropped (lane PIPERACE's prototype) | `EndTruth` |
-| `ack-end-unsent` (`DirectPathClose.cfg`) | R's ACK counts an END it took on a stream it left, before S sent it again on the new one (its RESUME had no END): S's take is a protocol error, the session reset (pathswitch at lane ENDACK: "ACK(2797), sent 2796", lane ENDACKFIX) | `AckSent` |
-| `leave-at-complete` | the decider (the client) leaves at its own FIN, not after the peer's: its last ACK lost with a path, the agent waits for a stream nobody opens (the code before lane PSCLOSE) | `LeaveLast`; `CloseEnds` without it |
-| `move-before-proof` | the client moves before the agent acknowledged its handshake's bytes: they wait on the new stream, which the agent takes only after them (relay `client/agent` before lane DIRECTSTALL) | `AllDelivered`, `CloseEnds` (`DirectPathProof.cfg`) |
-| `total-bound` | S's Close gives up a fixed time after it began, whatever the progress: a live, slowly acknowledged tail is reset (pathswitch `Conn.Close` before lane ENDACKCODE: `waitHeard(Detach)` with no stall bound, every frame heard extending the silence; now `Detach` with no acknowledgement advancing, as `WaitAcked`) | `CloseKeepsLive` |
+| `ack-on-receipt` (`DirectPathClose.cfg`) | R counts the END once taken, before its application read it: S's Close clean while R's program may still fail (pathswitch before) | `EndTruth` |
+| `close-took-end` (`DirectPathClose.cfg`) | a Close counts the END whatever it dropped (the prototype) | `EndTruth` |
+| `ack-end-unsent` (`DirectPathClose.cfg`) | R's ACK counts an END it took on a stream it left, before S sent it again on the new one (its RESUME had no END): S's take is a protocol error, the session reset (pathswitch at: "ACK(2797), sent 2796") | `AckSent` |
+| `leave-at-complete` | the decider (the client) leaves at its own FIN, not after the peer's: its last ACK lost with a path, the agent waits for a stream nobody opens (the code before) | `LeaveLast`; `CloseEnds` without it |
+| `move-before-proof` | the client moves before the agent acknowledged its handshake's bytes: they wait on the new stream, which the agent takes only after them (relay `client/agent` before) | `AllDelivered`, `CloseEnds` (`DirectPathProof.cfg`) |
+| `total-bound` | S's Close gives up a fixed time after it began, whatever the progress: a live, slowly acknowledged tail is reset (pathswitch `Conn.Close` before: `waitHeard(Detach)` with no stall bound, every frame heard extending the silence; now `Detach` with no acknowledgement advancing, as `WaitAcked`) | `CloseKeepsLive` |
 | `abort-not-resent` (`DirectPathReset.cfg`) | the ABORT goes once, on the aborter's stream: lost with a path or on a stream the peer left | `ResetReaches` |
-| `close-no-wake` (`DirectPathClose.cfg`) | a Close leaves a Read waiting in it (relay `client/agent` `psConn.Close` before lane DIRECTCLOSE: until the peer's end, or 30 s) | `CloseWakes` |
-| `close-waits-gone-peer` (`DirectPathClose.cfg`) | a closed end whose peer vanished waits for it (pathswitch `Close` and `WaitAcked` before lane DIRECTCLOSE: until the detach bound, 30 s) | `CloseBounded` |
-| `reset-drops-taken` (`DirectPathClose.cfg`) | a reset drops the bytes R took but its application had not read (pathswitch `Read` before lane DIRECTCLOSE; relay PIPEMATRIX defect 1: the listener's stop after its clean Close cut the dialler's tail) | `TakenRead` |
+| `close-no-wake` (`DirectPathClose.cfg`) | a Close leaves a Read waiting in it (relay `client/agent` `psConn.Close` before: until the peer's end, or 30 s) | `CloseWakes` |
+| `close-waits-gone-peer` (`DirectPathClose.cfg`) | a closed end whose peer vanished waits for it (pathswitch `Close` and `WaitAcked` before: until the detach bound, 30 s) | `CloseBounded` |
+| `reset-drops-taken` (`DirectPathClose.cfg`) | a reset drops the bytes R took but its application had not read (pathswitch `Read` before; relay PIPEMATRIX defect 1: the listener's stop after its clean Close cut the dialler's tail) | `TakenRead` |
 
 Witnesses (each violated): `WitnessDirect` (all delivered, the last on
 the direct path), `WitnessFallback` (direct, then back on the relay, all
@@ -3111,9 +3093,9 @@ reset reached both ends on the direct path); on `DirectPathClose.cfg`:
 it), `WitnessResetRead` (R took the reset and its application read every
 byte).
 
-The applications and the close bound (lane DIRECTCLOSE, 2026-11-20,
-after nfltr lane PIPEEXIT: `nfltr cat pipe` on an organisation session
-exited 30 s after SIGINT; and relay lane PIPEMATRIX defect 1: on lossy
+The applications and the close bound (2026-11-20,
+after nfltr: `nfltr cat pipe` on an organisation session
+exited 30 s after SIGINT; and a relay defect: on lossy
 direct sessions the dialler exited 6 with a partial stream, the listener
 0). With `AppSteps`, R's application reads what R took (`AppRead`: `got`),
 waits in a Read when there is nothing (`ReadBlock`, `ReadEnd`) and may
@@ -3141,11 +3123,11 @@ direction clean keeps that direction readable to its END
 (`TestResetKeepsACleanDirection`, not traced: the trace of the clean
 direction would show the reset the model excludes).
 `DirectPathClose.cfg` (2 bytes, window 2, the relay dies once, no direct
-path, a reset, a vanish): 124,504 distinct states, depth 28 (117,766 with the ACK gate, lane LINKLEFT), about 1 min
+path, a reset, a vanish): 124,504 distinct states, depth 28 (117,766 with the ACK gate), about 1 min
 with the liveness properties; `-coverage 1` takes every action but the
 direct path's, the rebind's and the mutant-only ones.
 
-Trace validation (`TraceDirectPath.tla`, lane DIRECTPATH2): with
+Trace validation (`TraceDirectPath.tla`): with
 `-tags linktrace` a session's two `pathswitch.Conn`s write one line per
 model step to one file (`pathswitch/trace_on.go`; a step on k bytes is k
 lines, the model's frames being bytes), the test's in-memory paths the
@@ -3160,34 +3142,31 @@ S's `Resume` (or, lingering, `SAnswerAbort`) of `a2c`; a server that
 left answers with `Attach` x `left`, `RLeftAnswer` of `c2a` and
 `SLeftAnswer` of `a2c`. An end's `Fin` is `SFin` of the direction it
 sends and `RFin` of the other; the client's `TakeFin` is `STakeFin` of
-`c2a` and `RTakeFin` of `a2c` (lane PSCLOSE: the close tests
+`c2a` and `RTakeFin` of `a2c` (the close tests
 `TestCloseAfterReattachEndsBeforeTheBound`,
 `TestCloseAfterReattachPathDiesBeforeTheFIN`,
-`TestCloseLeftAnswersAReattach` are traced too; lane DIRECTCLOSE: an
+`TestCloseLeftAnswersAReattach` are traced too: an
 application's `Read` per byte is `AppRead` of the direction it reads, the
 first `Close` or `CloseRead` its `RClose`, `TestAbortAfterCleanKeepsTheTail`
-and `TestCloseReadDropsAndAcknowledges` traced; lane ENDACK: it is
+and `TestCloseReadDropsAndAcknowledges` traced: it is
 `TestCloseReadDropsAndResets`, and `TestEndAckedOnlyOnceRead` is traced,
-`ReadEOF` its `AppEOF`; lane ENDACKFIX: `TestEndReadAfterMove` is
+`ReadEOF` its `AppEOF`: `TestEndReadAfterMove` is
 traced). Not in the model:
 the ABORT a peer sends back on taking one (it ends the aborter's linger
 early), `Refuse` (no session: the trace has no server end). Fixtures
 `spec/traces/path-*` (`make spec-mutants`): three recorded runs accepted
 (`path-ok-read-after-reset`: R reads its taken bytes after the reset), an
 END taken twice, data sent before the RESUME, a reset after the direction
-was clean (`path-abort-after-clean`: PIPEMATRIX defect 1, the code before
-lane DIRECTCLOSE), a Read after the end closed (`path-read-after-close`)
+was clean (`path-abort-after-clean`: PIPEMATRIX defect 1, the code before), a Read after the end closed (`path-read-after-close`)
 and the END acknowledged with no read of it (`path-end-acked-unread`:
 `TestEndAckedOnlyOnceRead/read_to_EOF` without its `ReadEOF`, the code
-before lane ENDACK), and an ACK of an END taken on the stream left,
+before), and an ACK of an END taken on the stream left,
 before the sender sent it again (`path-end-ack-unsent`:
-`TestEndReadAfterMove/server_reads_to_EOF` with the code before lane
-ENDACKFIX, its ACK(2) after the RESUME(1)) rejected. `path-ok-end-resent` is
-`TestEndOnceResentAcrossSwitch` recorded again (lane ENDACK): the one
+`TestEndReadAfterMove/server_reads_to_EOF` with the code before, its ACK(2) after the RESUME(1)) rejected. `path-ok-end-resent` is
+`TestEndOnceResentAcrossSwitch` recorded again: the one
 recorded before acknowledged the END at receipt.
 
-The agent's address changes (lane DIRECTREBIND, nfltr
-`docs/decisions/direct-paths-2026-11-11.md` "Lane DIRECTREBIND"). The
+The agent's address changes. The
 agent is the QUIC server of the direct connection, and QUIC migrates only
 its client, so the path to the old address dies (`Rebind`: the agent's
 `addr` goes up, and a connection or punch toward the old one dies with
@@ -3218,8 +3197,7 @@ The time bound, direct again within one exchange of the fallback, is the
 relay client SDK's test (`TestDirectAgentRebindDirectAgain`). Traced:
 `TestDirectAgainAfterRebind` (`Rebind`, `RePunch` events).
 
-The client's own address changes (lane NETCHANGE, nfltr
-`docs/decisions/iroh-lab-2026-11-29.md` "Lane NETCHANGE"; the NAT lab row
+The client's own address changes (the NAT lab row
 `nfltr-netchange`: bytes stopped 15.1 s). Every flow of the client's
 sockets now leaves from a new address or router mapping, so both paths die
 at once with every frame on them, and a punch in flight with them
@@ -3260,7 +3238,7 @@ the change) and the NAT lab's (`nfltr-netchange`). Traced:
 `TestNetChangeTimers` (`NetChange`, `Expire`, `Revive`): the harness
 holds the client's fallback until the notice.
 
-The window auto-tuned (lane LINKLEFT, 2026-11-22; the design before
+The window auto-tuned (2026-11-22; the design before
 any code). pathswitch's window was fixed (`Config.Window`; relay
 `client/agent` `directMaxWindow`, 64 MiB): a sender keeps up to W bytes
 its peer did not acknowledge, and a receiver acknowledges what it took
@@ -3333,7 +3311,7 @@ takes `MaxW` from the Init line (`x`, `Config.MaxWindow`).
 
 Not modelled: the peer vanishing while both ends' applications are open
 (link's and quiclink's liveness end the session: `Liveness.tla`,
-`QuicWatch.tla`; a closed end's bound is `LingerOut`, lane DIRECTCLOSE); the hole punch itself (an
+`QuicWatch.tla`; a closed end's bound is `LingerOut`); the hole punch itself (an
 `Offer` that becomes `up` or `down`); revocation (nfltr
 `spec/enrol/Enrol.tla` `RevocationBound` cuts the session on every path:
 the direct connection carries the same organisation certificates).

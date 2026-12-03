@@ -52,7 +52,7 @@ func readAll(c *Conn) chan error {
 // agent's END) is held when it closes and the client's caller drops the
 // stream as soon as Done: the client is done only after the agent's FIN,
 // which says the agent has everything (spec/DirectPath.tla LeaveLast,
-// CloseEnds; lane PSCLOSE: relay's leakcheck found the agent's Close
+// CloseEnds: relay's leakcheck found the agent's Close
 // waiting out the bound).
 func TestCloseAfterReattachEndsBeforeTheBound(t *testing.T) { closeAfterReattach(t, "drop") }
 
@@ -162,7 +162,7 @@ func TestCloseLeftAnswersAReattach(t *testing.T) {
 // cut: tlsend's Reset, then its Close) lingers as a reset end: its ABORT
 // lost with the dying path, the peer's next stream is answered with the
 // ABORT and the peer's session ends at once as reset, never by the detach
-// bound (spec AbortBy, SAnswerAbort, ResetReaches; lane REVOKEDIRECT: the
+// bound (spec AbortBy, SAnswerAbort, ResetReaches: the
 // Close shut the session down at once, the agent forgot it and reset the
 // client's re-attaches until the bound).
 func TestAbortThenCloseLingers(t *testing.T) {
@@ -199,11 +199,11 @@ func writers() int {
 // A client that closed cleanly waits for the server's FIN; when its stream
 // dies before the FIN arrives, its writer is released with the stream and
 // exits, never left waiting (spec/DirectPath.tla assumes every enabled step
-// runs: a release wakes the writer; lane AFTER68, found by lane HALFCLOSE).
+// runs: a release wakes the writer;, found by).
 func TestCleanCloseThenStreamDiesEndsTheWriter(t *testing.T) {
 	before := writers()
 	h := newHarness(t, 64, false)
-	rc, rs := readAll(h.c), readAll(h.s) // the server's program reads the client's END (lane ENDACK)
+	rc, rs := readAll(h.c), readAll(h.s) // the server's program reads the client's END
 	_ = h.s.CloseWrite()                 // the server's END, not its FIN
 	if err := <-rc; err != nil {
 		t.Fatal(err)

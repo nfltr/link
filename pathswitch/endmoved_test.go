@@ -12,7 +12,7 @@ import (
 )
 
 // TestEndReadAfterMove (spec DirectPath.tla AckSent, mutant
-// ack-end-unsent; lane ENDACKFIX): one byte and the END taken, then a
+// ack-end-unsent): one byte and the END taken, then a
 // move to the direct path before the program read them. The count that
 // opened the new stream (the client's OPEN, the server's RESUME) has no
 // END, so its sender sends the END again there. The reader's ACK of it

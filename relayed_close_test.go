@@ -50,7 +50,7 @@ func TestFinThenFailureReadsEOF(t *testing.T) {
 				if err := s.CloseWrite(); err != nil { // the FIN, then a sync: the peer's Mux read it
 					t.Error(err)
 				}
-				if err := s.sync(); err != nil { // not CloseWriteSync: its ENDACK waits for a reader (lane ENDACK)
+				if err := s.sync(); err != nil { // not CloseWriteSync: its ENDACK waits for a reader
 					t.Error(err)
 				}
 				sent <- s

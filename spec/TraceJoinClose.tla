@@ -1,6 +1,6 @@
 ---------------------------- MODULE TraceJoinClose ----------------------------
 (* Trace validation of a joint whose side closed whole (spec/README.md     *)
-(* "A joint's side closed whole", lane LINKTRACE2): the steps a joint      *)
+(* "A joint's side closed whole"): the steps a joint      *)
 (* (link.Join, Forward) recorded (-tags linktrace, LINKTRACE_JOIN;         *)
 (* trace_join_on.go) must be steps of JoinClose.tla, in order. The peers'  *)
 (* and the network's steps (BWrite, BHalf, BClose, JRecv, AWrite, ARead)   *)

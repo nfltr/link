@@ -30,7 +30,7 @@ func TestThroughputReorderedPath(t *testing.T) {
 	// The floor is the same path without the reordering, moving data in
 	// the same window, so a loaded host slows both alike. Measured one
 	// after the other, a load burst during the reordered run alone failed
-	// 4 of 20 runs under test-under-load (lane QUICLINKLOAD: 0.7-0.9 MB/s
+	// 4 of 20 runs under test-under-load (0.7-0.9 MB/s
 	// against 5-21 MB/s clean seconds before). quic-go v0.63.0 moves
 	// 1.2-1.4 MB/s here and falling, v0.63.1-0.20261014084224 23-25 under
 	// -race on 2 CPUs, as on the clean path. The path is 20 ms, not the
@@ -137,15 +137,14 @@ func rates(warm, d time.Duration, counters ...*atomic.Int64) []float64 {
 // start at its initial window, then grew one packet per round trip:
 // ~0.4 MB/s here. BBR that counted those app-limited samples toward full
 // bandwidth leaves startup at their rate: an 8 KB window, 0.13 MB/s
-// against 19.6 on a fresh path (lane QUICLINKBURST).
+// against 19.6 on a fresh path.
 //
 // The test judges a's congestion window after the burst, not a's rate
 // against a fresh path's: on a starved host the rates are the CPU each
 // flow got. Two identical fresh paths at the same time fell below half of
 // each other in 3 of 10 runs under test-under-load on the Mac and 2 of 20
 // on the box, whose loaded rates (0.2-0.9 MB/s) overlap the mutant's
-// (lane QUICLINKBURST; measured one after the other, 4 of 20, lane
-// QUICLINKLOAD). The window is what the burst's acks did, which a stall
+// (measured one after the other, 4 of 20). The window is what the burst's acks did, which a stall
 // delays but does not change. The window after sending is logged only:
 // on the loaded box it was 104 KB at 0.3 MB/s, the mutant's 48 KB at
 // 0.2. The HyStart bug left the window as it was; Nodes use BBR

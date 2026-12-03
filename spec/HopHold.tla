@@ -1,6 +1,6 @@
 ------------------------------- MODULE HopHold -------------------------------
 (* Two joints on one relayed path, both ends plain TCP apps (spec/README.md *)
-(* "Two joints' holds", lane ENDACK2D): an agent's joint G (the relay SDK's  *)
+(* "Two joints' holds"): an agent's joint G (the relay SDK's  *)
 (* joinTarget, peerlink.Join of its target T and the agent-link session)    *)
 (* and the relay's joint R (peerlink.Join of a TCP visitor V and the agent  *)
 (* session). Both apps half-close at about the same time: "up" is T's FIN  *)
@@ -19,7 +19,7 @@
 (* The design: the hold ends at the receipt (the next hop's Mux has the     *)
 (* tail and the FIN: Join.tla's sync), never at the ENDACK. The ENDACK     *)
 (* waits for the onward end, the hold for nothing but a Mux: no wait-for   *)
-(* cycle. Since lane RELAYCLOSE the hold ends at CloseWriteSync's return,  *)
+(* cycle. now the hold ends at CloseWriteSync's return,  *)
 (* the far end's ENDACK (mutant hold-until-ack): with both FINs crossing,  *)
 (* G waits for R's ENDACK of down, which R holds until its sync of down    *)
 (* returns with G's ENDACK of up, which G holds until its own sync of up   *)
@@ -29,11 +29,11 @@
 (*                                                                          *)
 (* A joint closes its app's conn whole (and the session) only once both of *)
 (* its directions ended: its app's end acknowledged (the ENDACK passed on, *)
-(* ackEnd) and the other end passed to the app (lane PIPERESET). An app    *)
+(* ackEnd) and the other end passed to the app. An app    *)
 (* conn may be a link session (a relay SDK end; at the relay, the session  *)
 (* toward a joint whose other side syncs too: nfltr-pipe's relayed path),   *)
 (* whose peer reads a whole close before its end was acknowledged as a     *)
-(* reset (link Session.Close's nack since lane ENDACKTRUTH): the held end  *)
+(* reset (link Session.Close's nack since): the held end  *)
 (* of a Done session closed its app at once, before the ENDACK of the     *)
 (* app's own end the other direction still had to pass (mutant            *)
 (* close-at-end).                                                          *)
@@ -43,12 +43,12 @@
 (* and a sequential app reads only once its own CloseWriteSync returned    *)
 (* (the joint passed its end's ENDACK on: Tell). A held end onto such a    *)
 (* conn waits for that read; run inside its sync's receipt callback (the   *)
-(* code before lane HOLDCB: unhold -> fin -> CloseWriteSync), the sync      *)
+(* code before: unhold -> fin -> CloseWriteSync), the sync      *)
 (* cannot return and pass the app's ENDACK on, so the app never reads      *)
 (* (mutant hold-in-receipt: a state with no step, NoStuck, and BothEnd).  *)
 (* The held end runs on its own goroutine: the receipt only starts it.      *)
 (*                                                                          *)
-(* A joint of two syncing conns (lane LINKHOLD2: R of the link session     *)
+(* A joint of two syncing conns (R of the link session     *)
 (* toward G and a quiclink session, its app a QUIC far end) passes the     *)
 (* session's end onto the app conn as an exit end, held while the app's    *)
 (* own end syncs onto the session (until that session's Mux receipt),     *)
@@ -76,14 +76,13 @@ CONSTANTS
              \* CloseWriteSync waits for the idle bound; "close-at-end": a
              \* joint whose own app's FIN went on closes the app's conn
              \* whole as it passes the other end (peerlink joint.ended's
-             \* Done branch, dst.Close, before lane PIPERESET), not once
+             \* Done branch, dst.Close, before), not once
              \* the app's end was acknowledged too; "hold-in-receipt": the
              \* held end runs inside its joint's receipt callback (peerlink
-             \* joint.sync before lane HOLDCB), so the sync passes no ENDACK
+             \* joint.sync before), so the sync passes no ENDACK
              \* to its app until the held end returned; "sync-no-hold": an exit
              \* end onto a QUIC far end passes while the app's end syncs
-             \* (peerlink joint.ended's syncerOf(dst) branch before lane
-             \* LINKHOLD2: the session not yet ended whole); "hold-app-fin": an
+             \* (peerlink joint.ended's syncerOf(dst) branch before: the session not yet ended whole); "hold-app-fin": an
              \* app's FIN onto the session is held while an exit end onto that
              \* app waits for the app's read (a hold in that branch for any sync)
     , SeqApp \* the joints whose app conn is a QUIC far end with a sequential
@@ -278,7 +277,7 @@ BothEnd == \A d \in Dirs : (st[d] # "open") ~> acked[d]
 
 \* A joint closes its app's conn whole only once the app's own end was
 \* acknowledged: a link app's peer reads an earlier whole close as a reset
-\* (lane PIPERESET: nfltr-pipe's relayed listener exited 6).
+\* (nfltr-pipe's relayed listener exited 6).
 CloseAfterAck == ~closedEarly
 
 \* A joint whose app's FIN and the other end both went closes its conns.

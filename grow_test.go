@@ -169,7 +169,7 @@ func TestStoppedReaderGrowsNothing(t *testing.T) {
 // An id opened again while its credit lives (Credit.Open of a session the
 // link or the caller opened before) starts a fresh window: the old one's
 // growth goes back to the budget, as its end would (spec/CreditGrow.tla
-// GrownAccount; the growth trace's Open of a live session, lane RELAYWIN2).
+// GrownAccount; the growth trace's Open of a live session).
 func TestReopenedSessionGivesItsGrowthBack(t *testing.T) {
 	const w = 4 * MaxChunk
 	c := growCredit(w, 4*w, 4*w)

@@ -972,7 +972,7 @@ func (s *Session) Close() error {
 	if !s.reset.Load() {
 		// after the peer's clean Close nil, as link's Close: Close says
 		// nothing of delivery, CloseWriteSync does (x/net/nettest BasicIO
-		// and PingPong's Close failed before lane QUICEND)
+		// and PingPong's Close failed before)
 		if err = s.stream.Close(); err != nil && s.peerClosed() {
 			err = nil
 		}

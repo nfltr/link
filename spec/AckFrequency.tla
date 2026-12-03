@@ -1,6 +1,6 @@
 ---------------------------- MODULE AckFrequency ----------------------------
 (* A QUIC receiver's ACK policy under ACK_FREQUENCY against the sender's   *)
-(* loss detection (spec/README.md "ACK frequency", lane SPEED-ACK;          *)
+(* loss detection (spec/README.md "ACK frequency",;          *)
 (* draft-ietf-quic-ack-frequency-14 sections 6 and 9, RFC 9002 6.1.1).     *)
 (* quiclink's sender asks its peer, once (ACK_FREQUENCY, sequence 0), for  *)
 (* an ACK after more than T ack-eliciting packets or MAD after the oldest  *)
@@ -15,7 +15,7 @@
 (* then asks for an ACK); an ACK reaches the sender at once (a delayed ACK *)
 (* carries the same ranges: packet-threshold loss detection reads only its *)
 (* ranges; time-threshold detection is not modelled). Time is ticks.       *)
-(* Adaptation (lane ACKFIX): at its first spurious loss the sender turns   *)
+(* Adaptation: at its first spurious loss the sender turns   *)
 (* its packet threshold off (upstream quic-go #5905: time threshold only)  *)
 (* and asks again (ACK_FREQUENCY sequence 1, draft section 4) with         *)
 (* Reordering Threshold 0, so the receiver stops acknowledging reordering  *)
@@ -51,7 +51,7 @@ CONSTANTS
               \*   Reorder (upstream's 3 under a deeper reordering);
               \* "no-update": the sender never asks again after turning
               \*   its packet threshold off (quiclink v0.8.0's one frame at
-              \*   the handshake: the bug lane ACKFIX found).
+              \*   the handshake: the bug found).
 
 ASSUME R > 0 /\ T >= 0 /\ T < R /\ MAD > 0 /\ Lossy \subseteq 1..N /\ Imm \subseteq 1..N
 
@@ -220,7 +220,7 @@ NoSpuriousLoss == lost \subseteq dropped
 NoReorderAck == ~reorderAck
 
 \* Once the sender's packet threshold is off, it has asked for Reordering
-\* Threshold 0 (AckFrequencyDeep.cfg; lane ACKFIX) ...
+\* Threshold 0 (AckFrequencyDeep.cfg) ...
 UpdateAsked == ptOff => upd # "none"
 \* ... so no ACK is forced by reordering that the sender did not ask for:
 \* one comes only while its packet threshold is on or the update flies.

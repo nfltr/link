@@ -110,7 +110,7 @@ GReads ==
 \* only from the peer's Reset or Abort, lost only with the connection's
 \* end, "here" only from this side's own Reset or Abort, and always from
 \* it when the reader had learned no end: a session this side cut never
-\* reads as complete (lane LINKABORT). The first end a reader learns is
+\* reads as complete. The first end a reader learns is
 \* its end (a FIN then a reset reads io.EOF).
 GEnds ==
     \A p \in Sides, s \in Sids :

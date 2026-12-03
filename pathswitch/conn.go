@@ -130,7 +130,7 @@ func (c *Conn) sendable() uint64 {
 
 // rpos: R's count, its bytes and the END once this end's application
 // took it: read it (io.EOF), or closed its reading with every byte read
-// (spec DirectPath.tla EndRead, lane ENDACK): a peer's clean Close says
+// (spec DirectPath.tla EndRead): a peer's clean Close says
 // the application here had the whole stream, not only this end's buffer.
 func (c *Conn) rpos() uint64 {
 	if c.rEnd && (c.rEOF || c.rShut && !c.rLost) {
@@ -148,7 +148,7 @@ func (c *Conn) clean() bool { return c.closed && c.acked == c.hi+1 && c.ackPos()
 // opened it. A count without the END makes the peer send it again from
 // there, and an ACK of it before that END came exceeds what the peer sent
 // on the stream, its protocol error (spec DirectPath.tla AckPos, AckSent,
-// mutant ack-end-unsent; TestEndReadAfterMove; lane ENDACKFIX).
+// mutant ack-end-unsent; TestEndReadAfterMove).
 func (c *Conn) ackPos() uint64 {
 	if c.rEndHere {
 		return c.rpos()
@@ -250,7 +250,7 @@ func (c *Conn) Written() uint64 {
 // peer that keeps answering but acknowledges nothing holds it no longer
 // than that, whatever d (the progress rule of link
 // spec/RelayedClose.tla, mutant liveness-counts-as-progress; relay
-// TestNF1DirectModelBindings held a Close 600 s, lane V1READY); false
+// TestNF1DirectModelBindings held a Close 600 s); false
 // when a bound passed or the session failed first. A client whose peer takes a Move only once it holds some
 // of the session's first bytes (a TLS handshake, whose key makes the
 // token) moves after WaitAcked of them, never before: a Move leaves the
@@ -302,7 +302,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 // net.ErrClosed at once, as every later one. The peer's bytes are still
 // taken and acknowledged, then dropped; if any was dropped unread, its
 // END is never acknowledged and the session ends reset (spec
-// RCloseReset, Dropped; lane ENDACK), else its direction ends cleanly
+// RCloseReset, Dropped), else its direction ends cleanly
 // (spec RClose).
 func (c *Conn) CloseRead() error {
 	c.mu.Lock()
@@ -315,7 +315,7 @@ func (c *Conn) CloseRead() error {
 // (CloseRead or Close with bytes unread, or bytes that came after): the
 // session can end only reset, and an Abort now sends that reset while
 // the stream is up (relay's direct conn does, before its Close returns
-// and the caller ends the transport: lane ENDACK).
+// and the caller ends the transport).
 func (c *Conn) Dropped() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -326,7 +326,7 @@ func (c *Conn) Dropped() bool {
 // peer's direction is over, so this end's Close ends the session without
 // waiting on the peer. A caller that ends the transport after its Close
 // waits for Done first, else its ACK of that END may not go out and the
-// peer's Close fails (relay's direct conn: lane CATRELIABLE).
+// peer's Close fails (relay's direct conn).
 func (c *Conn) PeerEnded() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -474,7 +474,7 @@ func (c *Conn) abort(err error) {
 	if c.gone || c.ab != abNone {
 		return
 	}
-	if !c.cur.dead && c.ackDue() { // what this end's program took, first: an END read, then a stop, leaves the peer's direction clean (spec Ack, then AbortBy; lane ENDACK)
+	if !c.cur.dead && c.ackDue() { // what this end's program took, first: an END read, then a stop, leaves the peer's direction clean (spec Ack, then AbortBy)
 		c.rAck = c.ackPos()
 		c.trace("Ack", c.end(c.client), c.cur.epoch, c.rAck, "")
 		c.cur.ctrl = append(c.cur.ctrl, appendCount(nil, fAck, c.rAck))
@@ -915,7 +915,7 @@ func (c *Conn) next(ps *pstream, wbuf []byte) ([]byte, bool) {
 				// The answer to the peer's ABORT went out (ctrl first): a FIN
 				// after it, never a reset, which could drop it unread and
 				// leave the aborter lingering to open another stream
-				// (spec-traces, TestResetReachesFromClient, lane DIRECTPATH3).
+				// (spec-traces, TestResetReachesFromClient).
 				c.shutdown(true)
 				return nil, true
 			}
@@ -980,7 +980,7 @@ func (c *Conn) more(ps *pstream, b []byte) []byte {
 // (CloseWrite, then CloseRead) sends its END ahead of its ACK of the
 // peer's END, so the peer has this end's END (PeerEnded) once its
 // WaitAcked of its own END returns, and waits for Done before it drops the
-// stream (relay's direct conn: lane CATRELIABLE).
+// stream (relay's direct conn).
 func (c *Conn) frame(ps *pstream, b []byte) ([]byte, bool) {
 	if !c.sWait && c.closed && c.nxt == c.hi {
 		c.nxt++

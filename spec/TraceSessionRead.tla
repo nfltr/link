@@ -1,8 +1,8 @@
 --------------------------- MODULE TraceSessionRead ---------------------------
 (* Trace validation of Session.Read, WriteTo and Pump (spec/README.md     *)
 (* "Session reads"; Pump's drain, a Read refused after it: lane           *)
-(* LINKTRACE2; a WriteTo beside it, two WriteTos: lane SESSIONAPI).       *)
-(* Lane LINKTRACE: the steps one session's readers recorded              *)
+(* LINKTRACE2; a WriteTo beside it, two WriteTos).       *)
+(*: the steps one session's readers recorded              *)
 (* (-tags linktrace, LINKTRACE_READ; trace_read_on.go) must be steps of     *)
 (* SessionRead.tla, in order, with the trace's sizes: its slices          *)
 (* (PushOf, and Grow for Mux.data's Append), its copies (CopyOf) and its   *)

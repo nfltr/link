@@ -12,7 +12,7 @@ import (
 // reads ENDACK frames and sends one when its reader takes the peer's half
 // close (io.EOF), so the peer's CloseWriteSync returns once the far end's
 // program read the session's whole stream, through any joins
-// (spec/RelayedClose.tla ReadTruth; lane ENDACK: not at the Mux's
+// (spec/RelayedClose.tla ReadTruth: not at the Mux's
 // receipt, after which the program may still fail).
 const featureEndAck uint32 = 1 << 2
 
@@ -207,7 +207,7 @@ func (s *Session) closedFirst() error {
 // FIN_WAIT_2 still ACKs a bare FIN; spec/EndAckLeg.tla EmptyClosed,
 // NoFalseReset, spec/RelayedClose.tla RelayedCloseEmpty.cfg, mutant
 // close-resets: relay-core TestConnIsANetConn/BasicIO's second Close read
-// a reset; lane PIPERESET2); with a byte sent, ErrReset (closeAckErr).
+// a reset); with a byte sent, ErrReset (closeAckErr).
 
 // CloseWriteSyncReceived is CloseWriteSync that also reports the next
 // hop's receipt: received runs once that hop's Mux read the CLOSE (the

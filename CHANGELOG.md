@@ -8,39 +8,39 @@ version 2 unless an entry says otherwise.
 
 ## Unreleased
 
-- pathswitch: `PeerEnded`, new: the peer's END came, so `Close` ends the session at once; a caller that ends the transport after its `Close` waits for `Done` first, else its ACK of that END may not go out (nfltr `cat pipe` and nfltr-pipe exited 6, "the peer did not acknowledge the stream's end", when the serving end exited right after its Close; relay's direct conn; `TestPeerEnded`; lane CATRELIABLE). No wire change.
-- Spec and tests only: spec/DirectPath.tla models the client's own network change (`NetChange`: both paths die at once, the client does not know), its monitor's re-check (`ReCheck`: the relay redialled, one re-punch) and the timers' notice without one (`Expire`); `NetPunchBound`, `NetDirectAgain`; `DirectPathNetChange.cfg`, `DirectPathNetChangeTimers.cfg`; mutants `no-recheck`, `recheck-relay-only`, `recheck-storm`; traced by pathswitch's `TestNetChangeReCheck`, `TestNetChangeTimers` (lane NETCHANGE; the code is relay's client SDK). No code or wire change.
-- pathswitch: an ACK counts the peer's END only once this end took it on the current stream or the OPEN/RESUME that opened the stream counted it. An END taken, then a move before the program read it (its OPEN/RESUME without the END, which the peer sends again there): the ACK once the program read it exceeded what the peer had sent on the new stream, and the session reset ("pathswitch: protocol error: ACK(2797), sent 2796", nfltr `TestGroupDial`'s e2ee dial on the direct path); it now waits for that END. No wire change (spec/DirectPath.tla `AckSent`, mutant `ack-end-unsent`; `TestEndReadAfterMove`; lane ENDACKFIX).
-- A far end acknowledges its peer's end (ENDACK) once its program read it: its reader's io.EOF, or a Close after every byte read; no longer when its Mux receives the FIN, after which the program may still fail. A clean `CloseWriteSync` now says the far program read the whole stream; a far end that resets after the FIN arrived, or closes with a byte unread, ends it with `ErrReset` (nfltr-pipe exited 0 while its peer's receiver failed after arrival: pipe `TestReceiverStopsAfterArrival`, 200 of 200 red on the VM before). A far program that neither reads its end nor closes for the idle bound (30 s) now gets the sender `ErrEndAckIdle`. A hop passes the far end's ENDACK on before its whole close (`TestJoinPassesTheEndAckBeforeTheClose`). No wire change: a peer that acknowledges at receipt (v0.14.0 and older) still ends a new sender's wait, with the weaker guarantee (spec/README.md "The end read by the far program"; spec/EndAckLeg.tla, spec/RelayedClose.tla `ReadTruth`, mutant `ack-on-receipt`; lane ENDACK).
-- pathswitch: the END is acknowledged once the application read it (Read's io.EOF) or closed its reading with every byte read, not at receipt; a Close that dropped bytes never acknowledges it and resets the session; an Abort first sends the acknowledgement due; an END sent again after a RESUME is dropped. `Dropped`, new: the session dropped bytes of the peer's unread and can end only reset (a caller Aborts before ending the transport: relay's direct conn) `WaitAcked(Written()+1)` true now means the peer's program read the stream (spec/DirectPath.tla `EndTruth`, mutants `ack-on-receipt`, `close-took-end`; `TestEndAckedOnlyOnceRead`; lane ENDACK).
-- pathswitch: `Config.MaxWindow`, the most a session's window grows to from `Config.Window` (0: `Window`, fixed, unchanged). A sender doubles its window while its writes wait on it and a whole window comes back acknowledged within 4 round trips of its stream's (`RoundTripper`, new: quiclink `Session.MinRTT`, new); a stream with no round trip (relayed) keeps its window, and the window never falls. A receiver acknowledges only while its application holds at most its own `Config.Window` / 2 unread (was the window, now the sender's to grow), so a slow reader's session holds what `Window` allows, not `MaxWindow`'s 1.5 times. No wire change (spec/DirectPath.tla `DirectPathGrow.cfg`, 5 mutants; `TestWindowGrowsWithTheReader`, `TestSlowReaderKeepsTheWindow`; lane LINKLEFT).
-- Tests only: quiclink's auto-tuned window has a trace recorder (`-tags linktrace`, `LINKTRACE_AUTOWIN`; a `quic.Config.Tracer` on both ends, nothing in a build without the tag): `make spec-traces` checks `TestMaxWindowOnALongPath`'s streams against spec/AutoWindow.tla (spec/TraceAutoWindow.tla; lane LINKLEFT).
-- quiclink: quic-go fork `v0.63.1-nfltr.11`: the default send buffer is 256 KiB (`quic.SocketSendBufferWanted`; was 7 MiB, `SocketBufferWanted`, still the receive default) unless `Socket.SendBuffer` (or a Transport's `SendBufferSize`) asks more, so one connection no longer queues ~5,000 packets (40-55 ms) in the host's qdisc, whose CoDel dropped whole GSO batches; `Node.SocketBuffers` reports it (Linux: 512 KiB, its bookkeeping doubled). ACK processing and loss detection cost the packets acknowledged or declared lost, not the packets in flight (50k in flight: 2.5 us -> 0.3 us per packet). No wire change (lane FORKLEFT).
-- A session's window grows with the path (`FeatureGrow`, feature bit 3; WIRE.md sections 6 and 7): it starts at `Config.Window` and doubles, up to `Config.WindowMax` (new; default 16 MiB) and within the connection's `Config.WindowBudget` (new; default 64 MiB, the growth summed over its sessions), when its sender waits for credit while its reader keeps up. A waiting sender says so with a window frame of increment 0 (BLOCKED, RFC 9000's STREAM_DATA_BLOCKED), once until its next update; the receiver doubles a window on a BLOCKED read with less than half of it unread and a whole window received since it last grew, and sends the growth with the session's next window update (its receive loop sends nothing). A window never shrinks; a session's end gives its growth back. A fixed window moved one window per round trip: 1 MiB at 20 ms 44 MB/s, now 278 MB/s (`BenchmarkRTTThroughput`, one session over a 20 ms userspace delay; 4 MiB 156 -> 386 MB/s). Toward a peer without the bit (v0.13 and older) windows stay fixed and the wire is byte for byte v0.13's. `ConnStats.WindowGrowths` and `WindowGrown` (spec/CreditGrow.tla, 7 mutants; `TestWindowGrowthRule`, `TestWindowGrowsOverALongPath`, `TestStoppedReaderGrowsNothing`; lane RELAYWIN).
-- quiclink: `Socket.NoECN` (ECN off for the `PacketConn` socket) and jumbo packets: `MaxPacketSize` up to 8952 (a 9000-byte MTU's; was 1452), the largest packet a Node sends and reads; zero values unchanged. quic-go fork `v0.63.1-nfltr.10`: `Transport.DisableECN` replaces `QUIC_GO_DISABLE_ECN`; a host giving less socket buffer than asked is no longer logged (`SocketBuffers` reports it; `QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING` deleted); `Transport.MaxPacketSize` (the largest packet read, 0: 1452) and `Config.MaxPacketSize` up to 8952, with jumbo packet buffers and STREAM frames of their own above 1452. No wire change: max_udp_payload_size was always the transport parameter for it (README "Speed knobs"; `TestJumboPackets`; lane KNOBS2).
-- quiclink: `Config.MaxWindow`, the most a session's stream window grows to from `Config.Window` (quic-go's auto-tuning, while the reader keeps up; 0: `Window`, fixed, unchanged). quic-go fork `v0.63.1-nfltr.10`: the congestion window's cap is 65,536 packets (was upstream's 10,000: 14.5 MB at 1452 bytes) and a stream's frame sorter allows as many gaps (was 1000: with the larger cap a loss burst closed the connection, "too many gaps in received data"). One Helsinki -> Singapore connection (260 ms) stopped at 0.35 Gbit/s, 11 MB in flight, whatever its windows (now 0.99, 4 connections 1.20 -> 1.71): the fork's `TestBulkUploadOnLongFatPath` (1 Gbit/s, 260 ms) 349 -> 977 Mbit/s. A connection still buffers 16 Windows at most; a session at most `MaxWindow` unread (spec/AutoWindow.tla `MemoryBound`; `TestMaxWindowAutoTunes`; docs/performance.md "quiclink: one connection on a long fat path"; lane LONGFAT).
-- quiclink: on a path with more holes open than 64 a late packet is acknowledged, not resent. quic-go fork `v0.63.1-nfltr.10`: an ACK reports first the ranges holding a packet received since the last ACK (also one the 64-range history dropped), then the highest others, 64 in all; a packet arriving below the lowest range kept was dropped at once and never acknowledged, so its sender declared it lost. Helsinki -> Singapore, 4 connections: 0.8-3.3 % of the packets resent -> ~0, send CPU -6 %; the fork's `TestBulkUploadOnReorderingPath/bbr/many-holes/ackfreq` 9,977 -> 3 of 215k declared lost. The fork's `-tags quicacktrace` Ack lines carry their ranges (`rs`), checked by `make spec-traces` (`ackranges`) against spec/TraceAckRanges.tla; a sender loss trace by cause (`QUICLOSSTRACE`). No wire change (spec/AckRanges.tla `ReportedOnce`, mutants top-k, top-first; docs/performance.md "quiclink: ACK ranges on a path with more holes than 64"; lane SPURIOUS).
-- pathswitch: a DATA payload is read in place from the stream's reader, not copied into a frame buffer first (docs/performance.md; lane RECVCPU).
-- quiclink: every QUIC speed knob a typed `Config` field (link 1.0 gate item 8c), zero values unchanged: `Congestion` (`CongestionBBR`, the default, or `CongestionReno`), `NoPacing`, `MaxPacketSize` (1200-1452; 0: 1452), `Socket` (`ReceiveBuffer`, `SendBuffer`, `NoGSO`, `NoGRO`, for the `PacketConn` socket; a Transport's or Dial's socket takes the fork's new `quic.Transport` fields), and `Node.SocketBuffers` reports the buffers the host gave. quic-go fork `v0.63.1-nfltr.9`: `Config.DisablePacing`, `Config.MaxPacketSize`, `Transport.ReceiveBufferSize`/`SendBufferSize`/`DisableGSO`/`DisableGRO`; the `QUIC_GO_DISABLE_GSO` and `QUIC_GO_DISABLE_GRO` environment variables are deleted. No wire change (README "Speed knobs"; lane SPEEDKNOBS).
+- pathswitch: `PeerEnded`, new: the peer's END came, so `Close` ends the session at once; a caller that ends the transport after its `Close` waits for `Done` first, else its ACK of that END may not go out (nfltr `cat pipe` and nfltr-pipe exited 6, "the peer did not acknowledge the stream's end", when the serving end exited right after its Close; relay's direct conn; `TestPeerEnded`). No wire change.
+- Spec and tests only: spec/DirectPath.tla models the client's own network change (`NetChange`: both paths die at once, the client does not know), its monitor's re-check (`ReCheck`: the relay redialled, one re-punch) and the timers' notice without one (`Expire`); `NetPunchBound`, `NetDirectAgain`; `DirectPathNetChange.cfg`, `DirectPathNetChangeTimers.cfg`; mutants `no-recheck`, `recheck-relay-only`, `recheck-storm`; traced by pathswitch's `TestNetChangeReCheck`, `TestNetChangeTimers` (the code is relay's client SDK). No code or wire change.
+- pathswitch: an ACK counts the peer's END only once this end took it on the current stream or the OPEN/RESUME that opened the stream counted it. An END taken, then a move before the program read it (its OPEN/RESUME without the END, which the peer sends again there): the ACK once the program read it exceeded what the peer had sent on the new stream, and the session reset ("pathswitch: protocol error: ACK(2797), sent 2796", nfltr `TestGroupDial`'s e2ee dial on the direct path); it now waits for that END. No wire change (spec/DirectPath.tla `AckSent`, mutant `ack-end-unsent`; `TestEndReadAfterMove`).
+- A far end acknowledges its peer's end (ENDACK) once its program read it: its reader's io.EOF, or a Close after every byte read; no longer when its Mux receives the FIN, after which the program may still fail. A clean `CloseWriteSync` now says the far program read the whole stream; a far end that resets after the FIN arrived, or closes with a byte unread, ends it with `ErrReset` (nfltr-pipe exited 0 while its peer's receiver failed after arrival: pipe `TestReceiverStopsAfterArrival`, 200 of 200 red on the VM before). A far program that neither reads its end nor closes for the idle bound (30 s) now gets the sender `ErrEndAckIdle`. A hop passes the far end's ENDACK on before its whole close (`TestJoinPassesTheEndAckBeforeTheClose`). No wire change: a peer that acknowledges at receipt (v0.14.0 and older) still ends a new sender's wait, with the weaker guarantee (spec/README.md "The end read by the far program"; spec/EndAckLeg.tla, spec/RelayedClose.tla `ReadTruth`, mutant `ack-on-receipt`).
+- pathswitch: the END is acknowledged once the application read it (Read's io.EOF) or closed its reading with every byte read, not at receipt; a Close that dropped bytes never acknowledges it and resets the session; an Abort first sends the acknowledgement due; an END sent again after a RESUME is dropped. `Dropped`, new: the session dropped bytes of the peer's unread and can end only reset (a caller Aborts before ending the transport: relay's direct conn) `WaitAcked(Written()+1)` true now means the peer's program read the stream (spec/DirectPath.tla `EndTruth`, mutants `ack-on-receipt`, `close-took-end`; `TestEndAckedOnlyOnceRead`).
+- pathswitch: `Config.MaxWindow`, the most a session's window grows to from `Config.Window` (0: `Window`, fixed, unchanged). A sender doubles its window while its writes wait on it and a whole window comes back acknowledged within 4 round trips of its stream's (`RoundTripper`, new: quiclink `Session.MinRTT`, new); a stream with no round trip (relayed) keeps its window, and the window never falls. A receiver acknowledges only while its application holds at most its own `Config.Window` / 2 unread (was the window, now the sender's to grow), so a slow reader's session holds what `Window` allows, not `MaxWindow`'s 1.5 times. No wire change (spec/DirectPath.tla `DirectPathGrow.cfg`, 5 mutants; `TestWindowGrowsWithTheReader`, `TestSlowReaderKeepsTheWindow`).
+- Tests only: quiclink's auto-tuned window has a trace recorder (`-tags linktrace`, `LINKTRACE_AUTOWIN`; a `quic.Config.Tracer` on both ends, nothing in a build without the tag): `make spec-traces` checks `TestMaxWindowOnALongPath`'s streams against spec/AutoWindow.tla (spec/TraceAutoWindow.tla).
+- quiclink: quic-go fork `v0.63.1-nfltr.11`: the default send buffer is 256 KiB (`quic.SocketSendBufferWanted`; was 7 MiB, `SocketBufferWanted`, still the receive default) unless `Socket.SendBuffer` (or a Transport's `SendBufferSize`) asks more, so one connection no longer queues ~5,000 packets (40-55 ms) in the host's qdisc, whose CoDel dropped whole GSO batches; `Node.SocketBuffers` reports it (Linux: 512 KiB, its bookkeeping doubled). ACK processing and loss detection cost the packets acknowledged or declared lost, not the packets in flight (50k in flight: 2.5 us -> 0.3 us per packet). No wire change.
+- A session's window grows with the path (`FeatureGrow`, feature bit 3; WIRE.md sections 6 and 7): it starts at `Config.Window` and doubles, up to `Config.WindowMax` (new; default 16 MiB) and within the connection's `Config.WindowBudget` (new; default 64 MiB, the growth summed over its sessions), when its sender waits for credit while its reader keeps up. A waiting sender says so with a window frame of increment 0 (BLOCKED, RFC 9000's STREAM_DATA_BLOCKED), once until its next update; the receiver doubles a window on a BLOCKED read with less than half of it unread and a whole window received since it last grew, and sends the growth with the session's next window update (its receive loop sends nothing). A window never shrinks; a session's end gives its growth back. A fixed window moved one window per round trip: 1 MiB at 20 ms 44 MB/s, now 278 MB/s (`BenchmarkRTTThroughput`, one session over a 20 ms userspace delay; 4 MiB 156 -> 386 MB/s). Toward a peer without the bit (v0.13 and older) windows stay fixed and the wire is byte for byte v0.13's. `ConnStats.WindowGrowths` and `WindowGrown` (spec/CreditGrow.tla, 7 mutants; `TestWindowGrowthRule`, `TestWindowGrowsOverALongPath`, `TestStoppedReaderGrowsNothing`).
+- quiclink: `Socket.NoECN` (ECN off for the `PacketConn` socket) and jumbo packets: `MaxPacketSize` up to 8952 (a 9000-byte MTU's; was 1452), the largest packet a Node sends and reads; zero values unchanged. quic-go fork `v0.63.1-nfltr.10`: `Transport.DisableECN` replaces `QUIC_GO_DISABLE_ECN`; a host giving less socket buffer than asked is no longer logged (`SocketBuffers` reports it; `QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING` deleted); `Transport.MaxPacketSize` (the largest packet read, 0: 1452) and `Config.MaxPacketSize` up to 8952, with jumbo packet buffers and STREAM frames of their own above 1452. No wire change: max_udp_payload_size was always the transport parameter for it (README "Speed knobs"; `TestJumboPackets`).
+- quiclink: `Config.MaxWindow`, the most a session's stream window grows to from `Config.Window` (quic-go's auto-tuning, while the reader keeps up; 0: `Window`, fixed, unchanged). quic-go fork `v0.63.1-nfltr.10`: the congestion window's cap is 65,536 packets (was upstream's 10,000: 14.5 MB at 1452 bytes) and a stream's frame sorter allows as many gaps (was 1000: with the larger cap a loss burst closed the connection, "too many gaps in received data"). One Helsinki -> Singapore connection (260 ms) stopped at 0.35 Gbit/s, 11 MB in flight, whatever its windows (now 0.99, 4 connections 1.20 -> 1.71): the fork's `TestBulkUploadOnLongFatPath` (1 Gbit/s, 260 ms) 349 -> 977 Mbit/s. A connection still buffers 16 Windows at most; a session at most `MaxWindow` unread (spec/AutoWindow.tla `MemoryBound`; `TestMaxWindowAutoTunes`; docs/performance.md "quiclink: one connection on a long fat path").
+- quiclink: on a path with more holes open than 64 a late packet is acknowledged, not resent. quic-go fork `v0.63.1-nfltr.10`: an ACK reports first the ranges holding a packet received since the last ACK (also one the 64-range history dropped), then the highest others, 64 in all; a packet arriving below the lowest range kept was dropped at once and never acknowledged, so its sender declared it lost. Helsinki -> Singapore, 4 connections: 0.8-3.3 % of the packets resent -> ~0, send CPU -6 %; the fork's `TestBulkUploadOnReorderingPath/bbr/many-holes/ackfreq` 9,977 -> 3 of 215k declared lost. The fork's `-tags quicacktrace` Ack lines carry their ranges (`rs`), checked by `make spec-traces` (`ackranges`) against spec/TraceAckRanges.tla; a sender loss trace by cause (`QUICLOSSTRACE`). No wire change (spec/AckRanges.tla `ReportedOnce`, mutants top-k, top-first; docs/performance.md "quiclink: ACK ranges on a path with more holes than 64").
+- pathswitch: a DATA payload is read in place from the stream's reader, not copied into a frame buffer first (docs/performance.md).
+- quiclink: every QUIC speed knob a typed `Config` field (link 1.0 gate item 8c), zero values unchanged: `Congestion` (`CongestionBBR`, the default, or `CongestionReno`), `NoPacing`, `MaxPacketSize` (1200-1452; 0: 1452), `Socket` (`ReceiveBuffer`, `SendBuffer`, `NoGSO`, `NoGRO`, for the `PacketConn` socket; a Transport's or Dial's socket takes the fork's new `quic.Transport` fields), and `Node.SocketBuffers` reports the buffers the host gave. quic-go fork `v0.63.1-nfltr.9`: `Config.DisablePacing`, `Config.MaxPacketSize`, `Transport.ReceiveBufferSize`/`SendBufferSize`/`DisableGSO`/`DisableGRO`; the `QUIC_GO_DISABLE_GSO` and `QUIC_GO_DISABLE_GRO` environment variables are deleted. No wire change (README "Speed knobs").
 
-- quiclink: on a path reordering past the Reordering Threshold the ACK rate stays one per 10 packets. quic-go `v0.63.1-nfltr.8`: once a spurious loss turns a side's packet threshold off (upstream's adaptive reordering), it sends a second ACK_FREQUENCY (sequence 1) asking for Reordering Threshold 0, so its peer stops acknowledging deep-late packets and holes at once; those ACKs sped no loss detection with the threshold off. quiclink v0.8.0's single request left 2 of 3 one-connection transfers Helsinki -> Singapore at 0.30-0.35 ACK packets per data packet and 11.5-13.8 / 14.0-14.3 CPU s per GiB (lane REORDERWAN); the fork's `TestBulkUploadOnReorderingPath/bbr/deep-reorder/ackfreq` (up to 40 places late) 0.355 -> 0.096 at the same rate. No wire change (the frame's sequence numbers are the draft's update) (spec/AckFrequency.tla `AckFrequencyDeep.cfg`, mutant `no-update`; lane ACKFIX).
-- quiclink (v0.8.0, a wire hard cut): a Node uses QUIC's ACK Frequency extension (draft-ietf-quic-ack-frequency-14, the AckFrequency field of the quic-go fork's `quic.Config`): it asks each peer for `Config.Acks` (`AckPolicy`; zero: `DefaultAckPolicy`, an ACK every 10 packets, none for reordering within 10 places, a quarter of the min RTT) and takes the reordering threshold as its packet threshold. It refuses a peer that does not advertise `min_ack_delay` (close code 4, `CodeNoAckFrequency`, `ErrNoAckFrequency`): no RFC 9000 fallback. The fork's receiver-only decimation acknowledged every packet that arrived below its last ACK, so on a reordering path the ACK rate followed the reordering (Helsinki -> Singapore: 0.15-0.36 M ACKs per GiB, a third of both ends' CPU); the fork's `TestBulkUploadOnReorderingPath` (30 % of packets up to 10 places late) 0.39 -> 0.10 ACK packets per data packet at the same rate. quic-go `v0.63.1-nfltr.7` (also its receiver's trace recorder, `-tags quicacktrace`, checked by `spec/TraceAckFrequency.tla`; lane LINKSPEED2) (spec/AckFrequency.tla; `TestNodeAsksForAckFrequency`, `TestRefusesPeerWithoutAckFrequency`; lane SPEED-ACK).
-- quiclink: `Config.Conns`, connections per peer (default 1, unchanged): `Open` puts a session on an idle dialled connection, else dials another while there are fewer, else the least loaded; a further dial that fails leaves the session on the one there is. quic-go's loop is per connection, so a bulk transfer over several sessions gets a core per connection at both ends; `BenchmarkConnsCPU` compares one shared socket with a socket each (`TestConnsPerPeer`; link 1.0 gate item 8a, lane SPEED-MULTI).
-- Tests only: quiclink `TestThroughputAfterBurstTheOtherWay` judges the sender's congestion window (`ConnectionStats.CongestionWindow`), not its rate against a fresh path's: on a starved host the rates are the CPU each flow got, and two identical fresh paths moving data at once fell below half of each other in 3 of 10 runs under `make test-under-load` on the Mac and 2 of 20 on the build box, whose loaded rates (0.2-0.9 MB/s) overlap a broken sender's. After the other side's burst the window must be at least the fresh one (what the burst's acks did, which a stall delays but does not change); a BBR that counts app-limited samples toward full bandwidth (mutant) leaves 8 KB (0.13 MB/s against 19.6 on a fresh path) and fails it (lane QUICLINKBURST).
-- Tests only: quiclink `TestThroughputReorderedPath` and `TestThroughputAfterBurstTheOtherWay` measure their floor (the same path without reordering; a fresh session on an identical path) in the same window as the rate it bounds, both sessions moving data at once: measured seconds apart, a load burst during one measurement alone failed 4 of 20 runs each under `make test-under-load` (`PKGS='-C <module dir> .'` now runs a nested module's packages; lane QUICLINKLOAD).
-- Tests only: quiclink's test PKI (made once per test binary) is valid for 30 days, as soak's: valid for an hour, it expired in the 62nd minute of a `-count=20` loop under load and every later TLS test failed (`TestPKIOutlivesTheTestBinary`; lane QUICLINKLOAD).
-- quiclink: quic-go fork `v0.63.1-nfltr.5`: on Linux receive uses UDP GRO (split back into packets in order; `QUIC_GO_DISABLE_GRO` turns it off) and a GSO batch holds up to 44 full-size packets (was 14); `SocketBuffers` reports the socket buffers the host gave (lane SPEED-IO).
-- pathswitch: the send and receive buffers are rings: no slide of the unacknowledged bytes per acknowledgement (34 % of a 1.8 Gbit/s sender's CPU at a 16 MiB window), one copy in and out per byte whatever the window; bytes and positions unchanged (`TestRingMatchesASlice`; docs/performance.md "pathswitch: the send and receive buffers are rings"; lane SPEED-IO).
-- quiclink: a Node's connections use BBR (quic-go fork `Config.CongestionControl`), not NewReno, whose window a long path's random loss holds at a few packets: lane CROSSCLOUD's Helsinki -> Singapore direct transfer (260 ms, 0.04 % of datagrams lost) ran at 3-35 Mbit/s and never recovered; simulated (300 Mbit/s, 260 ms, 0.05 % loss, 16 MiB window) 2.9 -> 191 Mbit/s (medians of 6). The fork also stops pacing ACK-only packets, so a receiver on a reordering path sends its MAX_STREAM_DATA (30 % of packets up to 10 places late: 204 -> 293 Mbit/s). quic-go `v0.63.1-nfltr.3.0.20261121073520-3fae9562c1d8` (`TestNodeUsesBBR`; the fork's `TestBulkUploadOnReorderingPath`; docs/performance.md "quiclink: BBR"; lane REORDER).
-- A far end's clean whole close no longer fails the wait for an end of a stream that carried no byte (`CloseWriteSync` returns nil; a hop acknowledges such an end instead of resetting it): nothing of an empty stream can be lost, as a TCP close in FIN_WAIT_2 still ACKs a bare FIN. With a byte written it is still `ErrReset` (ENDACKTRUTH). relay-core `TestConnIsANetConn/BasicIO` read its second Close as a reset since v0.13.1 (spec/EndAckLeg.tla, spec/RelayedClose.tla `NoFalseReset`, mutant `close-resets`; lane PIPERESET2).
-- quiclink: the same over QUIC. A clean `Close` says 'C' before its 'A' on an `ALPNEndAck` connection's control stream (an older peer skips the 'C' and reads a reset, as before), so `CloseWriteSync` of a stream that wrote no byte returns nil after the peer's clean close, also when the peer's STOP_SENDING (`CodeClosed`) reached it first; `CloseWrite` then returns nil too, and `Close` after the peer's clean close returns nil, as link's (it returned quic-go's "close called for canceled stream": x/net/nettest BasicIO and PingPong failed, `TestSessionIsANetConn`). A `Reset`'s 'A' and a stream with a byte written still read `ErrReset` (spec/EndAckLeg.tla Kind quic `NoFalseReset`, mutant `close-resets`; lane QUICEND).
-- peerlink: a joint's held end (the other side's clean end, held while the joint's sync of its app's FIN waits for the next hop's receipt) runs on its own goroutine once the receipt came, no longer inside `CloseWriteSyncReceived`'s callback. Onto a quiclink session (a QUIC far end acknowledges at its app's read) the held end's `CloseWriteSync` waited for an app that reads only once its own `CloseWriteSync` returned, which waited for this sync to return: the agent's `CloseWriteSync` failed with `ErrEndAckIdle` after 30 s (quiclink `TestEndAckRelayedCloseSequentialApp`; spec/HopHold.tla `HopHoldSeq.cfg` `NoStuck`, mutant `hold-in-receipt`; lane HOLDCB).
-- peerlink: a joint of a link session and a conn that syncs its end too (a quiclink session: a QUIC far end) holds the session's end while its app's end syncs onto the session, also before the session ended whole (the joint's own CloseWrite still to come). It passed it with a sync of its own and no hold, so an app reading beside its `CloseWriteSync` could read the peer's EOF while its own FIN was still at the joint (spec/HopHold.tla `HopHoldConc.cfg` `HoldTruth`, mutant `sync-no-hold`; `TestJoinHoldsAnEndOntoASyncingApp`, quiclink `TestJoinHoldsOntoAConcurrentQuicApp`; lane LINKHOLD2).
-- peerlink: `Join` takes a conn with an `Unwrap() net.Conn` method for the link session it wraps (followed through every `Unwrap`): a wrapper that counts or budgets a session's bytes (relay-core's metered conn, a budgeted nf1 leg) no longer hides the session from a joint's rules. Hidden, its end onto a conn that syncs it (a quiclink session) passed unheld (the LINKHOLD2 fix missed it), and its connection's end went unwatched, so an idle client after the peer's FIN waited for ever once the link connection died. Its bytes and its end still go through the wrapper's own methods. No new exported name (`TestJoinHoldsAnEndOntoASyncingApp/wrapped`, `TestJoinLostWhileTheClientIsIdle/wrapped`, quiclink `TestJoinHoldsOntoAConcurrentQuicApp/wrapped`; spec/HopHold.tla unchanged: the bug was the classification, not the design; lane LINKWRAP).
-- `Session.CloseWriteSync` beside `Session.Close` returns at once (`io.ErrClosedPipe`): it waited out the ENDACK idle bound (30 s, then `ErrEndAckIdle`), Close having ended the session's waits before closeWrite registered its own (`TestCloseWriteSyncRacingCloseReturns`; found by `TestSessionAPIPairs` under `-race`; lane SESSIONAPI).
-- A `WriteTo` (or `io.Copy`) of a session `peerlink.Join` took returns an error and takes nothing, as a `Read` does; a `Join` of a session a `WriteTo` reads ends at once. Both popped the session's queue, so the joined session missed bytes (spec/SessionRead.tla `SessionReadPumpWriteTo.cfg` `PumpAlone`, mutant `writeto-beside-pump`; `TestSessionWriteToBesidePumpRefused`; lane SESSIONAPI).
-- Tests only: every pair of `Session` calls the docs let run at once that no test raced is raced by `TestSessionAPIPairs` (table: spec/README.md "Session API pairs"); `FuzzSessionAPI` drives a session's API from several goroutines against a reference model (lane SESSIONAPI).
-- Tests only: quiclink `TestJoinsHoldOntoASequentialQuicApp`, two joints with a QUIC far end app, recorded for spec/TraceHopHold.tla (`AppRead` logged by quiclink under `-tags linktrace`, `internal/linkhook`; `make spec-traces` `hopholdquic`); no API change (lane LINKGATE).
+- quiclink: on a path reordering past the Reordering Threshold the ACK rate stays one per 10 packets. quic-go `v0.63.1-nfltr.8`: once a spurious loss turns a side's packet threshold off (upstream's adaptive reordering), it sends a second ACK_FREQUENCY (sequence 1) asking for Reordering Threshold 0, so its peer stops acknowledging deep-late packets and holes at once; those ACKs sped no loss detection with the threshold off. quiclink v0.8.0's single request left 2 of 3 one-connection transfers Helsinki -> Singapore at 0.30-0.35 ACK packets per data packet and 11.5-13.8 / 14.0-14.3 CPU s per GiB; the fork's `TestBulkUploadOnReorderingPath/bbr/deep-reorder/ackfreq` (up to 40 places late) 0.355 -> 0.096 at the same rate. No wire change (the frame's sequence numbers are the draft's update) (spec/AckFrequency.tla `AckFrequencyDeep.cfg`, mutant `no-update`).
+- quiclink (v0.8.0, a wire hard cut): a Node uses QUIC's ACK Frequency extension (draft-ietf-quic-ack-frequency-14, the AckFrequency field of the quic-go fork's `quic.Config`): it asks each peer for `Config.Acks` (`AckPolicy`; zero: `DefaultAckPolicy`, an ACK every 10 packets, none for reordering within 10 places, a quarter of the min RTT) and takes the reordering threshold as its packet threshold. It refuses a peer that does not advertise `min_ack_delay` (close code 4, `CodeNoAckFrequency`, `ErrNoAckFrequency`): no RFC 9000 fallback. The fork's receiver-only decimation acknowledged every packet that arrived below its last ACK, so on a reordering path the ACK rate followed the reordering (Helsinki -> Singapore: 0.15-0.36 M ACKs per GiB, a third of both ends' CPU); the fork's `TestBulkUploadOnReorderingPath` (30 % of packets up to 10 places late) 0.39 -> 0.10 ACK packets per data packet at the same rate. quic-go `v0.63.1-nfltr.7` (also its receiver's trace recorder, `-tags quicacktrace`, checked by `spec/TraceAckFrequency.tla`) (spec/AckFrequency.tla; `TestNodeAsksForAckFrequency`, `TestRefusesPeerWithoutAckFrequency`).
+- quiclink: `Config.Conns`, connections per peer (default 1, unchanged): `Open` puts a session on an idle dialled connection, else dials another while there are fewer, else the least loaded; a further dial that fails leaves the session on the one there is. quic-go's loop is per connection, so a bulk transfer over several sessions gets a core per connection at both ends; `BenchmarkConnsCPU` compares one shared socket with a socket each (`TestConnsPerPeer`; link 1.0 gate item 8a).
+- Tests only: quiclink `TestThroughputAfterBurstTheOtherWay` judges the sender's congestion window (`ConnectionStats.CongestionWindow`), not its rate against a fresh path's: on a starved host the rates are the CPU each flow got, and two identical fresh paths moving data at once fell below half of each other in 3 of 10 runs under `make test-under-load` on the Mac and 2 of 20 on the build box, whose loaded rates (0.2-0.9 MB/s) overlap a broken sender's. After the other side's burst the window must be at least the fresh one (what the burst's acks did, which a stall delays but does not change); a BBR that counts app-limited samples toward full bandwidth (mutant) leaves 8 KB (0.13 MB/s against 19.6 on a fresh path) and fails it.
+- Tests only: quiclink `TestThroughputReorderedPath` and `TestThroughputAfterBurstTheOtherWay` measure their floor (the same path without reordering; a fresh session on an identical path) in the same window as the rate it bounds, both sessions moving data at once: measured seconds apart, a load burst during one measurement alone failed 4 of 20 runs each under `make test-under-load` (`PKGS='-C <module dir> .'` now runs a nested module's packages).
+- Tests only: quiclink's test PKI (made once per test binary) is valid for 30 days, as soak's: valid for an hour, it expired in the 62nd minute of a `-count=20` loop under load and every later TLS test failed (`TestPKIOutlivesTheTestBinary`).
+- quiclink: quic-go fork `v0.63.1-nfltr.5`: on Linux receive uses UDP GRO (split back into packets in order; `QUIC_GO_DISABLE_GRO` turns it off) and a GSO batch holds up to 44 full-size packets (was 14); `SocketBuffers` reports the socket buffers the host gave.
+- pathswitch: the send and receive buffers are rings: no slide of the unacknowledged bytes per acknowledgement (34 % of a 1.8 Gbit/s sender's CPU at a 16 MiB window), one copy in and out per byte whatever the window; bytes and positions unchanged (`TestRingMatchesASlice`; docs/performance.md "pathswitch: the send and receive buffers are rings").
+- quiclink: a Node's connections use BBR (quic-go fork `Config.CongestionControl`), not NewReno, whose window a long path's random loss holds at a few packets: the Helsinki -> Singapore direct transfer (260 ms, 0.04 % of datagrams lost) ran at 3-35 Mbit/s and never recovered; simulated (300 Mbit/s, 260 ms, 0.05 % loss, 16 MiB window) 2.9 -> 191 Mbit/s (medians of 6). The fork also stops pacing ACK-only packets, so a receiver on a reordering path sends its MAX_STREAM_DATA (30 % of packets up to 10 places late: 204 -> 293 Mbit/s). quic-go `v0.63.1-nfltr.3.0.20261121073520-3fae9562c1d8` (`TestNodeUsesBBR`; the fork's `TestBulkUploadOnReorderingPath`; docs/performance.md "quiclink: BBR").
+- A far end's clean whole close no longer fails the wait for an end of a stream that carried no byte (`CloseWriteSync` returns nil; a hop acknowledges such an end instead of resetting it): nothing of an empty stream can be lost, as a TCP close in FIN_WAIT_2 still ACKs a bare FIN. With a byte written it is still `ErrReset` (ENDACKTRUTH). relay-core `TestConnIsANetConn/BasicIO` read its second Close as a reset since v0.13.1 (spec/EndAckLeg.tla, spec/RelayedClose.tla `NoFalseReset`, mutant `close-resets`).
+- quiclink: the same over QUIC. A clean `Close` says 'C' before its 'A' on an `ALPNEndAck` connection's control stream (an older peer skips the 'C' and reads a reset, as before), so `CloseWriteSync` of a stream that wrote no byte returns nil after the peer's clean close, also when the peer's STOP_SENDING (`CodeClosed`) reached it first; `CloseWrite` then returns nil too, and `Close` after the peer's clean close returns nil, as link's (it returned quic-go's "close called for canceled stream": x/net/nettest BasicIO and PingPong failed, `TestSessionIsANetConn`). A `Reset`'s 'A' and a stream with a byte written still read `ErrReset` (spec/EndAckLeg.tla Kind quic `NoFalseReset`, mutant `close-resets`).
+- peerlink: a joint's held end (the other side's clean end, held while the joint's sync of its app's FIN waits for the next hop's receipt) runs on its own goroutine once the receipt came, no longer inside `CloseWriteSyncReceived`'s callback. Onto a quiclink session (a QUIC far end acknowledges at its app's read) the held end's `CloseWriteSync` waited for an app that reads only once its own `CloseWriteSync` returned, which waited for this sync to return: the agent's `CloseWriteSync` failed with `ErrEndAckIdle` after 30 s (quiclink `TestEndAckRelayedCloseSequentialApp`; spec/HopHold.tla `HopHoldSeq.cfg` `NoStuck`, mutant `hold-in-receipt`).
+- peerlink: a joint of a link session and a conn that syncs its end too (a quiclink session: a QUIC far end) holds the session's end while its app's end syncs onto the session, also before the session ended whole (the joint's own CloseWrite still to come). It passed it with a sync of its own and no hold, so an app reading beside its `CloseWriteSync` could read the peer's EOF while its own FIN was still at the joint (spec/HopHold.tla `HopHoldConc.cfg` `HoldTruth`, mutant `sync-no-hold`; `TestJoinHoldsAnEndOntoASyncingApp`, quiclink `TestJoinHoldsOntoAConcurrentQuicApp`).
+- peerlink: `Join` takes a conn with an `Unwrap() net.Conn` method for the link session it wraps (followed through every `Unwrap`): a wrapper that counts or budgets a session's bytes (relay-core's metered conn, a budgeted nf1 leg) no longer hides the session from a joint's rules. Hidden, its end onto a conn that syncs it (a quiclink session) passed unheld (the LINKHOLD2 fix missed it), and its connection's end went unwatched, so an idle client after the peer's FIN waited for ever once the link connection died. Its bytes and its end still go through the wrapper's own methods. No new exported name (`TestJoinHoldsAnEndOntoASyncingApp/wrapped`, `TestJoinLostWhileTheClientIsIdle/wrapped`, quiclink `TestJoinHoldsOntoAConcurrentQuicApp/wrapped`; spec/HopHold.tla unchanged: the bug was the classification, not the design).
+- `Session.CloseWriteSync` beside `Session.Close` returns at once (`io.ErrClosedPipe`): it waited out the ENDACK idle bound (30 s, then `ErrEndAckIdle`), Close having ended the session's waits before closeWrite registered its own (`TestCloseWriteSyncRacingCloseReturns`; found by `TestSessionAPIPairs` under `-race`).
+- A `WriteTo` (or `io.Copy`) of a session `peerlink.Join` took returns an error and takes nothing, as a `Read` does; a `Join` of a session a `WriteTo` reads ends at once. Both popped the session's queue, so the joined session missed bytes (spec/SessionRead.tla `SessionReadPumpWriteTo.cfg` `PumpAlone`, mutant `writeto-beside-pump`; `TestSessionWriteToBesidePumpRefused`).
+- Tests only: every pair of `Session` calls the docs let run at once that no test raced is raced by `TestSessionAPIPairs` (table: spec/README.md "Session API pairs"); `FuzzSessionAPI` drives a session's API from several goroutines against a reference model.
+- Tests only: quiclink `TestJoinsHoldOntoASequentialQuicApp`, two joints with a QUIC far end app, recorded for spec/TraceHopHold.tla (`AppRead` logged by quiclink under `-tags linktrace`, `internal/linkhook`; `make spec-traces` `hopholdquic`); no API change.
 ## v0.13.1 (2026-11-21): a close is no end acknowledgement
 
 - `Session.CloseWriteSync` (FeatureEndAck) never reports a dropped tail
@@ -51,8 +51,7 @@ version 2 unless an entry says otherwise.
   whose onward peer closed first resets the source session instead of
   acknowledging its end (`Session.Close` on a `Config.Hop` connection).
   No API change: the error is behaviour. WIRE.md section 13 (no byte
-  changes). An older hop still acknowledges such an end. Lane
-  ENDACKTRUTH; spec/RelayedClose.tla `CClose` and spec/EndAckLeg.tla
+  changes). An older hop still acknowledges such an end. See spec/RelayedClose.tla `CClose` and spec/EndAckLeg.tla
   `RClose` on link, mutant `close-acks` (`CloseTruth`, `AckTruth`);
   guards `TestEndAckFarEndCloseBeforeFinFails`,
   `TestEndAckFarEndClosedFirstFails`, `TestEndAckPeerClosedWholeFirstFails`.
@@ -64,11 +63,10 @@ version 2 unless an entry says otherwise.
   ENDACK, and since the entry above its peer read that close as a reset
   (nfltr-pipe's relayed listener exited 6 after a clean end). Now it
   half-closes a conn without end acknowledgements and leaves the close
-  to the joint's end. Lane PIPERESET; spec/HopHold.tla `CloseAfterAck`,
+  to the joint's end. See spec/HopHold.tla `CloseAfterAck`,
   mutant `close-at-end`; guard
   `TestHopClosesASessionOnlyOnceItsEndIsAcknowledged`.
-- Docs name only what exists (lane LINKAPI round 2,
-  docs/v1-api-review.md "Round 2"): 23 doc comment references and 4
+- Docs name only what exists (docs/v1-api-review.md "Round 2"): 23 doc comment references and 4
   README and SECURITY.md lines still named what v0.13.0 removed or unexported
   (`Pump`, `Sync`, `WriteBuffers`, `Flush`, `FeatureChain`,
   `Mux.OpenChain`, `Conn.SendMsg`, `link.Join`, `Session.Abort`, ...);
@@ -82,8 +80,7 @@ version 2 unless an entry says otherwise.
 
 ## peerlink/quiclink v0.7.0 (2026-11-21): end acknowledgements
 
-- End acknowledgements (lane ENDACKQUIC, nfltr
-  docs/decisions/endack-every-transport-2026-11-20.md finding 3): ALPN
+- End acknowledgements: ALPN
   `peerlink-chain-endack` (`ALPNEndAck`, chaining included), offered
   first by a listener without NextProtos; on it `Session.CloseWriteSync`
   returns nil only once the far end read every byte and the FIN, through
@@ -94,7 +91,7 @@ version 2 unless an entry says otherwise.
   older peer `CloseWriteSync` is `CloseWrite`. Migration: a dialler adds
   `quiclink.ALPNEndAck` first to its `NextProtos`. spec/EndAckLeg.tla
   (Kind quic, mutant `close-acks`); `TestEndAck*`.
-- `Session` no longer embeds `*quic.Stream` (lane LINKAPI round 2): the
+- `Session` no longer embeds `*quic.Stream`: the
   embedding put the whole stream API of the quic-go fork into quiclink's
   (`CancelRead`, `CancelWrite`, `Context`, `Peek`, `SetPriority`,
   `SetReceiveFinalSizeCallback`, `SetReliableBoundary`,
@@ -114,8 +111,8 @@ version 2 unless an entry says otherwise.
 
 ## v0.13.0 (2026-11-20): the v1 API cut
 
-The API link v1.0 will freeze (docs/v1-api-review.md, lane LINKAPI; done
-in lane LINKV013). The wire is unchanged: version 2, byte for byte
+The API link v1.0 will freeze (docs/v1-api-review.md,; done
+in). The wire is unchanged: version 2, byte for byte
 (`TestWireVectors`, `TestV2Golden`). Incompatible changes, with the
 migration:
 
@@ -123,8 +120,7 @@ migration:
   `SendReset`, `SendMsg`, `SendEndAck`, `Recv`, `Flush`, type `Frame`,
   and `Credit`, `Drained`, `PeerGoAway`, `PeerMaxSessions`, `GoAway`,
   `Err`, `GoingAway`. Its one caller outside link, relay's agent data
-  connections, is retired (nfltr
-  docs/decisions/link-data-connections-retired-2026-11-20.md). Carry
+  connections, is retired. Carry
   sessions with `Mux`; type `Credit`, `NewCredit`, `AppendWindow`,
   `ParseWindow` and `CheckWindow` stay, for credit over a transport of
   your own. Message frames (type 1) are reserved: link sends none and
@@ -142,7 +138,7 @@ migration:
   the relay SDK's conns (`nfnet`, `tlsend`) and relay-core's metrics
   call it through an interface, for the clean end spec/RelayedClose.tla
   checks (the review's "only peerlink calls it" missed them).
-  `CloseWriteSyncReceived` (lane ENDACKJOIN) stays exported next to it:
+  `CloseWriteSyncReceived` stays exported next to it:
   a join's hold ends at the next hop's receipt (spec/HopHold.tla).
 - `FeatureChain` and `FeatureEndAck` are unexported (WIRE.md section 6
   names the bits; every link side announces them).
@@ -177,8 +173,7 @@ migration:
   `Node.DatagramsDropped` and `Session.TagLen` are unexported, and
   `Session.Abort` deleted (above); its wire is a section of its README.
 
-- pathswitch: a `Conn.Close` waits for a slow, live tail (lane
-  ENDACKCODE): its wait has no total bound, only `Config.Detach` with
+- pathswitch: a `Conn.Close` waits for a slow, live tail: its wait has no total bound, only `Config.Detach` with
   nothing acknowledged (as `WaitAcked`) and `Config.Linger` with nothing
   heard. Before, it reset the session `Detach` (30 s) after the Close
   whatever the progress, and every frame heard (pings) extended its
@@ -186,7 +181,7 @@ migration:
   guard `TestCloseSlowTailNotReset` (reset at 0.63 s before, clean in
   1.4 s after, Detach 300 ms).
 
-- Two joins whose FINs cross end cleanly (lane ENDACKJOIN): a peerlink
+- Two joins whose FINs cross end cleanly: a peerlink
   join held the other direction's clean end until its own
   CloseWriteSync returned at the far end's ENDACK, so with both TCP
   apps half-closing at once each join held the end the other's ENDACK
@@ -201,8 +196,7 @@ migration:
   guard `TestJoinCrossingHalfClosesEnd` (30.1 s reset before, 0.16 s
   after).
 
-- A Read once Pump was called returns an error and takes nothing (lane
-  LINKTRACE2). Before, Pump's doc alone forbade it: such a Read could
+- A Read once Pump was called returns an error and takes nothing. Before, Pump's doc alone forbade it: such a Read could
   leave a tail that Pump's next run wrote after newer bytes, out of
   order. A Read that began before Pump ends first, and its tail still
   goes to Pump's writer first. spec/SessionRead.tla
@@ -210,13 +204,12 @@ migration:
   `TestSessionReadAfterPumpRefused`. No exported name: link's only
   caller of Pump (peerlink) never reads a pumped session.
 - Trace recorders for `SessionWrite.tla` and `JoinClose.tla`, and Pump
-  in `SessionRead.tla`'s (lane LINKTRACE2): with `-tags linktrace`,
+  in `SessionRead.tla`'s: with `-tags linktrace`,
   `LINKTRACE_WRITE` writes a session's writes waiting for credit with a
   write deadline and `LINKTRACE_JOIN` a joint's side closed whole, which
   `make spec-traces` checks (`TraceSessionWrite.tla`,
   `TraceJoinClose.tla`). Without the tag nothing changes.
-- Trace recorders for `SessionRead.tla` and `CreditWaiters.tla` (lane
-  LINKTRACE): with `-tags linktrace`, `LINKTRACE_READ` and
+- Trace recorders for `SessionRead.tla` and `CreditWaiters.tla`: with `-tags linktrace`, `LINKTRACE_READ` and
   `LINKTRACE_WAIT` write each session's read steps and its send credit's
   waits, which `make spec-traces` checks against the models
   (`TraceSessionRead.tla`, `TraceCreditWaiters.tla`). Without the tag
@@ -234,7 +227,7 @@ migration:
   and old hops keep the pong. Before, a relayed agent's Close returned
   once the relay had the tail, and a client whose own link stopped
   carrying lost it while the agent exited 0 (pipe
-  `TestRelayedEndDropAfterLastByte`). Lane RELAYCLOSE;
+  `TestRelayedEndDropAfterLastByte`).
   spec/RelayedClose.tla, mutants `relay-read-ack`, `sync-hang`; guards
   `TestEndAckWaitsForTheFarEnd`, `TestEndAckFailsWhenTheFarEndIsCut`.
   A peer's clean whole close (code 0) ends the wait with nil (it takes
@@ -245,8 +238,8 @@ migration:
   (`ErrEndAckIdle`, the session reset), and `pathswitch.Conn.WaitAcked`
   after `Config.Detach` with no acknowledgement advancing (before, a
   peer that kept answering held it to the caller's bound: the relay
-  SDK's direct Close, 10 min; lane V1READY's
-  `TestNF1DirectModelBindings` hang). Lane RELAYCLOSE;
+  SDK's direct Close, 10 min; the
+  `TestNF1DirectModelBindings` hang).
   spec/RelayedClose.tla `AIdle`, `JIdle`, mutant
   `liveness-counts-as-progress`; guards
   `TestEndAckGivesUpWithoutProgress`,
@@ -261,8 +254,7 @@ migration:
   while the direction from that session still writes its tail (nor does
   peerlink's watch). Before, a relayed agent that exited (or whose stop
   reset its session) right after the relay held its tail and FIN left
-  the client with every byte, then a reset, or a cut tail. Lane
-  RELAYCLOSE; spec/RelayedClose.tla, mutants `fail-drops-fin`,
+  the client with every byte, then a reset, or a cut tail. See spec/RelayedClose.tla, mutants `fail-drops-fin`,
   `abort-at-write-fail` (and the relay SDK's `close-before-ack`,
   `ack-lost-hang`); guards `TestFinThenFailureReadsEOF`,
   `TestJoinFailureAfterFinDeliversTheTail`,
@@ -272,7 +264,7 @@ migration:
   with an `EndDelivered` method once its clean end, passed onto a link
   session (`SyncsEnd`), was read by the session's peer
   (`CloseWriteSync`). The relay SDK's accepted relayed conn returns from
-  `Close` then (lane RELAYCLOSE, spec/RelayedClose.tla `CloseTruth`);
+  `Close` then (spec/RelayedClose.tla `CloseTruth`);
   guard `TestPeerEndDelivered`.
 - A Read beside WriteTo (io.Copy(dst, sess) while another goroutine
   reads) or Pump on one session no longer hands the unread tail of a Read
@@ -280,10 +272,10 @@ migration:
   back in the pool: WriteTo, its OwnedWriter path and Pump take the tail
   under the session's read lock (`takeRest`). Before, outside `-tags
   linkdebug` nothing stopped it: duplicated or lost bytes, a
-  use-after-release, or a panic. Lane LINKREADWRITE; spec/SessionRead.tla
+  use-after-release, or a panic. See spec/SessionRead.tla
   (`SessionReadWriteTo.cfg`), mutant `writeto-no-lock`; guard
   `TestSessionReadBesideWriteTo` (red every run before, without -race).
-- `pathswitch` (lane DIRECTCLOSE): `Close` (and the new `CloseRead`)
+- `pathswitch`: `Close` (and the new `CloseRead`)
   wakes a Read waiting in it at once (`net.ErrClosed`, as `net.Conn`'s
   Close); the peer's bytes are then taken, acknowledged and dropped, so
   its direction still ends cleanly, and `Close` waits for that end. A
@@ -313,15 +305,14 @@ migration:
   session's end on, took a cut stream for a complete one (a relay
   revoking a credential closed the joined agent leg cleanly). A join
   passes such an abort on as it is (Hops unchanged). Local state only:
-  the wire is unchanged. Lane LINKABORT; spec/LinkSession.tla `GEnds`
+  the wire is unchanged. See spec/LinkSession.tla `GEnds`
   ("here"), mutant `local-abort-eof`, witness `WitnessHere`; guards
   `TestLocalAbortReadsTyped`, `TestChainMiddleHopAbortsItsInbound`.
 
 - `pathswitch`: a client whose clean Close waited for the server's FIN
   no longer leaks its writer goroutine when its stream dies before the
   FIN: releasing a stream now wakes its writer (it waited on the Conn's
-  cond for a FIN that stream would never carry; lane AFTER68, found by
-  lane HALFCLOSE). The woken writer leaves Done to the server's FIN on
+  cond for a FIN that stream would never carry). The woken writer leaves Done to the server's FIN on
   another stream or the detach bound, as before. Guard
   `TestCleanCloseThenStreamDiesEndsTheWriter` (red every run before),
   also checked against spec/TraceDirectPath.tla by `make spec-traces`.
@@ -329,13 +320,13 @@ migration:
 - A `Session.Write` already waiting for credit when the session's first
   write deadline was set now sees it: it waited on a channel that did not
   exist yet (nil until a first `SetWriteDeadline`), so a past deadline
-  never woke it and it hung until a grant (lane P2PLEFT; found by
+  never woke it and it hung until a grant (found by
   nettest's PresentTimeout through relay's `client/nfnet`). writeWait
   makes the channel. spec/SessionWrite.tla (invariant `NoStrandedWriter`,
   mutant `nil-channel`); guard
   `TestSessionWriteWaitingForCreditSeesFirstDeadline` (red every run
   before).
-- `peerlink/quiclink`: datagrams of a session (lane UDP3, nfltr's
+- `peerlink/quiclink`: datagrams of a session (nfltr's
   datagram services on direct paths): `Config.Datagrams` offers QUIC
   DATAGRAM frames (RFC 9221); `Session.SendDatagram`, `Session.OnDatagram`,
   `Session.TagLen`, `Node.DatagramsDropped`, `ErrNoDatagrams`. A frame
@@ -345,9 +336,8 @@ migration:
   `BenchmarkSessionDatagrams`.
 - `pathswitch`: `Conn.Current`, the path stream the session is on now
   (nil once it ended), so a caller checks per datagram that a stream is
-  still the session's (lane UDP3). Guard `TestCurrent`.
-- `Session.Read` from several goroutines at once (net.Conn allows it;
-  lane LINKREAD): each byte goes to one reader. Two readers took the same
+  still the session's. Guard `TestCurrent`.
+- `Session.Read` from several goroutines at once (net.Conn allows it): each byte goes to one reader. Two readers took the same
   unread tail, so bytes went twice or never and a buffer went back to the
   pool twice. Read now holds a lock of the session's own (`rmu`).
 - A read deadline that fired while `SetReadDeadline` cleared or moved it
@@ -357,7 +347,7 @@ migration:
   `no-read-lock`, `flag-outside-lock`); guards
   `TestSessionConcurrentReads`, `TestSessionReadDeadlineClearedNeverEOF`.
 
-- `pathswitch`: `Conn.Written` and `Conn.WaitAcked` (lane DIRECTSTALL):
+- `pathswitch`: `Conn.Written` and `Conn.WaitAcked`:
   a client whose peer takes a `Move` only once it holds the session's
   first bytes (its TLS handshake: the token's key) waits until the peer
   acknowledged them, since a `Move` leaves bytes not yet sent to the new
@@ -372,13 +362,13 @@ migration:
   the peer acknowledged them, the client the only side that opens streams
   (`Move`), the server taking them (`ReadOpen`, `Attach`, `Refuse`), a
   detach bound. Standard library only. Checked as spec/DirectPath.tla
-  (END and ABORT across a switch added first, lane DIRECTPATH2: invariants
+  (END and ABORT across a switch added first,: invariants
   `EndAfterData`, `EndOnce`, liveness `ResetReaches`; mutants `end-early`,
   `resume-drops-fin`, `abort-not-resent`), with a trace recorder
   (`-tags linktrace`) that `make spec-traces` checks per direction
   against the model (spec/TraceDirectPath.tla). Guards: the tests of
   `pathswitch/conn_test.go`, one per invariant. `Conn.Done`, closed once
-  the session is over (lane DIRECTPATH3: a TLS session above it ends
+  the session is over (a TLS session above it ends
   with it). The end that takes the peer's ABORT ends its stream with a
   FIN after its answer, never a reset that could drop the answer unread
   (the aborter then lingered and opened another stream, a step the model
@@ -398,7 +388,7 @@ migration:
   before it makes the client open another (`OnStreamEnd`, `Move` while
   closing), which an agent that left answers with its count and FIN
   instead of a refusal. No new frame. Checked first in spec/DirectPath.tla
-  (lane PSCLOSE: actions `SFin`, `RFin`, `STakeFin`, `RTakeFin`,
+  (actions `SFin`, `RFin`, `STakeFin`, `RTakeFin`,
   `RLeftAnswer`, `SLeftAnswer`; invariant `LeaveLast`, liveness
   `CloseEnds`; mutant `leave-at-complete`), traced (`Fin`, `TakeFin`,
   `Attach` left). Guards `TestCloseAfterReattachEndsBeforeTheBound`,
@@ -425,7 +415,7 @@ migration:
   refusal is buffered. A crossed OPEN read before the deadline still runs
   to its end, as it has since v0.4.2: a graceful drain loses nothing, so
   it is unchanged. No wire change. Found by the model of the cut
-  (spec/README.md "The crossed open's refusal", lane LINKOPENREFUSE:
+  (spec/README.md "The crossed open's refusal",:
   guarantee `OpensAnswered`, mutants `open-after-goaway-unanswered`,
   `shut-before-refusal`). Guard `TestOpenReadAfterTheCutsSnapshotIsRefused`.
 
@@ -434,7 +424,7 @@ migration:
   closed at once, so the CLOSE of a session that ended just before the
   deadline, its write behind another, was lost and the peer read the
   connection's end instead of io.EOF. Found by the model of the cut in
-  its steps (spec/README.md "The drain's cut", lane LINKATOMIC: invariant
+  its steps (spec/README.md "The drain's cut",: invariant
   `CutLosesNoEnd`, mutant `cut-closes-at-once`). Guard
   `TestDrainDeadlineKeepsAnEndedSessionsClose`.
 
@@ -443,13 +433,13 @@ migration:
   own timer began that cut first: Drain's second cut returned at once,
   so a relay let its agents go while a client's ABORT (drain deadline)
   was still unsent, and that client read the agent's lost connection
-  instead (nfltr `TestRelayDrain`, lane CONNDRAINFLAKE). Guard
+  instead (nfltr `TestRelayDrain`). Guard
   `TestDrainReturnsAfterTheCutItRaced`.
 
 - `peerlinktest` Fairness counts a session's wait for its turn in the
   bytes the path moved for the others meanwhile (at most half the run),
   not in time (2 s): under load the whole process runs late and fair
-  runs failed on time alone (lane LINKFAIR). Mutant
+  runs failed on time alone. Mutant
   `TestFairnessCatchesAWait`: one session that reads nothing for most of
   the run fails it. Its dead-peer and drain bounds (DeadPeer, Cut,
   Reset, the drains) grow by how late the host ran the suite's own ticks,
@@ -463,7 +453,7 @@ migration:
   once every Sync's pong was read. `peerlink` joints use it: a session
   joined across a drained connection could be reset after every byte
   arrived, when the session's end let the connection close before Sync's
-  ping was sent (peerlink `ChainDrainMiddle`, Reverse; lane LINKDRAIN).
+  ping was sent (peerlink `ChainDrainMiddle`, Reverse).
   `spec/Join.tla`: the drain (`Drain`, `Leave`, `PeerClose`, `ConnEnd`),
   `DrainNeverResets`, mutants `ping-late` and `leave-ignores-sync`;
   `TestCloseWriteSyncOnALeavingConnection`.
@@ -474,20 +464,20 @@ migration:
   growth's, a Drain's) and picks again when one ends, up or failed. It
   failed at once before, so a burst of opens past one connection's
   sessions lost those that came while the next connection was dialled
-  (nfltr tcp-connect, lane CONNCAP). `spec/Pool.tla`: `FullOnlyAtMax`
+  (nfltr tcp-connect). `spec/Pool.tla`: `FullOnlyAtMax`
   requires no dial in flight (mutant `full-with-dials`), `WaitWakes` (a
   waiting `Open` wakes, its dial failed too), witness
   `WitnessWaitBesideFull`; `TestPoolOpenWaitsForADialBesideAFullConnection`.
 - `spec/Pool.tla` checks `FullOnlyAtMax` (an `Open` fails `ErrFull` only
   with every connection Max allows at its peer's max_sessions) on every
   Pool config and `PoolClient.cfg` (Min 0, Max 2: a client past one
-  connection's sessions, nfltr's tcp-connect, lane CONNPERF); mutant
+  connection's sessions, nfltr's tcp-connect); mutant
   `full-below-max`, witness `WitnessActFull`. No code change.
 - Several goroutines in `Credit.Acquire` on one session no longer wait
   with credit there: a grant (and a refund) wakes every waiting sender,
   where it woke one, which could take its bytes and leave the rest or
   find too little for itself while the others slept until a grant that
-  might never come (relay lane FLAKECC; `spec/CreditWaiters.tla`, mutants
+  might never come (relay; `spec/CreditWaiters.tla`, mutants
   `one-slot` and `pass-on`, `TestConcurrentAcquiresShareAGrant`). A
   session's credit makes its wake channel only when a sender waits: one
   allocation fewer per session open.
@@ -516,7 +506,7 @@ migration:
 - `peerlink.Join` resets a plain conn whose link session's connection
   ended, even while the conn is idle; before, it noticed only at the
   conn's next write (review
-  r2 Join 2, `spec/Join.tla` `LostEnds`, lane CONFORM-link). New
+  r2 Join 2, `spec/Join.tla` `LostEnds`). New
   `Session.Err`: why a session ended, once `Done` is closed.
 - `Pool.Drain` counts its first replacement against Max under the lock it
   takes its snapshot under, and each next one as the previous dial ends: a
@@ -525,7 +515,7 @@ migration:
   mutant `drain-reserve-late`, `TestPoolDrainReservesWithItsSnapshot`).
   `Pool.Close` cancels under the Pool's lock.
 - Conformance of the code to the TLA+ models (`spec/README.md`
-  "Conformance", lane CONFORM-link): an action map checked by
+  "Conformance"): an action map checked by
   `TestSpecTraceEventsMapped` and `TestSpecWritesMapped`, model-based tests
   replaying TLC's behaviours on the credit (`TestCreditFollowsTheModel`)
   and on the keepalive's decision (`TestLivenessFollowsTheModel`;
@@ -544,9 +534,9 @@ migration:
   use until an OPEN of it is sent or received, and the link takes that
   credit over, bytes acquired of it still counted (it used to start a
   fresh window). The review's F5 check refused it (`errSIDInUse`), which
-  broke relay-core's data connections (lane LINKBUMP).
+  broke relay-core's data connections.
 - Fixes from the independent review of the TLA+ model (`spec/README.md`
-  "Review findings", lane LINKREVIEW), each modelled first and caught by
+  "Review findings"), each modelled first and caught by
   a mutant: a `Session.Write` parked for its turn in the write scheduler
   no longer sends after a `CloseWrite` (or `Close`, `Reset`, `Abort`)
   that went out meanwhile (it returns `io.ErrClosedPipe`); an `Open`

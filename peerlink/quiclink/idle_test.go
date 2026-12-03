@@ -12,10 +12,9 @@ import (
 	quic "github.com/nfltr/quic-go"
 )
 
-// TestIdleTimeoutIsBothSides: the hypothesis for lane RCFOLLOW's two
+// TestIdleTimeoutIsBothSides: the hypothesis for the two
 // short-stall failures (spec/README.md "quiclink's watch", QW3) was that
-// B's QUIC idle timeout (3 s, LivenessFast's Timeout before lane
-// LIVESTARVE) closed B silently while A, at 10 s, heard nothing until its
+// B's QUIC idle timeout (3 s, LivenessFast's Timeout before) closed B silently while A, at 10 s, heard nothing until its
 // own watch. QUIC's idle timeout is the smaller of the two endpoints'
 // (RFC 9000 section 10.1): A's is 3 s too, so A ends by its own idle timer
 // (5.2 s measured: the timer runs from its last ack-eliciting packet), never by a 10 s watch. Raw

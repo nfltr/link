@@ -18,7 +18,7 @@ import (
 
 // TestMaxWindowAutoTunes: a session's stream window starts at Window and
 // may grow to MaxWindow (quic-go's auto-tuning; 0: Window, fixed), the
-// connection's stays 16 Windows (lane LONGFAT: one session on a 260 ms
+// connection's stays 16 Windows (one session on a 260 ms
 // path needs more than its first 16 MiB, a connection's memory bound does
 // not move).
 func TestMaxWindowAutoTunes(t *testing.T) {

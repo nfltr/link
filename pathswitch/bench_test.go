@@ -150,7 +150,7 @@ func BenchmarkPathswitchMoves(b *testing.B) {
 // The window's cost: a sender holds W unacknowledged bytes, so its buffer
 // work per acknowledgement must not grow with W. BenchmarkWindow16M is
 // the guard: within 1.5x of BenchmarkWindow1M (the ring in ring.go; the
-// fifo before it slid every kept byte per ACK, 2.7x, lane SPEED-IO).
+// fifo before it slid every kept byte per ACK, 2.7x).
 func benchWindow(b *testing.B, w int) {
 	_, s, t, _ := linkPair(b)
 	c, sv := Client(linkStream{s}, "relay", Config{Window: w}), Server(linkStream{t}, "relay", Config{Window: w})

@@ -92,7 +92,7 @@ func TestFramesAndReadsPerMessage(t *testing.T) {
 			// Not a count of the window's doublings (1 MiB to 16 MiB is
 			// four): a sender that outruns the sink waits at the cap too, as
 			// often as scheduling has it (a fixed bound of 8 failed under
-			// load, lane RELAYWIN2).
+			// load).
 			if extra := tx.frames - tx.dataFrames - tx.winFrames; extra > 2 {
 				t.Errorf("%d frames besides the data frames and BLOCKEDs", extra)
 			}

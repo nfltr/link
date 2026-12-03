@@ -1,8 +1,7 @@
 ------------------------- MODULE CreditWaiters -------------------------
-(* Several senders waiting in Credit.Acquire on one session (lane
-   LINKWAKE, 2026-11-05; spec/README.md "Credit's waiters"). Credit's
+(* Several senders waiting in Credit.Acquire on one session (spec/README.md "Credit's waiters"). Credit's
    methods are safe from any goroutine, so two goroutines may Acquire on
-   one session at once (relay's serverStream.Send did: lane FLAKECC).
+   one session at once (relay's serverStream.Send did).
    Link.tla gives a session one writer and takes Acquire as one step; this
    model is the wait inside it.
 

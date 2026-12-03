@@ -403,8 +403,7 @@ func TestWriteAfterRefuseSendsNoData(t *testing.T) {
 
 // A session this side resets or aborts ends its own reads and writes with
 // that reset, never a clean end: a reader blocked meanwhile (another
-// goroutine) must not take a cut stream for a complete one (lane
-// LINKABORT; spec/LinkSession.tla GEnds "here", mutant local-abort-eof).
+// goroutine) must not take a cut stream for a complete one (spec/LinkSession.tla GEnds "here", mutant local-abort-eof).
 func TestLocalAbortReadsTyped(t *testing.T) {
 	ends := map[string]func(s *Session) error{
 		"reset":  (*Session).Reset,

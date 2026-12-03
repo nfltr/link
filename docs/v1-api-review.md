@@ -1,12 +1,12 @@
 # link v1.0 API review
 
-Lane LINKAPI, 2026-11-20, at link v0.12.18 (`83d3c0e`), quiclink
-v0.5.25. A proposal for the lead: **no exported name changed in this
+2026-11-20, at link v0.12.18 (`83d3c0e`), quiclink
+v0.5.25. A proposal: **no exported name changed in this
 lane**. Each change below is a decision to take before the v1.0.0 tag;
 the inventory at the end lists every exported identifier of the modules
 with who uses it and the verdict.
 
-**Outcome (lane LINKV013, link v0.13.0):** every item below is done as
+**Outcome (link v0.13.0):** every item below is done as
 proposed (CHANGELOG.md "v0.13.0"), except item 6's `CloseWriteSync`,
 which stays exported: the relay SDK (`client/nfnet`, `client/tlsend`,
 `client/agent`) and relay-core's metrics call it through an interface,
@@ -14,13 +14,13 @@ so "only peerlink calls it" was wrong, and hiding it would have ended
 their clean closes early without a compile error. The inventory below is
 as of v0.12.18.
 
-## Round 2 (lane LINKAPI, 2026-11-20, on v0.13.0 + v0.13.1 and quiclink v0.7.0 unreleased)
+## Round 2 (2026-11-20, on v0.13.0 + v0.13.1 and quiclink v0.7.0 unreleased)
 
 A second pass over every exported identifier of `link`, `peerlink`,
 `peerlinktest`, `pathswitch` and `peerlink/quiclink` (383 names) at link
 `cb6053e` (land/QUICGO3: ENDACKTRUTH, ENDACKQUIC, LINKFAULTS), with the
 uses resolved by type, as above, in relay `cb01697`, relay-core
-`32a2c77`, relay-server `6cf06e3f`, nfltr `57786a6`, send `7b6c86a`
+`32a2c77`, the relay server `6cf06e3f`, nfltr `57786a6`, send `7b6c86a`
 and pipe `e39832e` at their mains (send and pipe import link only
 through the relay SDK), plus quiclink's own uses of link (a module of
 its own, so they count). Questions per name: does a consumer need it,
@@ -33,7 +33,7 @@ docs (fixed), 6 safety statements missing (added, one guard), 0 wire
 changes. No consumer changes: relay (`go vet ./...` of its modules,
 client/agent's direct and datagram suite) and relay-core (`go vet
 ./...`, `go test ./core/session/ ./frontend/... ./platform/metrics/`)
-pass against the branch unchanged; relay-server, nfltr, send and pipe
+pass against the branch unchanged; the relay server, nfltr, send and pipe
 reach quiclink only through the relay SDK (no `*quiclink.Session` in
 their own code).
 
@@ -102,14 +102,14 @@ with a constructor (`NewMux`, `NewPool`, `NewCredit`, `Client`/`Server`,
 `peerlink.New`, `quiclink.New`, `NewListener`) have no usable zero
 value, as is Go's convention.
 
-Not changed, for the lead: pathswitch's and a few link doc comments
-cite private paths (nfltr `docs/decisions/...`, relay lane names): true
+Not changed: pathswitch's and a few link doc comments
+cite private paths (private design records, relay lane names): true
 history, but a public reader cannot follow them; a docs pass before the
 v1.0.0 tag. relay main's `browser/e2e/harness` module does not build
 (it pins relay-core v0.14.7 with `dataplane.Conn` and an agent
 `Config.APIKeyFile` that are gone), independent of link.
 
-## Round 3 (lane LINKGATE, 2026-11-21, link main `b23033a` = v0.13.2)
+## Round 3 (2026-11-21, link main `b23033a` = v0.13.2)
 
 `make check-api` on main: green (link: no change since v0.13.1;
 quiclink: as `api/` lists since v0.7.0). Every item of this document
@@ -119,13 +119,13 @@ walked against main:
 |---|---|
 | ranked 1-15 | done in v0.13.0 as proposed (CHANGELOG "v0.13.0"), item 6's `CloseWriteSync` kept (above); 5: pathswitch is its own module (v0); 12: `HandshakeError` deleted; 13: grpclink deleted |
 | WIRE.md: negotiation above 2, `ErrV1` label, limits, auth_method 2, doc.go's wire section, type 1 | done: section 3 (a version above 2 is a new hello on a new connection, never an upgrade in the reply), section 10's limits table with constants, auth_method 2 `MethodName`, doc.go points to WIRE.md, type 1 reserved |
-| round 2's private paths in doc comments | done here: `pathswitch/doc.go`, `pathswitch/conn.go` (`Current`), quiclink `datagram.go`, `direct.go` cited nfltr `docs/decisions/...`; now name the public spec instead |
+| round 2's private paths in doc comments | done here: `pathswitch/doc.go`, `pathswitch/conn.go` (`Current`), quiclink `datagram.go`, `direct.go` cited private design records; now name the public spec instead |
 | `make check-api` did not cover pathswitch (its own module since v0.13.0) | done here: a third line, `pathswitch` against `pathswitch/v*` |
 
 Left, with a recommendation (none blocks link v1.0.0: all are outside
 the root module's promise or comments):
 
-- Lane names in 12 code comments (`lane LINKWAKE`, ...): history a
+- Lane names in 12 code comments: history a
   public reader cannot follow, harmless. Leave; new comments cite the
   spec and the test instead.
 - quiclink (outside v1, its own module): its wire (ALPNs, stream header,
@@ -226,7 +226,7 @@ callers bumped in the promote chain, then v1.0.0 follows with no change
 12. **`peerlink.Config.HandshakeError`** has no caller in any
     repository. Keep if a consumer adopts it before v1, else delete.
 13. **`peerlink/grpclink` has no consumer** in relay, relay-core,
-    relay-server, nfltr, send or pipe. It is outside v1 (own module); it
+    the relay server, nfltr, send or pipe. It is outside v1 (own module); it
     is also peerlink's only `NewListener`/`Listener.Handle` caller.
     Delete the module or keep it as a tested example; either way not a
     v1 blocker.
@@ -294,14 +294,14 @@ it can only return 2: it is the hook for version 3.
 Every exported identifier (go/doc over each package's non-test files)
 joined with its uses, resolved by type (golang.org/x/tools/go/packages,
 tests included, selections and composite-literal keys) in relay
-`0e8f46e`, relay-core `92f20cc`, relay-server `63d1039b`, nfltr
+`0e8f46e`, relay-core `92f20cc`, the relay server `63d1039b`, nfltr
 `06c918665` and link's own other modules; send and pipe import link only
 indirectly. Methods called through a consumer's own interface are found
 by name (`OnGrant`) and the standard interfaces (`net.Conn`,
 `io.WriterTo`) are marked; an interface method's users are its callers
 (implementers of `Observer` and `Authenticator` count on the type).
 
-Users: R relay, C relay-core, S relay-server, N nfltr (tests, the
+Users: R relay, C relay-core, S the relay server, N nfltr (tests, the
 relay-soak tool, `metrics_agent.go`), q quiclink, g grpclink, k soak,
 m compare; p, w, t: peerlink, pathswitch, peerlinktest (same module).
 ## Inventory

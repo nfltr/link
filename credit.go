@@ -116,7 +116,7 @@ const (
 // again, so a grant enough for some of them is taken by each it is enough
 // for (spec/CreditWaiters.tla). One wakeup for all waiters lost one: the
 // sender woken could find too little for itself, or take its bytes and
-// leave the rest, and the others slept with credit there (lane LINKWAKE).
+// leave the rest, and the others slept with credit there.
 // A waiter makes the next channel.
 func (s *sessionCredit) wakeAll() {
 	if s.wake != nil {
@@ -230,7 +230,7 @@ func (c *Credit) Forget(sid string) { c.forget(sid, -1) }
 // or before the next frame is read (finRecv): the peer may open another
 // session once it reads the CLOSE that ended this one, and this side
 // counts its sessions by their credit (max_sessions). Mux.drop, after the
-// frame, forgot it too late (lane LINKDROPSPLIT, spec/Link.tla
+// frame, forgot it too late (spec/Link.tla
 // CloseWriteSend, RecvClose).
 func (c *Credit) halfClosed(sid string, fin uint8, e traceEvent) {
 	c.mu.Lock()

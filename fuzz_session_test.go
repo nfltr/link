@@ -14,7 +14,7 @@ import (
 
 // FuzzSessionAPI drives one session's API from several goroutines at once,
 // shaped by the input, against a reference model (the bytes the peer sent,
-// the end it chose), lane SESSIONAPI: readers (Read, with a read deadline
+// the end it chose),: readers (Read, with a read deadline
 // set and cleared meanwhile, or WriteTo) take each byte once and in order,
 // all of them, then each reads the peer's end, always the same; writers'
 // bytes reach the peer once, in order, all of them.

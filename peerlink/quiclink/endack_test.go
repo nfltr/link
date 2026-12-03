@@ -75,7 +75,7 @@ func closeSync(s *quiclink.Session) chan error {
 }
 
 // TestEndAckCloseWaitsForFarEnd (spec/EndAckLeg.tla Kind quic, mutant
-// ack-at-write: CloseWrite, the code before lane ENDACKQUIC):
+// ack-at-write: CloseWrite, the code before):
 // CloseWriteSync returns nil only once the far end read every byte and
 // the FIN.
 func TestEndAckCloseWaitsForFarEnd(t *testing.T) {

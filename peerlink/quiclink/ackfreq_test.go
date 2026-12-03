@@ -42,7 +42,7 @@ func TestNodeAsksForAckFrequency(t *testing.T) {
 }
 
 // TestRefusesPeerWithoutAckFrequency: a peer that does not advertise
-// min_ack_delay (quiclink before lane SPEED-ACK) is refused both ways:
+// min_ack_delay (quiclink before) is refused both ways:
 // a hard cut, the peer reads CodeNoAckFrequency. ServedPeer still sees
 // the connection first: it may answer another protocol on the socket
 // (relay-core's QAD, whose dialler has no ACK frequency).

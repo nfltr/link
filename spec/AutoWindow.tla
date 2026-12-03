@@ -1,6 +1,5 @@
 --------------------------- MODULE AutoWindow ---------------------------
-(* One QUIC stream's receive window auto-tuned from W0 up to MaxW (lane
-   LONGFAT, 2026-11-22; spec/README.md "Auto-tuned windows"). quiclink
+(* One QUIC stream's receive window auto-tuned from W0 up to MaxW (spec/README.md "Auto-tuned windows"). quiclink
    Config.MaxWindow sets the quic-go fork's MaxStreamReceiveWindow above
    its initial one; the fork's flow controller (flow_controller_base.go
    maybeAdjustWindowSize, flow_controller_stream.go) then doubles a

@@ -7,7 +7,7 @@ package pathswitch
 // bytes in once, a drop moves the head, and nothing slides, so a byte
 // costs one copy whatever the window. The fifo before it moved every kept
 // byte to the front on an append past capacity: O(W) per acknowledgement,
-// 34 % of a 1.8 Gbit/s sender's CPU at W = 16 MiB (lane SPEED-IO; guard
+// 34 % of a 1.8 Gbit/s sender's CPU at W = 16 MiB (guard
 // BenchmarkWindow16M within 1.5x of BenchmarkWindow1M, TestRingMatchesASlice).
 // It grows by doubling, to at most max while what it holds fits in max.
 type ring struct {

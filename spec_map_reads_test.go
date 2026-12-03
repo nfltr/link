@@ -28,7 +28,7 @@ func TestSpecReadWaitEventsMapped(t *testing.T) {
 		{"spec/TraceCreditWaiters.tla", []string{"credit.go", "trace_wait_on.go"}},
 		{"spec/TraceSessionWrite.tla", []string{"trace_write_on.go"}},
 		{"spec/TraceJoinClose.tla", []string{"trace_join_on.go"}},
-		{"spec/TraceJoinClose.tla", []string{"peerlink/chain.go"}}, // peerlink's joint (lane LINKTRACE2)
+		{"spec/TraceJoinClose.tla", []string{"peerlink/chain.go"}}, // peerlink's joint
 	} {
 		code := map[string]bool{}
 		lit := regexp.MustCompile(`trace(?:Read|Wait)\("([A-Za-z]+)"|"ev": "([A-Za-z0-9]+)"|q\.trace\("([A-Za-z]+)"|\bev :?= "([A-Za-z]+)"|traceJC\([a-z.]+, "([A-Za-z0-9]+)"`)

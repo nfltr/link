@@ -28,7 +28,7 @@ func (c lostOnWrite) Write(p []byte) (int, error) {
 
 // TestTraceCopyBeforeAConcurrentLost: a write's Copy is logged before a
 // Lost taken while the write runs (spec/Join.tla: no Copy after Lost);
-// logged once the write returned, it landed after it (lane FLAKES2: a
+// logged once the write returned, it landed after it (a
 // rejected join trace in make spec-traces).
 func TestTraceCopyBeforeAConcurrentLost(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "join.ndjson")

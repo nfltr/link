@@ -16,7 +16,7 @@ type RoundTripper interface {
 }
 
 // growth is a sender's window auto-tuning (Config.MaxWindow; spec
-// DirectPath.tla TakeAck, lane LINKLEFT): quic-go's receive-window rule
+// DirectPath.tla TakeAck): quic-go's receive-window rule
 // (flow_controller_base.go maybeAdjustWindowSize) on the sender's side,
 // the receiver's ACKs being its reader's pace. An epoch runs until a whole
 // window was acknowledged (quic-go: half of it; a whole one here so that

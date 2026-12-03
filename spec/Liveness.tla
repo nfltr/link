@@ -83,7 +83,7 @@ Wake ==
     /\ run' = TRUE /\ woke' = now
     /\ UNCHANGED <<now, rx, pingAt, looked, timer, alive, dead, stuck, pend, slept>>
 
-\* reader-writes (finding F7, the code before lane LINKREVIEW): the receive
+\* reader-writes (finding F7, the code before): the receive
 \* loop writes a refusal itself and waits for room; with both sides
 \* refusing and both directions full, neither reads again, though both are
 \* alive. The design is that the receive loop never waits on the network.

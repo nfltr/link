@@ -107,7 +107,7 @@ What it costs, and when not to use it:
 - **BBR.** A Node's connections use BBR (the fork's
   `Config.CongestionControl`), not quic-go's NewReno: on a long path that
   loses packets at random NewReno's window falls to a few packets and
-  grows one per round trip (lane CROSSCLOUD's Helsinki -> Singapore, 260
+  grows one per round trip (the Helsinki -> Singapore, 260
   ms, 0.04 % loss: 3-35 Mbit/s; simulated, 300 Mbit/s and 0.05 % loss:
   3 Mbit/s, BBR 190). The window still bounds a lossy long path: a lost
   packet's hole holds its stream for a round trip, so a session wants
@@ -181,7 +181,7 @@ What it costs, and when not to use it:
   (default 1024, link's). TLS 1.3 only; a listener without NextProtos
   offers ALPN `peerlink-chain-endack` (`ALPNEndAck`), `peerlink-chain`
   (`ALPNChain`), then `peerlink` (`ALPN`).
-- End acknowledgements (lane ENDACKQUIC): on a connection that
+- End acknowledgements: on a connection that
   negotiated `ALPNEndAck` (chaining included) `CloseWriteSync` returns
   nil only once the far end read every byte and the FIN, through any
   `peerlink.Join` (it holds the end, `HoldEndAck`, and acknowledges it,
@@ -269,7 +269,7 @@ quiclink's wire is QUIC (RFC 9000) with TLS 1.3, plus the bytes below;
 every integer is big endian. It is outside link's v1 promise (a module
 of its own, v0); vectors are owed before quiclink v1.
 
-- ALPN: `peerlink-chain-endack` (`ALPNEndAck`, lane ENDACKQUIC: chaining
+- ALPN: `peerlink-chain-endack` (`ALPNEndAck`,: chaining
   and end acknowledgements), `peerlink-chain` (`ALPNChain`, since
   v0.4.0), else `peerlink` (`ALPN`); a listener without `NextProtos`
   offers all three, in that order.

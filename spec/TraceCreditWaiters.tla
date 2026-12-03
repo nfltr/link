@@ -1,6 +1,6 @@
 -------------------------- MODULE TraceCreditWaiters --------------------------
 (* Trace validation of Credit's waiters (spec/README.md "Credit's          *)
-(* waiters", lane LINKTRACE): the steps one session's send credit recorded *)
+(* waiters"): the steps one session's send credit recorded *)
 (* (-tags linktrace, LINKTRACE_WAIT; trace_wait_on.go) must be steps of    *)
 (* CreditWaiters.tla, in order. Each acquire is a waiter of its own (K =   *)
 (* 1), needing its own n. The receiver is not the model's: a grant comes   *)
