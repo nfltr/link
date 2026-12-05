@@ -68,7 +68,15 @@ CONSTANTS
              \* whole first) fails A's Close also when A wrote nothing
              \* (closeAckErr, closedFirst after: relay-core
              \* TestConnIsANetConn/BasicIO;
-             \* RelayedCloseEmpty.cfg)
+             \* RelayedCloseEmpty.cfg);
+             \* "reset-after-fin-closes": d1 read A's FIN, then A's session
+             \* failed (A's reset after its end, its connection's end), and J
+             \* passes the FIN, then a clean whole close of C's session, not
+             \* the abort (link joint.ended before: a session ended by a reset
+             \* after its FIN taken for one closed whole; C's next write failed
+             \* io.ErrClosedPipe, the peer's whole close, and C's program
+             \* reported success for bytes A never took: pipe
+             \* TestReceiverStopsEarly/relayed)
 
 VARIABLES
     aw,      \* bytes A wrote
@@ -100,10 +108,12 @@ VARIABLES
              \* application failed and reset the session)
     fromC,   \* frames C -> J: "eack", "close" (C's whole close), "abort" (its reset)
     ccut,    \* C's connection to the relay ended
+    cclosed, \* J closed C's session whole, cleanly (no failure: C's writes
+             \* then fail io.ErrClosedPipe, the peer's whole close)
     mute     \* C answers pings but never acknowledges (broken or hostile)
 
 vars == <<aw, ret, rst, exited, toJ, fromJ, afail, lost1, gone, jq, jfin, jfail, d1, d0,
-          cw, cabort, toC, cq, cfin, cfail, crd, cend, fromC, ccut, mute, aclosed>>
+          cw, cabort, toC, cq, cfin, cfail, crd, cend, fromC, ccut, mute, aclosed, cclosed>>
 aVars == <<aw, ret, rst, exited, afail, aclosed>>
 
 \* J's clean whole close of A's session loses nothing of a stream that
@@ -112,7 +122,7 @@ aVars == <<aw, ret, rst, exited, afail, aclosed>>
 \* not have taken it).
 EmptyClosed == aclosed /\ aw = 0 /\ ~rst /\ Mutant # "close-resets"
 jVars == <<jq, jfin, jfail, d1, d0, cabort>>
-cVars == <<cw, cq, cfin, cfail, crd, cend, fromC, ccut, mute>>
+cVars == <<cw, cq, cfin, cfail, crd, cend, fromC, ccut, mute, cclosed>>
 
 Init ==
     /\ aw = 0 /\ ret = "no" /\ rst = FALSE /\ exited = FALSE /\ afail = FALSE /\ aclosed = FALSE
@@ -120,7 +130,7 @@ Init ==
     /\ jq = 0 /\ jfin = FALSE /\ jfail = FALSE /\ d1 = "run" /\ d0 = "run"
     /\ cw = FALSE /\ cabort = FALSE /\ toC = <<>>
     /\ cq = 0 /\ cfin = FALSE /\ cfail = FALSE /\ crd = 0 /\ cend = ""
-    /\ fromC = <<>> /\ ccut = FALSE /\ mute = FALSE
+    /\ fromC = <<>> /\ ccut = FALSE /\ mute = FALSE /\ cclosed = FALSE
 
 \* A reader's end once its queue drained: io.EOF when the peer's FIN came
 \* (before any failure: frames are read in order), else the failure.
@@ -241,14 +251,16 @@ D1Copy ==
 \* d1's end: A's reads ended. A clean end passes the FIN on and, with A
 \* still there, awaits C's endack (the onward CloseWriteSync); with A's
 \* session failed (or d0's abort held) it passes the FIN, then the failure
-\* as C's abort. A failed end aborts C.
+\* as C's abort, never as a clean whole close (ResetIsAbort). A failed end
+\* aborts C.
 D1End ==
     /\ ~gone /\ d1 = "run" /\ jq = 0 /\ (jfin \/ jfail)
     /\ IF ReadsEof(jfin, jfail)
        THEN IF cabort
             THEN d1' = "done" /\ UNCHANGED <<toC, cabort>>
             ELSE IF jfail \/ d0 = "held"
-            THEN /\ toC' = toC \o <<"fin", "abort">> /\ cabort' = TRUE /\ d1' = "done"
+            THEN /\ toC' = toC \o <<"fin", IF jfail /\ Mutant = "reset-after-fin-closes" THEN "close" ELSE "abort">>
+                 /\ cabort' = TRUE /\ d1' = "done"
             ELSE /\ toC' = Append(toC, "fin") /\ UNCHANGED cabort /\ d1' = "sync"
        ELSE d1' = "done" /\ abortC
     /\ d0' = IF d0 = "held" /\ d1' = "done" THEN "done" ELSE d0
@@ -287,7 +299,7 @@ JAck ==
             /\ d0' = IF d0 = "held" THEN "done" ELSE d0
        ELSE UNCHANGED <<d1, d0, fromJ, toC, cabort>>
     /\ UNCHANGED aVars /\ UNCHANGED <<toJ, lost1, gone, jq, jfin, jfail>>
-    /\ UNCHANGED <<cw, cq, cfin, cfail, crd, cend, ccut, mute>>
+    /\ UNCHANGED <<cw, cq, cfin, cfail, crd, cend, ccut, mute, cclosed>>
 
 \* J's idle bound: its onward wait gives up; J aborts A's session.
 JIdle ==
@@ -327,7 +339,7 @@ RelayGone ==
     /\ ~gone
     /\ gone' = TRUE /\ lost1' = TRUE /\ toJ' = <<>> /\ fromJ' = <<>> /\ toC' = <<>> /\ cfail' = TRUE
     /\ fromC' = <<>> /\ ccut' = TRUE
-    /\ UNCHANGED aVars /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, crd, cend, mute>>
+    /\ UNCHANGED aVars /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, crd, cend, mute, cclosed>>
 
 \* ---- C ----
 
@@ -335,7 +347,7 @@ CWrite ==
     /\ ~cw /\ cend = "" /\ ~ccut
     /\ cw' = TRUE
     /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars
-    /\ UNCHANGED <<cq, cfin, cfail, crd, cend, fromC, ccut, mute>>
+    /\ UNCHANGED <<cq, cfin, cfail, crd, cend, fromC, ccut, mute, cclosed>>
 
 CRecv ==
     /\ toC # <<>>
@@ -344,15 +356,17 @@ CRecv ==
     /\ CASE Head(toC) = "d"     -> cq' = cq + 1 /\ UNCHANGED <<cfin, cfail>>
          [] Head(toC) = "fin"   -> cfin' = TRUE /\ UNCHANGED <<cq, cfail>>
          [] Head(toC) = "abort" -> cfail' = TRUE /\ UNCHANGED <<cq, cfin>>
+         [] Head(toC) = "close" -> UNCHANGED <<cq, cfin, cfail>>
     \* with the mutant the far end's Mux acknowledges the FIN on receipt
     \* (in order: it holds every byte before it), unless mute or failed
     /\ fromC' = IF Mutant = "ack-on-receipt" /\ Head(toC) = "fin" /\ ~cfail /\ ~mute THEN Append(fromC, "eack") ELSE fromC
+    /\ cclosed' = (cclosed \/ Head(toC) = "close")
     /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, crd, cend, ccut, mute>>
 
 CRead ==
     /\ cq > 0 /\ cend = ""
     /\ cq' = cq - 1 /\ crd' = crd + 1
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cfin, cfail, cend, fromC, ccut, mute>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cfin, cfail, cend, fromC, ccut, mute, cclosed>>
 
 \* C's reads end: at io.EOF C's application took the end, which C
 \* acknowledges now (Session.end, readEnd), unless mute or failed.
@@ -360,7 +374,7 @@ CEnd ==
     /\ cend = "" /\ cq = 0 /\ (cfin \/ cfail)
     /\ cend' = IF ReadsEof(cfin, cfail) THEN "eof" ELSE "err"
     /\ fromC' = IF ReadsEof(cfin, cfail) /\ ~cfail /\ ~mute /\ Mutant # "ack-on-receipt" THEN Append(fromC, "eack") ELSE fromC
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute, cclosed>>
 \* C closes the session whole before A's FIN reached it (an app that ends
 \* the session early): J reads its close; C's Mux drops what comes after.
 \* After every byte and the FIN (C's reader knows the stream's length:
@@ -369,14 +383,14 @@ CClose ==
     /\ cend = "" /\ ~cfail /\ ~ccut /\ ~gone
     /\ cend' = "closed"
     /\ fromC' = IF cfin /\ cq = 0 /\ ~mute /\ Mutant # "ack-on-receipt" THEN fromC \o <<"eack", "close">> ELSE Append(fromC, "close")
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute, cclosed>>
 \* C's application fails before its reads ended (it took bytes, maybe the
 \* whole stream, and stops: pipe's dialler whose stdout broke) and resets
 \* the session.
 CReset ==
     /\ cend = "" /\ ~cfail /\ ~ccut /\ ~gone
     /\ cend' = "reset" /\ fromC' = Append(fromC, "abort")
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute, cclosed>>
 \* What comes for C's session after its close is dropped.
 CDrop ==
     /\ toC # <<>> /\ cend \in {"closed", "reset"}
@@ -388,7 +402,7 @@ CMute ==
     /\ ~mute
     /\ mute' = TRUE
     /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars
-    /\ UNCHANGED <<cw, cq, cfin, cfail, crd, cend, fromC, ccut>>
+    /\ UNCHANGED <<cw, cq, cfin, cfail, crd, cend, fromC, ccut, cclosed>>
 
 \* The network cuts C's connection: its unread frames are lost both ways,
 \* C's session fails, J's writes onto it fail.
@@ -396,7 +410,7 @@ CCut ==
     /\ ~ccut /\ ~gone
     /\ ccut' = TRUE /\ toC' = <<>> /\ fromC' = <<>> /\ cfail' = TRUE /\ cabort' = TRUE
     /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, jfail, d1, d0>>
-    /\ UNCHANGED <<cw, cq, cfin, crd, cend, mute>>
+    /\ UNCHANGED <<cw, cq, cfin, crd, cend, mute, cclosed>>
 
 Next ==
     \/ AWrite \/ AClose \/ ARecv \/ ADown \/ AIdle \/ AReset \/ AResetWaiting \/ AResetFirst \/ Exit \/ Cut
@@ -418,7 +432,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 TypeOK ==
     /\ aw \in 0..K /\ ret \in {"no", "wait", "clean", "err"} /\ aclosed \in BOOLEAN
     /\ d1 \in {"run", "sync", "done"} /\ d0 \in {"run", "held", "done"}
-    /\ cend \in {"", "eof", "err", "closed", "reset"} /\ crd \in 0..K /\ jq \in 0..K /\ cq \in 0..K /\ mute \in BOOLEAN
+    /\ cend \in {"", "eof", "err", "closed", "reset"} /\ crd \in 0..K /\ jq \in 0..K /\ cq \in 0..K /\ mute \in BOOLEAN /\ cclosed \in BOOLEAN
 
 \* C reads io.EOF only after every byte A wrote.
 NoSilentLoss == cend = "eof" => crd = K
@@ -435,6 +449,14 @@ ReadTruth == ret = "clean" => ((cfin /\ crd = K /\ cend \in {"eof", "closed"}) \
 \* J's clean close fails no Close of an empty stream: an error there only
 \* from A's reset, a cut, the idle bound or the relay's crash.
 NoFalseReset == (ret = "err" /\ cend = "closed" /\ aw = 0) => (rst \/ lost1 \/ mute \/ ccut \/ gone)
+
+\* A's session's failure reaches C as an abort, never as J's clean whole
+\* close, also after A's FIN (a reset after the end, a cut): C's writes
+\* then fail with the reset, not io.ErrClosedPipe (the peer's whole close),
+\* so C reports no success for bytes A never took (pipe
+\* TestReceiverStopsEarly/relayed). A's own whole close is outside this
+\* model (spec/README.md), so no clean whole close reaches C here.
+ResetIsAbort == cclosed => ~(jfail \/ rst \/ lost1)
 
 \* Witness (RelayedCloseEmpty.cfg): an empty stream's Close clean at J's close.
 WitnessEmptyClosed == ~(ret = "clean" /\ cend = "closed")
@@ -473,4 +495,7 @@ WitnessCClose == ~(ret = "err" /\ cend = "closed" /\ ~rst /\ ~mute /\ ~lost1 /\ 
 WitnessResetAfterArrival == ~(ret = "err" /\ cfin /\ cend = "reset" /\ ~rst /\ ~mute /\ ~lost1 /\ ~ccut /\ ~gone)
 \* C read every byte, then closed whole: A's Close clean (ackAtClose).
 WitnessReadThenClose == ~(ret = "clean" /\ cend = "closed" /\ aw > 0)
+\* ResetIsAbort's case: A reset after J read its FIN; C read the FIN, then
+\* the abort, on live connections.
+WitnessResetAfterFin == ~(jfin /\ rst /\ cfin /\ cfail /\ ~lost1 /\ ~ccut /\ ~gone)
 =============================================================================

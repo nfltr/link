@@ -935,10 +935,10 @@ mutants)
 	# (closeAckErr before).
 	# The far end's Mux acknowledging the FIN it received,
 	# before its program read it (its program may still fail).
-	for m in close-before-ack relay-read-ack ack-lost-hang sync-hang fail-drops-fin abort-at-write-fail liveness-counts-as-progress reset-keeps-endack-wait close-after-reset-waits close-acks ack-on-receipt; do
+	for m in close-before-ack relay-read-ack ack-lost-hang sync-hang fail-drops-fin abort-at-write-fail liveness-counts-as-progress reset-keeps-endack-wait close-after-reset-waits close-acks ack-on-receipt reset-after-fin-closes; do
 		job mutant "$rc1" 'Mutant = "none"' "Mutant = \"$m\"" RelayedClose.tla
 	done
-	for w in WitnessExitThenEof WitnessFinThenAbort WitnessHeld WitnessCloseErr WitnessIdle WitnessResetWaiting WitnessResetFirst WitnessCClose WitnessResetAfterArrival WitnessReadThenClose; do job witness "$rc1" $w RelayedClose.tla; done
+	for w in WitnessExitThenEof WitnessFinThenAbort WitnessHeld WitnessCloseErr WitnessIdle WitnessResetWaiting WitnessResetFirst WitnessCClose WitnessResetAfterArrival WitnessReadThenClose WitnessResetAfterFin; do job witness "$rc1" $w RelayedClose.tla; done
 	# J's clean close (C closed whole first) read as a reset of an empty
 	# stream (closeAckErr, closedFirst after ENDACKTRUTH).
 	job mutant RelayedCloseEmpty.cfg 'Mutant = "none"' 'Mutant = "close-resets"' RelayedClose.tla

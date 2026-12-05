@@ -369,8 +369,17 @@ bound; nfltr connect's `Pump`, a local EOF then a local failure) and
 `TestConnectMappings` drain_at_shutdown) (`CloseEnds`), `close-acks`
 (link before: `closeAckErr` read a clean whole close as
 the ENDACK, and a hop's `Session.Close` acknowledged an end its join never
-passed on: `TestEndAckFarEndCloseBeforeFinFails`) (`CloseTruth`). Witnesses: `WitnessExitThenEof`, `WitnessFinThenAbort`,
-`WitnessHeld`, `WitnessCloseErr`, `WitnessIdle`, `WitnessResetWaiting`, `WitnessResetFirst`, `WitnessCClose`.
+passed on: `TestEndAckFarEndCloseBeforeFinFails`) (`CloseTruth`),
+`reset-after-fin-closes` (link v0.14.4: `joint.ended` took a session
+ended by a reset after its FIN for one closed whole and closed C's
+session cleanly; C's next write failed `io.ErrClosedPipe`, the peer's
+whole close, and pipe's listener exited 0 with its bytes untaken:
+pipe `TestReceiverStopsEarly/relayed`,
+`TestPeerResetAfterFinAbortsTheOtherEnd`) (`ResetIsAbort`: a failure of
+A's session reaches C as an abort, never as J's clean whole close).
+Witnesses: `WitnessExitThenEof`, `WitnessFinThenAbort`,
+`WitnessHeld`, `WitnessCloseErr`, `WitnessIdle`, `WitnessResetWaiting`, `WitnessResetFirst`, `WitnessCClose`,
+`WitnessResetAfterFin`.
 
 | assumption | source |
 |---|---|
