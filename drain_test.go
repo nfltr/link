@@ -659,3 +659,37 @@ func TestDrainDeadlineKeepsAnEndedSessionsClose(t *testing.T) {
 		t.Fatalf("the session closed before the drain's deadline: the peer read %v, want io.EOF", err)
 	}
 }
+
+// An Open racing the peer's drain of an idle connection fails ErrGoAway,
+// as one after it does (Drain's doc: the peer's Open fails ErrGoAway), so
+// its caller opens elsewhere: the GOAWAY read and the connection's close
+// land between Open's GOAWAY check and its session's add. The code before
+// returned the closed Mux's net.ErrClosed ("use of closed network
+// connection": a relay restart's client read a cut on a connection the
+// old process took and drained).
+func TestOpenRacingThePeersDrainFailsGoAway(t *testing.T) {
+	dm, lm := v2muxPair(t, v2echo, v2cfg, v2cfg)
+	hook := func() {
+		testHookOpenChecked.Store(nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := lm.Drain(ctx); err != nil { // returns once this side read the GOAWAY (its pong) and the close
+			t.Errorf("drain: %v", err)
+		}
+		<-dm.c.Done()
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			dm.mu.Lock()
+			done := dm.done
+			dm.mu.Unlock()
+			if done { // Serve ended
+				return
+			}
+		}
+		t.Error("Serve did not end")
+	}
+	testHookOpenChecked.Store(&hook)
+	t.Cleanup(func() { testHookOpenChecked.Store(nil) })
+	if _, err := dm.Open(context.Background(), []byte("a")); !errors.Is(err, ErrGoAway) {
+		t.Fatalf("Open racing the peer's drain: %v, want ErrGoAway", err)
+	}
+}
