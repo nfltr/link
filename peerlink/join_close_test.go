@@ -6,6 +6,7 @@ package peerlink_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -184,3 +185,114 @@ func TestPeerEndDelivered(t *testing.T) {
 		t.Fatal("the session's peer never read the end")
 	}
 }
+
+// TestPeerResetAfterFinAbortsTheOtherEnd (not TestJoin*, as above): the
+// agent half-closes its session and then resets it (pipe's dialler, whose
+// stdout broke, ends its stdin's copy, then stops); its session at the
+// relay is wrapped as an agent wraps its conns (two sessions join
+// natively). The FIN and the reset reach the joint before it reads the
+// session (first), or the reset comes while the joint's onward end waits
+// for the client's ENDACK (synced). Either way the joint passes the FIN
+// on to the client's session, then the failure: an abort, never a clean
+// whole close (the code before: the client's next write failed
+// io.ErrClosedPipe, the peer's whole close, and pipe's listener exited 0
+// with its bytes untaken: pipe TestReceiverStopsEarly/relayed;
+// spec/RelayedClose.tla ResetIsAbort, mutant reset-after-fin-closes).
+func TestPeerResetAfterFinAbortsTheOtherEnd(t *testing.T) {
+	for _, synced := range []bool{false, true} {
+		name := map[bool]string{false: "first", true: "synced"}[synced]
+		t.Run(name, func(t *testing.T) { resetAfterFin(t, synced) })
+	}
+}
+
+func resetAfterFin(t *testing.T, synced bool) {
+	ctx := context.Background()
+	resetNow := make(chan struct{})
+	// the agent's link to the relay
+	ln, rn := tcpPair(t)
+	go func() {
+		c, _, err := link.Server(ctx, ln, link.Config{Auth: link.NoAuth})
+		if err != nil {
+			_ = ln.Close()
+			return
+		}
+		_ = link.NewMux(c).Serve(func(_ []byte, s *link.Session) {
+			_ = s.CloseWrite()
+			<-resetNow
+			_ = s.Reset()
+		})
+	}()
+	rc, err := link.Client(ctx, rn, link.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rm := link.NewMux(rc)
+	go func() { _ = rm.Serve(nil) }()
+	s, err := rm.Open(ctx, []byte("h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the client's link to the relay
+	cn, rn2 := tcpPair(t)
+	accepted := make(chan *link.Session, 1)
+	go func() {
+		c, _, err := link.Server(ctx, cn, link.Config{Auth: link.NoAuth})
+		if err != nil {
+			_ = cn.Close()
+			return
+		}
+		_ = link.NewMux(c).Serve(func(_ []byte, s *link.Session) { accepted <- s })
+	}()
+	rc2, err := link.Client(ctx, rn2, link.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rm2 := link.NewMux(rc2)
+	go func() { _ = rm2.Serve(nil) }()
+	onward, err := rm2.Open(ctx, []byte("h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var client *link.Session
+	select {
+	case client = <-accepted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the client's session never opened")
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	join := func() { go func() { _ = peerlink.Join(onward, unwrapConn{s}) }() }
+	if synced {
+		join()
+		time.Sleep(100 * time.Millisecond) // the joint passed the FIN; the client, not reading, holds its ENDACK
+	}
+	close(resetNow)
+	select { // the agent's reset reached the relay
+	case <-s.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the agent's reset never reached the relay")
+	}
+	if !synced {
+		join()
+	}
+	_ = client.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if got, err := io.ReadAll(client); err != nil || len(got) != 0 {
+		t.Fatalf("the client read %d bytes, then %v: want the agent's FIN (io.EOF)", len(got), err)
+	}
+	select {
+	case <-client.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the client's session never ended")
+	}
+	if client.Err() == nil {
+		t.Fatal("the agent's reset reached the client as a clean whole close: want an abort")
+	}
+	var a *link.Abort
+	if _, err := client.Write([]byte("x")); !errors.As(err, &a) {
+		t.Fatalf("the client's write after the agent's reset: %v, want the abort", err)
+	}
+}
+
+// unwrapConn is a session behind a wrapper (an agent's conn).
+type unwrapConn struct{ *link.Session }
+
+func (c unwrapConn) Unwrap() net.Conn { return c.Session }

@@ -628,6 +628,18 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 					}
 				}
 				switch {
+				case whole && s.Err() != nil:
+					// src was cut after its FIN (its peer's reset after
+					// its end, its connection's end): the failure goes on
+					// after the FIN, never as a clean whole close, which
+					// dst's peer would read as its peer's close and so
+					// as success (spec/RelayedClose.tla ResetIsAbort,
+					// mutant reset-after-fin-closes; pipe
+					// TestReceiverStopsEarly/relayed)
+					if ds == nil {
+						j.closeWrite(dst)
+					}
+					j.abort(dst, abortOf(s.Err()))
 				case whole && !j.otherOver(i):
 					if traceOn && traceClient(j, dst) {
 						traceJoin(j, "Closed", 0) // spec/TraceHopHold.tla JointDone: a close before the app's end was acknowledged is rejected
@@ -650,7 +662,7 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 			}
 			end()
 		} else if ds != nil {
-			j.sync(src, ds)
+			j.sync(src, dst, ds)
 			return
 		} else if j.hold(func() { j.closeWrite(dst); ackEnd(src) }) {
 			return
@@ -700,7 +712,7 @@ func (j *joint) closeWrite(dst net.Conn) {
 // then; a connection that ends first aborts src (spec/Join.tla, relay-core finding 23). The other
 // direction's clean end waits (hold) until the next hop's receipt, so src reads no EOF while
 // its own tail may still be lost.
-func (j *joint) sync(src net.Conn, ds endSyncer) {
+func (j *joint) sync(src, dst net.Conn, ds endSyncer) {
 	j.mu.Lock()
 	j.syncing = true // before the CloseWrite: the peer's FIN after it is held
 	if traceOn {
@@ -732,6 +744,11 @@ func (j *joint) sync(src net.Conn, ds endSyncer) {
 			ackEnd(src) // the far end took it: so did this hop (FeatureEndAck)
 			if n, ok := src.(EndNotifier); ok {
 				n.EndDelivered()
+			}
+			if s := linkOf(src); s != nil && isClosed(s.Done()) && s.Err() != nil {
+				// src was cut after its FIN while it synced: the failure
+				// goes on after it (spec/RelayedClose.tla JAck, ResetIsAbort)
+				j.abort(dst, abortOf(s.Err()))
 			}
 		}
 		j.unhold(err == nil, false)
