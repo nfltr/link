@@ -118,6 +118,9 @@ func (m *Mux) openChain(header []byte, c Chain) (*Session, error) {
 	if m.c.isGoingAway() {
 		return nil, ErrGoAway
 	}
+	if h := testHookOpenChecked.Load(); h != nil {
+		(*h)()
+	}
 	if c.Trace == (Trace{}) && m.c.chain() {
 		_, _ = rand.Read(c.Trace[:])
 	}
@@ -126,6 +129,12 @@ func (m *Mux) openChain(header []byte, c Chain) (*Session, error) {
 	for err == errSIDInUse { // the peer took it: a Conn picks its own ids (WIRE.md section 5)
 		sid = m.nextSID()
 		s, err = m.add(sid, header, c, false)
+	}
+	if err == net.ErrClosed && m.c.isGoingAway() {
+		// The peer's GOAWAY was read since the check above, then the
+		// connection's end (Serve stores the one before it closes the
+		// Mux): an Open after a drain fails ErrGoAway however it raced.
+		err = ErrGoAway
 	}
 	if err != nil {
 		return nil, err
@@ -1360,6 +1369,10 @@ func (s *Session) closeWrite(sync bool) (<-chan struct{}, error) {
 	}
 	return synced, nil
 }
+
+// testHookOpenChecked, set by a test, runs in openChain once it found
+// the connection not going away, before it adds the session.
+var testHookOpenChecked atomic.Pointer[func()]
 
 // testHookCloseWriteSent, set by a test, runs in closeWrite once its CLOSE
 // is buffered, before the session can be dropped.
