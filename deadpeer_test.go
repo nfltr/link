@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nfltr/link/internal/linkhook"
 )
 
 // partition relays between a and the returned conn until cut; then it
@@ -41,6 +43,9 @@ func partition(t *testing.T, a net.Conn) (net.Conn, func()) {
 				return
 			}
 		}
+	}
+	if f := linkhook.TraceRelay; f != nil {
+		f(a, x)
 	}
 	go pipe(a, x)
 	go pipe(x, a)

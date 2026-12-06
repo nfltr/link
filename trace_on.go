@@ -17,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/nfltr/link/internal/linkhook"
 )
 
 // Trace mode (go test -tags linktrace, LINKTRACE=<dir>) writes one JSON
@@ -205,7 +207,37 @@ func tracePair(local, remote net.Addr, dialer bool) string {
 	if dialer {
 		pair = local.String() + "-" + remote.String()
 	}
-	return strings.NewReplacer(":", "_", "/", "_", "[", "", "]", "").Replace(pair)
+	return traceRelayPair(strings.NewReplacer(":", "_", "/", "_", "[", "", "]", "").Replace(pair))
+}
+
+// traceRelays maps the pair of a test relay's dialed connection to the
+// pair of the one it relays (linkhook.TraceRelay), under traceMu: the
+// listener's Conn behind a relay names its file by the dialer's pair.
+var traceRelays = map[string]string{}
+
+func init() {
+	linkhook.TraceRelay = func(in, out net.Conn) {
+		from := tracePair(out.RemoteAddr(), out.LocalAddr(), false)
+		to := tracePair(in.LocalAddr(), in.RemoteAddr(), false)
+		traceMu.Lock()
+		defer traceMu.Unlock()
+		traceRelays[from] = to
+	}
+}
+
+// traceRelayPair is pair, or the pair a relay (several in a row) carries
+// it for.
+func traceRelayPair(pair string) string {
+	traceMu.Lock()
+	defer traceMu.Unlock()
+	for n := 0; n < 8; n++ {
+		to, ok := traceRelays[pair]
+		if !ok {
+			break
+		}
+		pair = to
+	}
+	return pair
 }
 
 // traceHold, set by a test, runs before each event's line is written, in

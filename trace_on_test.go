@@ -61,6 +61,25 @@ func TestTraceFileNamesEachPipe(t *testing.T) {
 	}
 }
 
+// TestTraceFileThroughARelay: a test's relay (partition, peerlinktest's
+// Proxy) puts two TCP connections between the dialer's Conn and the
+// listener's; both sides write the dialer's pair's file (TraceRelay).
+// Before, each side wrote a file of its own, half a trace, which
+// Trace.tla rejects (TestDeadPeerWorstCaseIdle, peerlink's
+// TestConformance).
+func TestTraceFileThroughARelay(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LINKTRACE", dir)
+	t.Setenv("LINKTRACE_GROW", dir)
+	c, s, _ := livePair(t, LivenessFast, nil, nil)
+	if c.credit.tr.path != s.credit.tr.path {
+		t.Fatalf("the two sides behind a relay write %q and %q", c.credit.tr.path, s.credit.tr.path)
+	}
+	if c.credit.gt.send != s.credit.gt.recv || c.credit.gt.recv != s.credit.gt.send {
+		t.Fatalf("the grow traces behind a relay: %+v and %+v", c.credit.gt, s.credit.gt)
+	}
+}
+
 // TestTraceUpWithoutAddresses: a connection over a net.Conn with no
 // addresses (a test's recorded bytes) is not traced in LINKTRACE's
 // or LINKTRACE_GROW directory, whose file names are the two addresses;

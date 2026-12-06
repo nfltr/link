@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nfltr/link/internal/linkhook"
 )
 
 // Proxy relays TCP connections to a target and injects the faults a Pair
@@ -97,6 +99,9 @@ func (p *Proxy) accept() {
 		p.mu.Lock()
 		p.conns = append(p.conns, a, b)
 		p.mu.Unlock()
+		if f := linkhook.TraceRelay; f != nil {
+			f(a, b)
+		}
 		var ended atomic.Int32 // both directions ended: close both
 		go p.pipe(b, a, &ended)
 		go p.pipe(a, b, &ended)
