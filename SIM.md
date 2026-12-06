@@ -77,6 +77,7 @@ The run then checks these invariants:
     make sim                          # 1M steps of TestSimMux and TestSimRelayed, 1000 TestSimPaths seeds, from seed 1
     make sim RUN=TestSimMux SEED=290 STEPS=1000 REPEAT=20
     make sim-ci                       # make ci's job: 1M steps each, seeds move daily
+    make sim-chainbound-long          # 100M steps of TestSimChainBound, 4 seed ranges at once (a CI slot, about 1 h)
     make sim-traces SEED=41           # 20 TestSimMux runs, each trace checked by TLC
 
 A failure prints its seed and the `make sim` line that runs it again.

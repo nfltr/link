@@ -60,6 +60,16 @@ sim:
 sim-ci:
 	@$(MAKE) --no-print-directory sim SEED=$$(( $$(date -u +%s) / 86400 * 1000000 )) STEPS=1000000 SIM_SECONDS=120
 
+# sim-chainbound-long: 100M steps of TestSimChainBound (the stalled-reader
+# bound with growing windows, README.md "Chaining") in 4 seed ranges at
+# once, from a first seed that moves daily; each range prints its seeds,
+# failures and the run nearest the bound.
+.PHONY: sim-chainbound-long
+sim-chainbound-long:
+	@b=$$(( $$(date -u +%s) / 86400 * 1000000 + 5000 )); cd peerlink && \
+	printf '%s\n' 0 1 2 3 | xargs -P 4 -I{} sh -c 'out=$$(LINKSIM_SEED=$$(( '"$$b"' + {} * 25000 )) LINKSIM_STEPS=$(CHAINBOUND_STEPS) go test -count=1 -timeout 110m -run "^TestSimChainBound$$" -v . 2>&1); st=$$?; printf "%s\n" "$$out" | grep -v "^=== RUN"; exit $$st'
+CHAINBOUND_STEPS ?= 25000000
+
 # sim-nightly: 10M steps of each scenario, from the seeds after sim-ci's.
 # sim-traces: TestSimMux's runs from SEED for TRACE_STEPS steps (1000 a
 # run) with -tags linktrace, each connection's trace checked against
