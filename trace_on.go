@@ -87,6 +87,10 @@ var (
 	traceFiles = map[string]*os.File{}
 )
 
+// traceMaxOpen bounds the trace files open at once: past it every one is
+// closed, and each reopens (appending) at its next line.
+const traceMaxOpen = 64
+
 // traceUp starts c's trace when LINKTRACE names a directory.
 func traceUp(c *Conn) {
 	path, dir := os.Getenv("LINKTRACE_FILE"), os.Getenv("LINKTRACE")
@@ -149,6 +153,12 @@ func traceWrite(path string, line map[string]any) {
 	traceMu.Lock()
 	defer traceMu.Unlock()
 	f := traceFiles[path]
+	if f == nil && len(traceFiles) >= traceMaxOpen {
+		for p, g := range traceFiles {
+			_ = g.Close()
+			delete(traceFiles, p)
+		}
+	}
 	if f == nil {
 		if f, err = os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil { // #nosec G304 -- the tester's LINKTRACE
 			panic(err)

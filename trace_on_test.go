@@ -7,6 +7,9 @@ package link
 
 import (
 	"net"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -30,13 +33,36 @@ func TestTraceFileNamesTheConnection(t *testing.T) {
 
 // TestTraceUpWithoutAddresses: a connection over a net.Conn with no
 // addresses (a test's recorded bytes) is not traced in LINKTRACE's
-// directory, whose file names are the two addresses; before, traceUp
-// panicked on the nil address.
+// or LINKTRACE_GROW directory, whose file names are the two addresses;
+// before, traceUp and traceGrowUp panicked on the nil address.
 func TestTraceUpWithoutAddresses(t *testing.T) {
 	t.Setenv("LINKTRACE", t.TempDir())
+	t.Setenv("LINKTRACE_GROW", t.TempDir())
 	c := &Conn{nc: bufConn{}, dialer: true, credit: &Credit{}}
 	traceUp(c)
-	if c.credit.tr != nil {
+	traceGrowUp(c)
+	if c.credit.tr != nil || c.credit.gt.recv != "" {
 		t.Fatal("a connection with no addresses is traced")
+	}
+}
+
+// TestTraceKeepsFewFilesOpen: a test with more sessions than the process
+// may open files (TestPoolMaxHoldsUnderConcurrentOpens: a read trace per
+// session) is traced whole; before, the recorder kept every trace file
+// open and failed with too many open files.
+func TestTraceKeepsFewFilesOpen(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 3 * traceMaxOpen {
+		traceWrite(filepath.Join(dir, strconv.Itoa(i%(2*traceMaxOpen))), map[string]any{"i": i})
+	}
+	traceMu.Lock()
+	open := len(traceFiles)
+	traceMu.Unlock()
+	if open > traceMaxOpen {
+		t.Fatalf("%d trace files open, want at most %d", open, traceMaxOpen)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "0"))
+	if err != nil || string(b) != "{\"i\":0}\n{\"i\":"+strconv.Itoa(2*traceMaxOpen)+"}\n" {
+		t.Fatalf("file 0 holds %q, %v: a line lost or out of order", b, err)
 	}
 }

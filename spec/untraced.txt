@@ -4,3 +4,5 @@
 # recorder on and each trace it writes is checked against its model.
 . TestDebugOffAddsNothing checks a default build's Session layout; -tags linktrace is no default build
 . TestCreditOpenMakesNoWakeChannel counts a default build's allocations; the recorder allocates its trace lines
+. TestSteadyStateAllocs counts a default build's allocations; the recorder allocates its trace lines
+. TestWriteToRecyclesReceivedBuffers measures a default build's allocations; the recorder allocates its trace lines
