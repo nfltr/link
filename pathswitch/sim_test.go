@@ -5,10 +5,14 @@ package pathswitch
 
 import (
 	"bytes"
+	"fmt"
+	"hash/fnv"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -21,7 +25,14 @@ import (
 // must finish (spec/DirectPath.tla: no loss, the session lives while a
 // path can be revived). LINKSIM_SEED, LINKSIM_STEPS (chunks in all) and
 // LINKSIM_RUN (chunks per seed) as link's simulator.
+//
+// Each seed runs in a synctest bubble on one P, as TestSimMux: before
+// each step the driver waits until every goroutine of the run is blocked,
+// so the step's choice sees the session settled, and the stalls and the
+// detach bound run on the bubble's clock. A seed replays its schedule
+// (TestSimPathsReplay holds it).
 func TestSimPaths(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	env := func(name string, def uint64) uint64 {
 		if v, err := strconv.ParseUint(os.Getenv(name), 10, 64); err == nil {
 			return v
@@ -35,7 +46,9 @@ func TestSimPaths(t *testing.T) {
 	start := time.Now()
 	seed := first
 	for done := uint64(0); done < total; done += per {
-		ok := t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) { simPaths(t, seed, int(per)) })
+		ok := t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { simPaths(t, seed, int(per)) })
+		})
 		if !ok && os.Getenv("LINKSIM_ALL") == "" {
 			t.Fatalf("seed %d failed; replay: cd pathswitch && LINKSIM_SEED=%d LINKSIM_STEPS=%d go test -run '^TestSimPaths$$' -count=1 .", seed, seed, per)
 		}
@@ -44,12 +57,33 @@ func TestSimPaths(t *testing.T) {
 	t.Logf("TestSimPaths: seeds %d..%d, %d chunks, in %v", first, seed-1, (seed-first)*per, time.Since(start).Round(time.Millisecond))
 }
 
-func simPaths(t *testing.T, seed uint64, chunks int) {
+// TestSimPathsReplay: two runs of each of 20 seeds from LINKSIM_SEED
+// log the same schedule hash (the events, the path and the bytes each end
+// retained at each step, what each end read): no wall clock or Go scheduling leaks into a run.
+func TestSimPathsReplay(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	first := uint64(1)
+	if v, err := strconv.ParseUint(os.Getenv("LINKSIM_SEED"), 10, 64); err == nil {
+		first = v
+	}
+	for seed := first; seed < first+20; seed++ {
+		var hs [2]uint64
+		for i := range hs {
+			synctest.Test(t, func(t *testing.T) { hs[i] = simPaths(t, seed, 40) })
+		}
+		if hs[0] != hs[1] {
+			t.Fatalf("seed %d: schedule hash %016x, then %016x on a replay: the run leaks nondeterminism", seed, hs[0], hs[1])
+		}
+	}
+}
+
+// simPaths runs one seed and returns its schedule hash.
+func simPaths(t *testing.T, seed uint64, chunks int) uint64 {
 	rng := rand.New(rand.NewPCG(seed, 0x7061746873))
 	h := newHarness(t, 64<<rng.IntN(6), true)
 	chunk := 1 + rng.IntN(64)
 	a, b := payload(chunks*chunk, seed), payload(rng.IntN(chunks*chunk+1), seed+1<<32)
-	var log []string
+	var log, paths []string // the events; the path and bytes retained each step saw
 	// The model's view of the paths (spec/DirectPath.tla): an event is
 	// taken only where the model allows it, so its trace is checkable.
 	dir := "none" // the direct path: none, probing, up, down
@@ -57,6 +91,8 @@ func simPaths(t *testing.T, seed uint64, chunks int) {
 	up := func(p string) bool { h.mu.Lock(); defer h.mu.Unlock(); return h.up[p] }
 	last := (len(a)+chunk-1)/chunk - 1
 	step := func(i int) {
+		synctest.Wait() // the last step's moves, accepts and deliveries settled
+		paths = append(paths, fmt.Sprint(h.c.Path(), retained(h.c), retained(h.s)))
 		if i == last || rng.IntN(3) != 0 {
 			return
 		}
@@ -150,8 +186,11 @@ func simPaths(t *testing.T, seed uint64, chunks int) {
 	case <-time.After(30 * time.Second):
 		t.Fatalf("seed %d: the transfer never ended; events %v", seed, log)
 	}
+	sh := fnv.New64a()
+	fmt.Fprintf(sh, "%q %q %d %v %d %v", log, paths, len(r.gs), r.es, len(r.gc), r.ec)
 	if !bytes.Equal(r.gs, a) || r.es != nil || !bytes.Equal(r.gc, b) || r.ec != nil {
-		t.Fatalf("seed %d: server read %d of %d bytes (%v, equal %v), client %d of %d (%v, equal %v); events %v", seed,
-			len(r.gs), len(a), r.es, bytes.HasPrefix(a, r.gs), len(r.gc), len(b), r.ec, bytes.HasPrefix(b, r.gc), log)
+		t.Fatalf("seed %d: server read %d of %d bytes (%v, equal %v), client %d of %d (%v, equal %v); schedule hash %016x; events %v", seed,
+			len(r.gs), len(a), r.es, bytes.HasPrefix(a, r.gs), len(r.gc), len(b), r.ec, bytes.HasPrefix(b, r.gc), sh.Sum64(), log)
 	}
+	return sh.Sum64()
 }

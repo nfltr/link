@@ -146,9 +146,9 @@ func (h *harness) onStreamEnd(uint64, error) {
 		return
 	}
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.held {
 		h.pending = true
-		h.mu.Unlock()
 		return
 	}
 	p := "direct"
@@ -159,8 +159,9 @@ func (h *harness) onStreamEnd(uint64, error) {
 			traceEnv(h.c, "Revive", "")
 		}
 	}
-	h.mu.Unlock()
-	h.move(p)
+	// the pick and the move under one hold: a path that died between
+	// them left the session with no stream (TestSimPaths seed 20793000409)
+	h.moveLocked(p)
 }
 
 // move opens the session on a new stream of path p (spec Open) and lets
@@ -168,6 +169,10 @@ func (h *harness) onStreamEnd(uint64, error) {
 func (h *harness) move(p string) uint64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.moveLocked(p)
+}
+
+func (h *harness) moveLocked(p string) uint64 {
 	if !h.up[p] {
 		return 0
 	}

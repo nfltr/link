@@ -97,9 +97,22 @@ in id order, not the map's, and the run's own loops do too: two passes of
 traced runs (`make sim-traces`, seed 1) 197 wrote the same trace byte for
 byte. The other 3 differ in the order of two steps at a drain's deadline
 (its timer and Drain's context fall due at the same instant).
-TestSimRelayed and TestSimPaths still interleave as Go schedules them: a
-failing seed there fails on some tries, not all (0 to 16 of 20 on the
-defects below), so `REPEAT` sets how many tries a replay gets.
+TestSimPaths runs each seed the same way: a bubble on one P, the driver
+waiting before each step until the session settled (a fallback's move, the
+acceptor's Attach), the stalls and the detach bound on the bubble's clock.
+Before that, a step's choice read the path while the fallback raced it,
+and the stalls ended on the wall clock, so one seed took different
+schedules: seed 20793000409 failed once in sim-ci on a Linux VM (both
+ends ErrDetached) and took 6 event lists and 1 failure in 2000 replays
+there (1 in 8000 more). The failure was the harness's: its fallback
+picked the direct path, a rebind killed it before the fallback's move,
+and the move gave up, leaving the session without a stream. The fallback
+now picks and moves under one hold. TestSimPathsReplay runs 20 seeds
+twice each and fails when a seed's schedule hash (its events, the path at
+each step, what each end read) differs. TestSimRelayed still interleaves
+as Go schedules it: a failing seed there fails on some tries, not all (0
+to 16 of 20 on the defects below), so `REPEAT` sets how many tries a
+replay gets.
 
 ## Defects it finds
 
