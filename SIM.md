@@ -77,7 +77,7 @@ The run then checks these invariants:
     make sim                          # 1M steps of TestSimMux, TestSimRelayed and TestSimChainBound, 1000 TestSimPaths seeds, from seed 1
     make sim RUN=TestSimMux SEED=290 STEPS=1000 REPEAT=20
     make sim-ci                       # make ci's job: 1M steps each, seeds move daily
-    make sim-chainbound-long          # 100M steps of TestSimChainBound, 4 seed ranges at once (a CI slot, about 1 h)
+    make sim-chainbound-long          # 100M steps of TestSimChainBound, 4 seed ranges at once (a CI slot, about 100 s)
     make sim-traces SEED=41           # 20 TestSimMux runs, each trace checked by TLC
 
 A failure prints its seed and the `make sim` line that runs it again.
@@ -97,9 +97,39 @@ in id order, not the map's, and the run's own loops do too: two passes of
 traced runs (`make sim-traces`, seed 1) 197 wrote the same trace byte for
 byte. The other 3 differ in the order of two steps at a drain's deadline
 (its timer and Drain's context fall due at the same instant).
-TestSimRelayed and TestSimPaths still interleave as Go schedules them: a
-failing seed there fails on some tries, not all (0 to 16 of 20 on the
-defects below), so `REPEAT` sets how many tries a replay gets.
+TestSimPaths runs each seed the same way: a bubble on one P, the driver
+waiting before each step until the session settled (a fallback's move, the
+acceptor's Attach), the stalls and the detach bound on the bubble's clock.
+Before that, a step's choice read the path while the fallback raced it,
+and the stalls ended on the wall clock, so one seed took different
+schedules: seed 20793000409 failed once in sim-ci on a Linux VM (both
+ends ErrDetached) and took 6 event lists and 1 failure in 2000 replays
+there (1 in 8000 more). The failure was the harness's: its fallback
+picked the direct path, a rebind killed it before the fallback's move,
+and the move gave up, leaving the session without a stream. The fallback
+now picks and moves under one hold. TestSimPathsReplay runs 20 seeds
+twice each and fails when a seed's schedule hash (its events, the path at
+each step, what each end read) differs. TestSimRelayed runs each seed the
+same way too: a bubble on one P, the driver waiting after each step until
+A, J and C settled, C's read pauses on a channel, not a sleep. Before
+that its goroutines interleaved as Go scheduled them, and a failing seed
+failed on some tries, not all (0 to 16 of 20 on the defects below).
+TestSimRelayedReplay runs 20 seeds twice each and fails when a seed's
+schedule hash (what C read and its error after each step, the run's
+outcome) differs; the earlier harness failed it 3 of 3 times. On 7a2b6fc
+(the reset-after-FIN defect below) the bubbled harness fails 13 of 200
+seeds, and each of 4 of them failed 20 of 20 tries with one hash.
+TestSimChainBound runs each seed the same way: a bubble on one P, the
+driver waiting after each step until the origin, the hops and the
+handshakes settled. Before that it yielded with runtime.Gosched, and a
+seed's run differed between tries: the witness's first failing seed was
+6, 8 or 21. TestSimChainBoundReplay runs 20 seeds twice each and fails
+when a seed's schedule hash (what the origin wrote after each step, the
+faults, the run's outcome) differs; the earlier harness failed it 3 of 3
+times. 1M steps now take about 3 s, not 12 s. On 7e4a356, 100M steps
+(`make sim-chainbound-long`, seeds 20793005000..20793104999) failed none
+in 100 s on a Linux VM; the nearest runs wrote exactly their bound
+(1 MiB of 1 MiB), none past it.
 
 ## Defects it finds
 
