@@ -82,3 +82,28 @@ copied in unchanged; the first one also needed the test hook its fix added
 |---|---|---|---|
 | an Open racing the peer's drain failed net.ErrClosed, not ErrGoAway (3d38eb7) | 1928587 (v0.14.4) | 14 of 2000 | 0 of 1000 |
 | a reset after the FIN reached the other end as a clean whole close (a90eef5) | 7a2b6fc | 12 of 200 | 0 of 1000 |
+
+## Traces
+
+`make sim-traces` records TestSimMux's runs with `-tags linktrace`. It
+checks each connection's trace against spec/Trace.tla, as `make
+spec-traces` does for the scripted tests. It is not in make ci yet: on
+seeds 1..40, Trace.tla rejected 28 traces at 17 kinds of step, all of them
+sessions crossing on one connection. Two kinds are understood:
+
+- an Open logged after its side logged the peer's GOAWAY. sendOpen checks
+  the GOAWAY and buffers the OPEN under one lock, ahead of the pong that
+  ends the peer's drain barrier, so the wire is right. The receive loop
+  logs the GOAWAY without that lock, and the Open is logged after its
+  check, so the two lines can come out in the wrong order: a recorder
+  ordering.
+- an Accept logged after the peer's whole close dropped the session.
+  Session.answer's ACCEPT goes out whatever the credit says
+  (credit_mbt_test.go names the case of an ABORT not yet sent), and the
+  peer ignores an ACCEPT for a session it forgot. Link.tla has no step
+  for it.
+
+The others (a Close, Forget or Accept after the session's Drop, an
+Acquire before the Accept is logged) are not yet sorted into recorder
+order or product. Until each is, a sim trace's rejection is a lead to
+follow, not a verdict.

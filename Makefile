@@ -57,6 +57,21 @@ sim:
 sim-ci:
 	@$(MAKE) --no-print-directory sim SEED=$$(( $$(date -u +%s) / 86400 * 1000000 )) STEPS=1000000 SIM_SECONDS=120
 
+# sim-nightly: 10M steps of each scenario, from the seeds after sim-ci's.
+# sim-traces: TestSimMux's runs from SEED for TRACE_STEPS steps with -tags
+# linktrace, each connection's trace checked against spec/Trace.tla (not in
+# make ci: SIM.md, "Traces", names the rejections still open).
+TRACE_STEPS ?= 20000
+.PHONY: sim-nightly sim-traces
+sim-nightly:
+	@$(MAKE) --no-print-directory sim SEED=$$(( $$(date -u +%s) / 86400 * 1000000 + 1000 )) STEPS=10000000
+sim-traces:
+	@d=$$(mktemp -d "$${TMPDIR:-/tmp}/sim-traces.XXXXXX") && LINKTRACE=$$d LINKSIM_SEED=$(SEED) LINKSIM_STEPS=$(TRACE_STEPS) go test -tags linktrace -count=1 -run '^TestSimMux$$' . && \
+	ok=0 && bad=0 && for f in "$$d"/*.ndjson; do \
+		if scripts/spec.sh trace "$$f" >"$$f.out" 2>&1; then ok=$$((ok + 1)); \
+		else bad=$$((bad + 1)); echo "sim-traces: $$(basename "$$f") REJECTED at line $$(grep -A1 'rejected at line' "$$f.out" | tail -1 | tr -dc 0-9)"; fi; \
+	done; echo "sim-traces: $$ok accepted, $$bad rejected; traces and TLC's output in $$d"; [ "$$bad" = 0 ]
+
 # test-under-load: PKGS with -count LOAD_COUNT (5) on a starved machine
 # (scripts/test-under-load.sh, the same file in link, relay and relay-core):
 # a test that waits a fixed time for what a busy machine does later fails
