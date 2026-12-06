@@ -22,7 +22,7 @@ traceVars == <<vars, l>>
 
 E == Log[l]
 
-Env == CWrite \/ CFin \/ ARecv \/ PFlush \/ AFin \/ Crash \/ Drain \/ Leave \/ PeerClose \/ ConnEnd
+EnvAny == PFlush \/ AFin \/ Crash \/ Drain \/ Leave \/ PeerClose \/ ConnEnd
 
 Step ==
     CASE E.ev = "Copy" -> Copy
@@ -35,6 +35,36 @@ Step ==
       [] OTHER -> Print(<<"unknown event", E>>, FALSE)
 
 TraceInit == Init /\ l = 1
+\* The unlogged steps only while the next line's step is not enabled, and
+\* the peer's reads (ARecv) only before a Synced or Lost line: the trace
+\* check is reachability of its end (no invariant), and any behaviour that
+\* reaches it can be reordered into one of these (LINKTRACE2; taken at any
+\* time, a 1254-line quiclink trace went past 300 s):
+\* - an unlogged step e before a line L enabled before it can go after L:
+\*   L's effect and e's commute (Copy and CloseWrite append to toA, which
+\*   ARecv pops; RRecv pops toR, which AFin and PFlush append to; Crash
+\*   comes before no line that needs up but Finish and Lost, which touch
+\*   neither queue), and no line disables an unlogged step a later line
+\*   needs (toA = <<>> for PeerClose: Copy and CloseWrite need d0 = "run",
+\*   which Leave, before PeerClose, needs not to be);
+\* - and e disables no line enabled before it but a CWrite's CloseWrite,
+\*   never enabled together (~cfin, cfin);
+\* - a client's write (CWrite) only before the Copy that takes it, its FIN
+\*   (CFin) only before CloseWrite: cw is read by Copy and CloseWrite (a
+\*   write never copied only disables CloseWrite), cfin by CWrite and
+\*   CloseWrite (all writes are copied before it); moved later each stays
+\*   enabled (CFin after every write; neither past Finish or Lost: Copy
+\*   and CloseWrite need d0 = "run");
+\* - ARecv's effects (toA, arcv, afin, ppong) are read only by PFlush (the
+\*   pong of a Synced line), PeerClose and ConnEnd (which only a Lost line
+\*   needs), and commute with every append to toA: it can wait for the gap
+\*   before the Synced or Lost line that needs it.
+Env ==
+    /\ l <= Len(Log) /\ ~ENABLED Step
+    /\ \/ EnvAny
+       \/ E.ev = "Copy" /\ CWrite
+       \/ E.ev = "CloseWrite" /\ CFin
+       \/ E.ev \in {"Synced", "Lost"} /\ ARecv
 TraceNext == (l <= Len(Log) /\ Step /\ l' = l + 1) \/ (Env /\ UNCHANGED l)
 
 \* Violated once every line was taken: the trace is a behaviour of Join.
