@@ -1,0 +1,7 @@
+{"ev":"Init","by":"","e":0,"n":64,"x":"64"}
+{"ev":"Lost","by":"","e":0,"n":0,"x":""}
+{"ev":"Die","by":"","e":0,"n":0,"x":"relay"}
+{"ev":"Revive","by":"","e":0,"n":0,"x":""}
+{"ev":"Open","by":"client","e":2,"n":0,"x":"relay"}
+{"ev":"Attach","by":"server","e":2,"n":0,"x":"refused"}
+{"ev":"TakeAbort","by":"client","e":2,"n":0,"x":""}

@@ -3205,9 +3205,16 @@ and `TestCloseReadDropsAndAcknowledges` traced: it is
 `ReadEOF` its `AppEOF`: `TestEndReadAfterMove` is
 traced). Not in the model:
 the ABORT a peer sends back on taking one (it ends the aborter's linger
-early), `Refuse` (no session: the trace has no server end). Fixtures
-`spec/traces/path-*` (`make spec-mutants`): three recorded runs accepted
-(`path-ok-read-after-reset`: R reads its taken bytes after the reset), an
+early). A server that lost the session (the harness's `lose`, logged
+`Lost`: its end's reset, `AbortBy`, whose ABORT dies with its stream)
+answers the client's OPEN through `Refuse`, logged as the server's
+`Attach` (`TestRefusedOpenResetsTheClient`); `Refuse` sends its ABORT
+with the stream's FIN, not a reset that loses it (the code before: the
+client opened stream after stream, `TestRefusedOpenEndsAtTheFirstStream`).
+Fixtures `spec/traces/path-*` (`make spec-mutants`): four recorded runs
+accepted (`path-ok-read-after-reset`: R reads its taken bytes after the
+reset; `path-ok-lost`), a client that resumes on a stream the lost
+server refused (`path-lost-resumes`), an
 END taken twice, data sent before the RESUME, a reset after the direction
 was clean (`path-abort-after-clean`: PIPEMATRIX defect 1, the code before), a Read after the end closed (`path-read-after-close`)
 and the END acknowledged with no read of it (`path-end-acked-unread`:

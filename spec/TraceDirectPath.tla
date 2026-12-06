@@ -36,6 +36,10 @@ Step ==
       [] E.ev = "NetChange" -> NetChange
       [] E.ev = "ReCheck" -> ReCheck
       [] E.ev = "Expire" -> Expire
+      \* the server lost the session (a restarted process, an acceptor that
+      \* knows it no more: pathswitch.Refuse answers its OPENs): its end's
+      \* reset, as AbortBy, whose ABORT dies with its stream
+      [] E.ev = "Lost" -> AbortBy(IF Dir = "c2a" THEN "R" ELSE "S")
       [] E.ev = "Open" -> (Fallback(E.x) \/ Move(E.x)) /\ Len(st') = E.e
       [] E.ev = "Abort" -> AbortBy(IF E.by = SEnd THEN "S" ELSE "R") \/ (E.by = REnd /\ RCloseReset)
       [] E.ev = "Write" -> IF E.by = SEnd THEN Write ELSE Skip

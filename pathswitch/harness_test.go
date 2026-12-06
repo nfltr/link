@@ -187,6 +187,7 @@ func (h *harness) accept(sv *memStream, p string) {
 		return
 	}
 	if h.refuse {
+		h.s.trace("Attach", "server", o.Epoch, o.rcvd, "refused") // the server's answer: its end is gone (lose)
 		Refuse(o)
 		return
 	}
@@ -198,6 +199,16 @@ func (h *harness) accept(sv *memStream, p string) {
 		h.t.Errorf("OPEN %d: token %x", o.Epoch, o.Token)
 	}
 	_ = h.s.Attach(o, p)
+}
+
+// lose: the server loses the session (its process restarted): its
+// acceptor refuses the client's streams (Refuse) from now on (spec
+// TraceDirectPath.tla Lost: its end's reset).
+func (h *harness) lose() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	traceEnv(h.c, "Lost", "")
+	h.refuse = true
 }
 
 // directUp: a candidate of the peer's, verified (spec Offer, Verify).

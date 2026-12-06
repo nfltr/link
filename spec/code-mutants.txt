@@ -268,6 +268,7 @@ new if c.sWait || c.nxt > c.sendable() {
 env TraceDirectPath.tla:Die a path stream the harness cuts
 env TraceDirectPath.tla:Expire the harness's detach timer firing
 env TraceDirectPath.tla:Init the recorder's first line, no step
+env TraceDirectPath.tla:Lost the harness makes the server lose the session (a restarted process)
 env TraceDirectPath.tla:NetChange the harness reports a network change
 env TraceDirectPath.tla:Offer the harness offers a direct path
 env TraceDirectPath.tla:Rebind the harness rebinds the client's address

@@ -310,7 +310,7 @@ func TestStaleEpochRefused(t *testing.T) {
 // is reset, not stuck.
 func TestRefusedOpenResetsTheClient(t *testing.T) {
 	h := newHarness(t, 64, true)
-	h.refuse = true
+	h.lose()
 	h.die("relay")
 	if _, err := io.ReadAll(h.c); !errors.Is(err, ErrReset) {
 		t.Fatalf("client read: %v, want ErrReset", err)
@@ -518,7 +518,7 @@ func TestCurrent(t *testing.T) {
 // the same way (TestRefusedOpenResetsTheClient's trace: 1230 OPENs).
 func TestRefusedOpenEndsAtTheFirstStream(t *testing.T) {
 	h := newHarness(t, 64, true)
-	h.refuse = true
+	h.lose()
 	h.die("relay")
 	if _, err := io.ReadAll(h.c); !errors.Is(err, ErrReset) {
 		t.Fatalf("client read: %v, want ErrReset", err)
