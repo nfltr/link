@@ -182,7 +182,14 @@ func TestPumpEndSeesPeerHalfClose(t *testing.T) {
 			_ = s.Close()
 		})
 	})
-	for range 2000 {
+	// Traced (-tags linktrace), 100 of the same round: the trace check is
+	// over every session at every line, and 2000 rounds' trace (36k lines,
+	// 2000 sessions) did not finish in 300 s.
+	rounds := 2000
+	if traceOn {
+		rounds = 100
+	}
+	for range rounds {
 		s, err := a.Open(context.Background(), nil)
 		if err != nil {
 			t.Fatal(err)
