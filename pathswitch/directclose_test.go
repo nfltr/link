@@ -295,13 +295,28 @@ func TestCloseSlowTailNotReset(t *testing.T) {
 	// (timer slack). Detach stays well above it and well below the tail:
 	// with 5 ms sleeps and Detach 300 ms a frame outlasted Detach under
 	// load and the Close reset (r97 link make ci).
-	h := newHarness(t, 256<<10, false)
+	//
+	// Traced (-tags linktrace), the same shape at a 512th of the bytes:
+	// spec/DirectPath.tla is one step per byte, and the full tail's trace
+	// (922k lines) never finished TLC's 300 s, the recorder's per-byte
+	// lock slowing the run past Detach besides. 512 bytes in 32-byte frames,
+	// each read 2 bytes at a time: 16 frames of 16 reads, as untraced.
+	size, chunk := 256<<10, 1<<10
+	if traced {
+		size, chunk = 512, 2
+	}
+	h := newHarness(t, size, false)
+	if traced {
+		h.c.mu.Lock()
+		h.c.maxData = 32
+		h.c.mu.Unlock()
+	}
 	h.c.cfg.Detach = time.Second
-	h.str[0].sv.r.set(func(p *pipe) { p.slow = 10 * time.Millisecond }) // 256 KiB take at least 2.6 s
-	if err := h.s.CloseWrite(); err != nil {                            // the peer sends nothing
+	h.str[0].sv.r.set(func(p *pipe) { p.slow, p.chunk = 10*time.Millisecond, chunk }) // the tail takes at least 2.6 s
+	if err := h.s.CloseWrite(); err != nil {                                          // the peer sends nothing
 		t.Fatal(err)
 	}
-	tail := payload(256<<10, 7)
+	tail := payload(size, 7)
 	if _, err := h.c.Write(tail); err != nil {
 		t.Fatal(err)
 	}

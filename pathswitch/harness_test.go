@@ -24,7 +24,8 @@ type pipe struct {
 	fin     bool
 	broken  bool
 	stalled bool
-	slow    time.Duration // each read takes at most 1 KiB, then waits this long: a slow path
+	slow    time.Duration // each read takes at most 1 KiB (chunk, if set), then waits this long: a slow path
+	chunk   int
 }
 
 func newPipe() *pipe { p := &pipe{}; p.cond = sync.NewCond(&p.mu); return p }
@@ -42,7 +43,11 @@ func (p *pipe) read(b []byte) (int, error) {
 		return 0, io.EOF
 	}
 	if p.slow > 0 {
-		b = b[:min(len(b), 1<<10)]
+		c := 1 << 10
+		if p.chunk > 0 {
+			c = p.chunk
+		}
+		b = b[:min(len(b), c)]
 		time.Sleep(p.slow)
 	}
 	n := copy(b, p.buf)

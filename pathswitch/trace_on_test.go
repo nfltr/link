@@ -19,6 +19,9 @@ import (
 // fills the window the same way.
 func tracedSize(n int) int { return n / 256 }
 
+// traced: the test binary records traces (-tags linktrace).
+const traced = true
+
 // TestTraceEndsAtOnce: a test's end ends its session's trace at both
 // ends at one line of the file, so that a frame one end sends after it
 // leaves no line at the other either. Ended one end at a time, the

@@ -41,6 +41,8 @@ type Conn struct {
 	grow   growth
 	client bool
 
+	maxData uint64 // a test's smaller DATA frames (under mu; 0: maxFrame)
+
 	mu   sync.Mutex
 	cond *sync.Cond
 	cur  *pstream
@@ -1003,6 +1005,9 @@ func (c *Conn) frame(ps *pstream, b []byte) ([]byte, bool) {
 		return appendCount(b, fEnd, c.hi), true
 	}
 	k := min(c.hi-c.nxt, maxFrame)
+	if c.maxData > 0 {
+		k = min(k, c.maxData)
+	}
 	off := c.nxt - c.acked
 	p1, p2 := c.buf.peek(int(off), int(k)) // #nosec G115 -- off+k <= hi-acked <= W, an int
 	b = append(appendData(b, p1, len(p1)+len(p2)), p2...)

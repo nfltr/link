@@ -242,6 +242,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `pathswitch.Conn.grow` | field | `DirectPath.tla`: Limited, NewW |
 | `pathswitch.Conn.heard` | field | `DirectPath.tla`: LingerOut |
 | `pathswitch.Conn.hi` | field | `DirectPath.tla`: hi |
+| `pathswitch.Conn.maxData` | field | none: a test's smaller DATA frames (TestCloseSlowTailNotReset traced), 0 in use |
 | `pathswitch.Conn.mu` | field | none: a lock, no protocol state |
 | `pathswitch.Conn.nxt` | field | `DirectPath.tla`: nxt |
 | `pathswitch.Conn.old` | field | `DirectPath.tla`: st |
