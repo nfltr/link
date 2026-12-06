@@ -129,12 +129,17 @@ MoreStep ==
       [] OTHER -> FALSE
 \* Conservation with the credit more holds.
 SumSeq(q) == LET F[i \in 0..Len(q)] == IF i = 0 THEN 0 ELSE F[i - 1] + q[i] IN F[Len(q)]
+\* (The data and window frames picked once per side, as Conservation's:
+\* a sum over the whole queue per session is O(sessions x queue) a state.)
 TraceConservation ==
-    \A p \in Sides, s \in Sids :
-        LET q == Peer(p) IN
+    \A p \in Sides :
+        LET q == Peer(p)
+            dp == SelectSeq(out[p], LAMBDA f : f.t = "data")
+            wq == SelectSeq(out[q], LAMBDA f : f.t = "win")
+        IN \A s \in Sids :
         (cr[p][s].on /\ cr[q][s].on /\ ~closed[p] /\ ~closed[q] /\ ~wshut[p] /\ ~wshut[q]) =>
-            cr[p][s].n + pend[p][s] + SumSeq(more[p][s]) + SumIn(out[p], "data", s)
-              + cr[q][s].held + gpend[q][s] + SumIn(out[q], "win", s) = Win[q]
+            cr[p][s].n + pend[p][s] + SumSeq(more[p][s]) + SumIn(dp, "data", s)
+              + cr[q][s].held + gpend[q][s] + SumIn(wq, "win", s) = Win[q]
 
 LinkStep ==
     CASE E.ev = "Up" -> UNCHANGED vars
