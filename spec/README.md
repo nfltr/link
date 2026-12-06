@@ -2365,6 +2365,15 @@ fast preset) and checks every connection's trace with `Trace.tla`, one TLC
 per trace. `TraceLog.tla` holds the parsed file: TLC evaluates an
 extended module's constants first, so the file is read once (defined in
 `Trace.tla` itself, it was read again for each reference, quadratic).
+A constant a checker's .cfg replaces with a definition over the trace
+(`Owner <- TraceOwner`) is evaluated again at each use, so each such
+`Trace*` definition only names a constant definition (`TraceOwnerV`),
+which TLC evaluates once: a trace of 1025 sessions went past 300 s on
+`Owner`'s lookups alone and takes 42 s (LINKTRACE2). A session's reads
+are checked in runs, not bytes (`scripts/read-squash.pl`):
+`SessionRead.tla` gives each byte an id, and a read trace of a few MB
+never finished; every read fixture keeps its verdict and the line it is
+rejected at, and `RTRACE_BYTES=1` checks byte by byte.
 The session reads (`LINKTRACE_READ`, `TraceSessionRead.tla`), credit's
 waiters (`LINKTRACE_WAIT`, `TraceCreditWaiters.tla`) and session writes
 (`LINKTRACE_WRITE`, `TraceSessionWrite.tla`) have recorders of their own,

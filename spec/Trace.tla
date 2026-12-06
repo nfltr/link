@@ -7,14 +7,23 @@
 EXTENDS TraceLog, Link, TLC
 
 \* Link's constants, from the trace.
-TraceSids == {Log[i].sid : i \in DOMAIN Log} \ {""}
+TraceSidsV == {Log[i].sid : i \in DOMAIN Log} \ {""}
 UpOf(p) == Log[CHOOSE i \in DOMAIN Log : Log[i].ev = "Up" /\ Log[i].side = p]
-TraceWin == [p \in Sides |-> UpOf(p).n]
-TraceChain == UpOf("d").held = 1
-TraceOwner == [s \in TraceSids |->
+TraceWinV == [p \in Sides |-> UpOf(p).n]
+TraceChainV == UpOf("d").held = 1
+TraceOwnerV == [s \in TraceSidsV |->
     IF \E i \in DOMAIN Log : Log[i].ev \in {"Open", "OpenWait"} /\ Log[i].sid = s
     THEN Log[CHOOSE i \in DOMAIN Log : Log[i].ev \in {"Open", "OpenWait"} /\ Log[i].sid = s].side
     ELSE "?"]
+
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceChain == TraceChainV
+TraceOwner == TraceOwnerV
+TraceSids == TraceSidsV
+TraceWin == TraceWinV
 
 VARIABLES l, more
 traceVars == <<vars, l, more>>

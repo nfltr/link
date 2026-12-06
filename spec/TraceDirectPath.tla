@@ -14,9 +14,16 @@ SEnd == IF Dir = "c2a" THEN "client" ELSE "server"
 REnd == IF Dir = "c2a" THEN "server" ELSE "client"
 Lines(ev, by) == {i \in DOMAIN Log : Log[i].ev = ev /\ Log[i].by = by}
 \* the bytes S wrote; END sendable only if the trace sends it
-TraceTotal == Cardinality(Lines("Write", SEnd)) + (IF Lines("SendEnd", SEnd) = {} THEN 1 ELSE 0)
-TraceW == Log[1].n
+TraceTotalV == Cardinality(Lines("Write", SEnd)) + (IF Lines("SendEnd", SEnd) = {} THEN 1 ELSE 0)
+TraceWV == Log[1].n
 TraceBig == Len(Log) + 1
+
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceTotal == TraceTotalV
+TraceW == TraceWV
 
 VARIABLE l
 

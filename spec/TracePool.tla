@@ -13,13 +13,24 @@ EXTENDS TraceLog, Pool, Sequences, TLC
 
 Lines(ev) == {i \in DOMAIN Log : Log[i].ev = ev}
 TraceConns == {Log[i].c : i \in {j \in Lines("Dial") : Log[j].c > 0}}
-TraceIds == TraceConns \cup {Cardinality(TraceConns) + 1}
-TraceOpens == {Log[i].o : i \in Lines("Start")}
-TraceMin == Log[1].n
-TraceMax == Log[1].c
-TraceCap == LET caps == {Log[i].n : i \in {j \in Lines("Dial") : Log[j].c > 0}}
+TraceIdsV == TraceConns \cup {Cardinality(TraceConns) + 1}
+TraceOpensV == {Log[i].o : i \in Lines("Start")}
+TraceMinV == Log[1].n
+TraceMaxV == Log[1].c
+TraceCapV == LET caps == {Log[i].n : i \in {j \in Lines("Dial") : Log[j].c > 0}}
             IN IF caps = {} THEN 1 ELSE CHOOSE x \in caps : \A y \in caps : y <= x
-TraceEnv == Len(Log) + 2 * Cardinality(TraceIds)
+TraceEnvV == Len(Log) + 2 * Cardinality(TraceIdsV)
+
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceCap == TraceCapV
+TraceEnv == TraceEnvV
+TraceIds == TraceIdsV
+TraceMax == TraceMaxV
+TraceMin == TraceMinV
+TraceOpens == TraceOpensV
 
 VARIABLE l
 

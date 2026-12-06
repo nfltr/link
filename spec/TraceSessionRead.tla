@@ -17,21 +17,32 @@ Grows == SelectSeq(Log, LAMBDA e : e.ev \in {"Push", "Append"})
 \* The trace's constants: its readers (WriteTo's are negative, Pump's -1),
 \* its slices, whether its copier is a Pump; with a Pump, WCopier is the
 \* WriteTo beside it, without, the second of two WriteTos.
-TraceReaders == {Log[i].r : i \in Lines({"Begin", "Refuse", "WTake", "WRefuse", "WEnd", "Pump", "PumpRefuse"})}
-TracePumps == Lines({"Pump", "PumpRefuse"}) # {}
+TraceReadersV == {Log[i].r : i \in Lines({"Begin", "Refuse", "WTake", "WRefuse", "WEnd", "Pump", "PumpRefuse"})}
+TracePumpsV == Lines({"Pump", "PumpRefuse"}) # {}
 PumpRs == {Log[i].r : i \in Lines({"Pump", "PumpRefuse"})}  \* Pump's: -1
 WRs == {Log[i].r : i \in Lines({"WTake", "WRefuse"})} \ PumpRs
 Largest(S) == CHOOSE r \in S : \A o \in S : r >= o
-TraceCopier == IF TracePumps THEN CHOOSE r \in PumpRs : TRUE ELSE IF WRs = {} THEN 0 ELSE Largest(WRs)
-TraceWCopier == IF WRs \ {TraceCopier} = {} THEN 0 ELSE Largest(WRs \ {TraceCopier})
-TraceSlices == Cardinality(Lines({"Push"}))
+TraceCopierV == IF TracePumpsV THEN CHOOSE r \in PumpRs : TRUE ELSE IF WRs = {} THEN 0 ELSE Largest(WRs)
+TraceWCopierV == IF WRs \ {TraceCopierV} = {} THEN 0 ELSE Largest(WRs \ {TraceCopierV})
+TraceSlicesV == Cardinality(Lines({"Push"}))
 \* byte b's slice: a Push or Append line carries the slices (s) and bytes
 \* (b) pushed so far, so no recursion over the trace (TLC's stack)
-TraceBytes == 1..(IF Grows = <<>> THEN 0 ELSE Grows[Len(Grows)].b)
-SliceOfF == [b \in TraceBytes |->
+TraceBytesV == 1..(IF Grows = <<>> THEN 0 ELSE Grows[Len(Grows)].b)
+SliceOfF == [b \in TraceBytesV |->
                LET i == CHOOSE i \in DOMAIN Grows : Grows[i].b - Grows[i].n < b /\ b <= Grows[i].b
                IN Grows[i].s]
 TraceSliceOf(b) == SliceOfF[b]
+
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceBytes == TraceBytesV
+TraceCopier == TraceCopierV
+TracePumps == TracePumpsV
+TraceReaders == TraceReadersV
+TraceSlices == TraceSlicesV
+TraceWCopier == TraceWCopierV
 
 VARIABLE l
 traceVars == <<vars, l>>

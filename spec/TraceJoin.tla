@@ -9,7 +9,13 @@
 (* is accepted when TLC reaches its end: TraceUnfinished violated.         *)
 EXTENDS TraceLog, Join, TLC, FiniteSets
 
-TraceN == Cardinality({i \in DOMAIN Log : Log[i].ev = "Copy"})
+TraceNV == Cardinality({i \in DOMAIN Log : Log[i].ev = "Copy"})
+
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceN == TraceNV
 
 VARIABLE l
 traceVars == <<vars, l>>

@@ -23,11 +23,19 @@
 EXTENDS TraceLog, AutoWindow, Integers, Sequences, TLC
 
 ASSUME Log[1].ev = "Up"
-TraceW0 == Log[1].n
-TraceMaxW == Log[1].max
+TraceW0V == Log[1].n
+TraceMaxWV == Log[1].max
 \* TypeOK's bound on a stream's bytes: TLC's largest integer (a test's
 \* streams are far shorter; the trace's own maximum costs a pass per state).
-TraceTotal == 2147483647
+TraceTotalV == 2147483647
+
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceMaxW == TraceMaxWV
+TraceTotal == TraceTotalV
+TraceW0 == TraceW0V
 
 VARIABLES l, lread
 
