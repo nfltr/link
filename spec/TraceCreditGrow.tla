@@ -179,8 +179,12 @@ TraceConservation == \A s \in Sids : live[s] /\ slive[s] =>
 \* (CreditGrow's Sum walks SUBSET Sids: a trace has dozens of sessions).
 RECURSIVE SumOf(_, _)
 SumOf(f, X) == IF X = {} THEN 0 ELSE LET x == CHOOSE y \in X : TRUE IN f[x] + SumOf(f, X \ {x})
-TraceGrownAccount == grown = SumOf([s \in Sids |-> IF live[s] THEN win[s] - W ELSE 0], Sids)
-TraceConnBound == SumOf([s \in Sids |-> IF live[s] THEN Unread(s) ELSE 0], Sids) <= Cardinality(Sids) * W + G
+\* Over the live sessions only (the others add 0): SumOf is quadratic in its
+\* set, and a trace of 1125 sessions (TestMuxHonoursConfigMaxSessions) took
+\* 358 s summing over every one at each state, 140 s now.
+LiveSids == {s \in Sids : live[s]}
+TraceGrownAccount == grown = SumOf([s \in LiveSids |-> win[s] - W], LiveSids)
+TraceConnBound == SumOf([s \in LiveSids |-> Unread(s)], LiveSids) <= Cardinality(Sids) * W + G
 
 \* The longest behaviour TLC found took every line.
 TraceAccepted ==
