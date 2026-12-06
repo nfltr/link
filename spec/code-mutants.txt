@@ -323,11 +323,10 @@ new NewCredit(cfg.Window, cfg.Window,
 
 mutant grow-block-every-time TraceCreditGrow.tla:Block
 dir .
-run .
+run ^TestMutGrowBlockedOncePerUpdate$
 file credit.go
 old block := c.grows && !s.bsent
 new block := c.grows
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant grow-blocked-no-budget TraceCreditGrow.tla:Blocked
 dir .
@@ -359,7 +358,7 @@ new win: c.peerWindow}
 
 mutant grow-read-grant-no-owed TraceCreditGrow.tla:Read
 dir .
-run .
+run ^TestMutGrowReadGrantCarriesGrowth$
 file credit.go
 old g := r + s.owed
 new g := r
@@ -380,11 +379,10 @@ new = cfg.WindowMax, 0
 
 mutant grow-win-keeps-bsent TraceCreditGrow.tla:Win
 dir .
-run .
+run ^TestMutGrowBlockedOncePerUpdate$
 file credit.go
 old \ts.bsent = false\n\ts.granted
 new \ts.granted
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant wait-check-no-debit TraceCreditWaiters.tla:Check
 dir .
@@ -395,7 +393,7 @@ new
 
 mutant wait-grant-not-added TraceCreditWaiters.tla:Grant
 dir .
-run .
+run ^TestMutWaitGrantAddsCredit$
 file credit.go
 old \ts.n += n\n\ts.bsent = false
 new \ts.bsent = false
@@ -561,29 +559,28 @@ new s.pend += 0
 
 mutant write-fire-not-past TraceSessionWrite.tla:Fire
 dir .
-run .
+run ^TestMutWriteDeadlineFiresWhileWaiting$
 file mux.go
 old \t\t\t\ts.wd.past.Store(true)
 new \t\t\t\ts.wd.past.Store(false)
 
 mutant write-grant-no-wake TraceSessionWrite.tla:Grant
 dir .
-run .
+run ^TestMutWriteGrantWakesSender$
 file credit.go
 old \ts.wakeAll()\n\tf := s.onGrant
 new \tf := s.onGrant
 
 mutant write-open-reuse-keeps-sender TraceSessionWrite.tla:Open
 dir .
-run .
+run ^TestMutWriteOpenReuseWakesSender$
 file credit.go
 old old.wakeAll()
 new _ = old
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant write-past-ignored TraceSessionWrite.tla:Past
 dir .
-run .
+run ^TestMutWritePastDeadlineNoCredit$
 file mux.go
 old if s.writePast(ws) {
 new if s.writePast(ws) && false {
@@ -604,7 +601,7 @@ new \tif false {\n\t\ts.wdCh = make(chan struct{})\n\t\tif traceOn {\n\t\t\ts.wr
 
 mutant write-wake-as-closed TraceSessionWrite.tla:Wake
 dir .
-run .
+run ^(TestMutWriteWakeIsStopped|TestMutWriteDeadlineFiresWhileWaiting)$
 file credit.go
 old \t\t\treturn false, true\n
 new \t\t\treturn false, false\n
@@ -1009,7 +1006,7 @@ new \tif !s.wrote.Load() {\n\t\treturn link.ErrReset
 
 mutant aw-read-opener-skips-answer TraceAutoWindow.tla:Read
 dir peerlink/quiclink
-run .
+run ^TestMutAutoWindowOpenerReadsAnswerFirst$
 file chain.go
 old \tif s.c.chain && !s.accepter {\n\t\tif err := s.answer(); err != nil {\n\t\t\treturn 0, err\n\t\t}\n\t}\n\tn, err := s.stream.Read(b)
 new \tif s.c.chain && s.accepter {\n\t\tif err := s.answer(); err != nil {\n\t\t\treturn 0, err\n\t\t}\n\t}\n\tn, err := s.stream.Read(b)
