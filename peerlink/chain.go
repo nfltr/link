@@ -579,6 +579,9 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 			// finish closes both; spec/JoinClose.tla TailDelivered,
 			// TestJoinWholeCloseDeliversTheTail, TestPeerWholeCloseDeliversTheTail)
 			now := !j.failed() && j.otherOver(i)
+			if traceOn {
+				traceWholeClose(j)
+			}
 			if traceOn && traceToClient(j, 1-i) {
 				traceJC(j, "D0Fail", "now", map[bool]int{true: 1, false: 0}[now])
 			}

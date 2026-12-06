@@ -79,6 +79,18 @@ func traceJC(j *joint, ev string, k string, v any) {
 	traceLine(j.tr.jcpath, map[string]any{"ev": ev, k: v})
 }
 
+// traceWholeClose: a write onto the session failed because its peer
+// closed it whole (cleanClose), which Join.tla leaves to JoinClose.tla
+// (LINKTRACE_JOIN): j's Join trace ends here.
+func traceWholeClose(j *joint) {
+	if j.tr == nil {
+		return
+	}
+	traceMu.Lock()
+	j.tr.path = ""
+	traceMu.Unlock()
+}
+
 // traceToClient reports whether direction i writes onto j's client.
 func traceToClient(j *joint, i int) bool {
 	return j.tr != nil && j.tr.jcpath != "" && 1-i == j.tr.client
