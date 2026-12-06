@@ -877,11 +877,10 @@ new \t\t\t// (dropped) ackEnd\n
 
 mutant hh-appread-ignores-hold TraceHopHold.tla:AppRead
 dir peerlink/quiclink
-run .
+run ^TestHeldEndIsNotAcknowledgedAtRead$
 file endack.go
 old \tif s.ends.held.Load() {
 new \tif false && s.ends.held.Load() {
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant hh-closed-whole-ignores-other TraceHopHold.tla:Closed
 dir peerlink
@@ -913,27 +912,24 @@ new \t// (dropped) syncing = false\n
 
 mutant eal-cut-drops-end-recheck TraceEndAckLeg.tla:Cut
 dir peerlink/quiclink
-run .
+run ^TestEndAckAnswerBeforeCutWins$
 file endack.go
 old \t\t\tselect {\n\t\t\tcase <-s.ends.end: // read before the connection's end (ErrTruth)\n\t\t\t\treturn s.endErr()\n\t\t\tdefault:\n\t\t\t}\n
 new 
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant eal-rclose-ignores-reset TraceEndAckLeg.tla:RClose
 dir peerlink/quiclink
-run .
+run ^TestEndAckCloseAfterResetSaysAbort$
 file endack.go
 old case ev == "RClose" && !s.reset.Load():
 new case ev == "RClose":
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant eal-rend-always-sent TraceEndAckLeg.tla:REnd
 dir peerlink/quiclink
-run .
+run ^TestEndAckReadEOFAfterAckSendsNoEnd$
 file endack.go
 old sent := !s.ends.acked
 new sent := true
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant eal-rfail-sends-clean TraceEndAckLeg.tla:RFail
 dir peerlink/quiclink
@@ -944,15 +940,14 @@ new s.ackWith(ev, ctlClean, ctlAbort)
 
 mutant eal-sclose-wrote-miscounted TraceEndAckLeg.tla:SClose
 dir peerlink/quiclink
-run .
+run ^TestEndAckWrittenByteIsNotEmpty$
 file chain.go
 old if n > 0 && !s.wrote.Load() {
 new if n > 1 && !s.wrote.Load() {
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant eal-sidle-never-idle TraceEndAckLeg.tla:SIdle
 dir peerlink/quiclink
-run .
+run ^TestEndAckMuteFarEndIdlesBounded$
 file endack.go
 old g := s.ends.grants.Load(); g != last {
 new g := s.ends.grants.Load(); g >= last {

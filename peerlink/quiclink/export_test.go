@@ -74,3 +74,30 @@ func AckFrequency(n *Node) *quic.AckFrequency { return n.qc.AckFrequency }
 
 // CongestionControl is the congestion controller n's connections use.
 func CongestionControl(n *Node) quic.CongestionControl { return n.qc.CongestionControl }
+
+// EndDoneForTest is closed once s's wait for its peer's end has its
+// answer (the peer's 'E' or 'A', endDone).
+func EndDoneForTest(s *Session) <-chan struct{} { return s.ends.end }
+
+// CloseConnForTest closes s's connection and returns its context's Done.
+func CloseConnForTest(s *Session) <-chan struct{} {
+	_ = s.c.q.CloseWithError(CodeDone, "test")
+	return s.c.q.Context().Done()
+}
+
+// MarkResetForTest is a Reset's first step (reset set) before its
+// failEnd: a concurrent Close's failEnd may run in between.
+func MarkResetForTest(s *Session) { s.reset.Store(true) }
+
+// ReadEOFAfterAckForTest is Read's io.EOF (readEOF) once a concurrent
+// Close's or Reset's final word (ackWith) took the acknowledgement first.
+func ReadEOFAfterAckForTest(s *Session) {
+	s.ends.ackMu.Lock()
+	s.ends.acked = true
+	s.ends.ackMu.Unlock()
+	s.readEOF()
+}
+
+// SameConnForTest reports whether x and y are on one connection (one
+// control stream).
+func SameConnForTest(x, y *Session) bool { return x.c == y.c }
