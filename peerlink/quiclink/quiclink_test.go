@@ -158,8 +158,9 @@ func TestConformance(t *testing.T) {
 	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
 		pc := listenUDP(t)
 		px := peerlinktest.NewUDPProxy(t, pc.LocalAddr().String())
-		b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: link.LivenessFast})
-		a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", px.Addr()), Liveness: link.LivenessFast})
+		l := peerlinktest.Liveness(t)
+		b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: l})
+		a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", px.Addr()), Liveness: l})
 		return peerlinktest.Pair{
 			A: a, B: b, AName: "a", BName: "b",
 			DeadAfter: a.DeadAfter(),
@@ -175,8 +176,9 @@ func TestConformanceReverse(t *testing.T) {
 	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
 		pc := listenUDP(t)
 		px := peerlinktest.NewUDPProxy(t, pc.LocalAddr().String())
-		a := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("a"), Liveness: link.LivenessFast})
-		b := mustNew(t, quiclink.Config{Dial: dialer("b", "a", px.Addr()), Connect: []string{"a"}, Liveness: link.LivenessFast})
+		l := peerlinktest.Liveness(t)
+		a := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("a"), Liveness: l})
+		b := mustNew(t, quiclink.Config{Dial: dialer("b", "a", px.Addr()), Connect: []string{"a"}, Liveness: l})
 		return peerlinktest.Pair{
 			A: a, B: b, AName: "a", BName: "b", Reverse: true,
 			DeadAfter: a.DeadAfter(),

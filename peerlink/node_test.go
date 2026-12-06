@@ -48,7 +48,7 @@ func nodes(t *testing.T, l link.Liveness, addr func(net.Listener) string, obs fu
 func TestConformance(t *testing.T) {
 	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
 		var px *peerlinktest.Proxy
-		a, b := nodes(t, link.LivenessFast, func(ln net.Listener) string {
+		a, b := nodes(t, peerlinktest.Liveness(t), func(ln net.Listener) string {
 			px = peerlinktest.NewProxy(t, ln.Addr().String())
 			return px.Addr()
 		}, nil)
@@ -96,7 +96,7 @@ func reverse(t *testing.T, l link.Liveness, pool link.PoolConfig, addr func(net.
 func TestConformanceReverse(t *testing.T) {
 	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
 		var px *peerlinktest.Proxy
-		a, b := reverse(t, link.LivenessFast, link.PoolConfig{}, func(ln net.Listener) string {
+		a, b := reverse(t, peerlinktest.Liveness(t), link.PoolConfig{}, func(ln net.Listener) string {
 			px = peerlinktest.NewProxy(t, ln.Addr().String())
 			return px.Addr()
 		}, nil, nil)
