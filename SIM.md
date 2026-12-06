@@ -77,7 +77,7 @@ The run then checks these invariants:
     make sim                          # 1M steps of TestSimMux, TestSimRelayed and TestSimChainBound, 1000 TestSimPaths seeds, from seed 1
     make sim RUN=TestSimMux SEED=290 STEPS=1000 REPEAT=20
     make sim-ci                       # make ci's job: 1M steps each, seeds move daily
-    make sim-chainbound-long          # 100M steps of TestSimChainBound, 4 seed ranges at once (a CI slot, about 1 h)
+    make sim-chainbound-long          # 100M steps of TestSimChainBound, 4 seed ranges at once (a CI slot, about 100 s)
     make sim-traces SEED=41           # 20 TestSimMux runs, each trace checked by TLC
 
 A failure prints its seed and the `make sim` line that runs it again.
@@ -126,7 +126,10 @@ seed's run differed between tries: the witness's first failing seed was
 6, 8 or 21. TestSimChainBoundReplay runs 20 seeds twice each and fails
 when a seed's schedule hash (what the origin wrote after each step, the
 faults, the run's outcome) differs; the earlier harness failed it 3 of 3
-times. 1M steps now take about 3 s, not 12 s.
+times. 1M steps now take about 3 s, not 12 s. On 7e4a356, 100M steps
+(`make sim-chainbound-long`, seeds 20793005000..20793104999) failed none
+in 100 s on a Linux VM; the nearest runs wrote exactly their bound
+(1 MiB of 1 MiB), none past it.
 
 ## Defects it finds
 
