@@ -1,0 +1,6 @@
+# The tests `make spec-traces` (scripts/spec.sh traces-all) does not run
+# traced, one per line: <package> <test> <why it cannot be traced>.
+# Every other test of link, peerlink and pathswitch runs with every
+# recorder on and each trace it writes is checked against its model.
+. TestDebugOffAddsNothing checks a default build's Session layout; -tags linktrace is no default build
+. TestCreditOpenMakesNoWakeChannel counts a default build's allocations; the recorder allocates its trace lines

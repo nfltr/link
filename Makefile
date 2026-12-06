@@ -204,7 +204,8 @@ hooks:
 
 # The TLA+ models (spec/README.md): the session protocol on its two
 # configurations, the Pool and keepAlive's liveness; spec-mutants: every bug put back is caught; spec-traces:
-# tests run with -tags linktrace, each trace checked against the model.
+# tests run with -tags linktrace, each trace checked against the model;
+# then every test traced (traces-all; spec/untraced.txt: the ones that cannot be, and why).
 # Java and tla2tools.jar: scripts/fetch-tla.sh (cached, sha256-pinned).
 .PHONY: spec spec-invariants spec-mutants spec-traces spec-nightly spec-nightly-wide
 spec:
@@ -215,11 +216,22 @@ spec:
 spec-invariants:
 	./scripts/spec.sh invariants
 
+# Then the code mutants (spec/code-mutants.txt): each spec action's code
+# with one condition changed; the tests must fail with every one in.
 spec-mutants: test-cicache test-fetch-tla
 	./scripts/spec.sh mutants
+	CODE_MUTANTS=1 go test -count=1 -parallel $${CODE_MUTANTS_PARALLEL:-4} -timeout 30m -run '^TestCodeMutants$$' -v . >$${TMPDIR:-/tmp}/code-mutants.out 2>&1; st=$$?; grep -E 'code_mutants_test.go:[0-9]+: (killed|SURVIVED|BROKEN|code mutants:)|^(ok|FAIL)' $${TMPDIR:-/tmp}/code-mutants.out; exit $$st
+
+# check-spec-map: every frame type, state constant and state field of the
+# code has a row in spec/STATEMAP.md naming the spec's action or variable
+# (spec_statemap_test.go), and every code mutant still applies.
+.PHONY: check-spec-map
+check-spec-map:
+	go test -count=1 -run '^(TestSpecStateMap|TestCodeMutantsApply|TestSpecWritesMapped|TestSpecTraceEventsMapped)$$' -v .
 
 spec-traces:
 	./scripts/spec.sh traces
+	./scripts/spec.sh traces-all
 
 # Early-exit pipes under pipefail (scripts/check-grepq.sh, a copy of
 # nfltr's, kept identical): `producer | grep -q` reads SIGPIPE (141) as "not

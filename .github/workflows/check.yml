@@ -39,6 +39,9 @@ jobs:
         with:
           path: ~/.cache/link-tla
           key: link-tla-${{ hashFiles('scripts/fetch-tla.sh') }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
       - run: make spec-mutants
   spec-invariants:
     if: github.event_name != 'schedule'
@@ -97,6 +100,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make check-spec-drift
+      - run: make check-spec-map
       - run: make check-grepq
       - run: make check-api
       - run: make check-soak

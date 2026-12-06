@@ -1374,6 +1374,92 @@ traces)
 	echo "$n traces, $bad rejected"
 	[ "$bad" = 0 ]
 	;;
+traces-all)
+	# Every test traced (spec/untraced.txt: the ones that cannot be, each
+	# with why): each package's test binary, built once with -tags
+	# linktrace, runs one test at a time with every recorder on, in a
+	# directory of its own, and each trace it wrote is checked against its
+	# model (the same checkers as above). Identical traces are checked once.
+	# A test failing under the tag, or a rejected trace, of a test not in
+	# spec/untraced.txt fails the run. TRACE_ALL_PKGS: the packages
+	# (default: link, peerlink, pathswitch); TRACE_ALL_RUN: a -run filter.
+	untraced() { # untraced PKG TEST: listed in spec/untraced.txt
+		grep -q "^$1 $2 " spec/untraced.txt
+	}
+	root=$PWD
+	all=$work/all
+	mkdir -p "$all"
+	: >"$all/jobs"
+	tfail=0
+	for pkg in ${TRACE_ALL_PKGS:-. ./peerlink pathswitch}; do
+		p=$(echo "$pkg" | tr ./ __)
+		mod=.
+		[ "$pkg" != pathswitch ] || mod=pathswitch
+		(cd "$mod" && GOWORK=off go test -tags linktrace -c -o "$all/$p.test" "$([ "$mod" = . ] && echo "$pkg" || echo .)") || exit 1
+		dir=$root/$pkg
+		[ "$mod" = . ] || dir=$root/$mod
+		for t in $(cd "$dir" && "$all/$p.test" -test.list "${TRACE_ALL_RUN:-.}" | grep -E '^(Test|Example)'); do
+			untraced "$pkg" "$t" && continue
+			d=$all/$p/$t
+			mkdir -p "$d/c" "$d/r" "$d/w" "$d/j" "$d/rc" "$d/g" "$d/sw" "$d/hh"
+			if ! (cd "$dir" && LINKTRACE=$d/c LINKTRACE_READ=$d/r LINKTRACE_WAIT=$d/w LINKTRACE_JOIN=$d/j \
+				LINKTRACE_RELAYED=$d/rc LINKTRACE_GROW=$d/g LINKTRACE_WRITE=$d/sw LINKTRACE_HOPHOLD=$d/hh \
+				"$all/$p.test" -test.run "^$t\$" -test.count=1 -test.timeout=5m >"$d/test.out" 2>&1); then
+				tfail=$((tfail + 1))
+				echo "$pkg $t: FAILS with -tags linktrace (add it to spec/untraced.txt with why, or fix the recorder):"
+				grep -E -- '--- FAIL|panic:|_test.go:[0-9]+' "$d/test.out" | head -5
+				continue
+			fi
+			for f in "$d"/c/*; do
+				[ -s "$f" ] || continue
+				case $f in
+				*.out | *.cfg) ;;
+				*.ndjson.live) for s in d l; do grep -q "\"side\":\"$s\"" "$f" && echo "live $s $f"; done ;;
+				*/pool-*.ndjson) echo "ptrace - $f" ;;
+				*/join-*.ndjson) echo "jtrace - $f" ;;
+				*.ndjson) if [ "$mod" = pathswitch ]; then echo "dtrace c2a $f" && echo "dtrace a2c $f"; else echo "trace - $f"; fi ;;
+				esac
+			done >>"$all/jobs"
+			for k in r:rtrace w:wtrace j:jctrace rc:rctrace g:gtrace sw:swtrace hh:hhtrace; do
+				for f in "$d/${k%%:*}"/*.ndjson; do
+					[ -s "$f" ] && echo "${k#*:} - $f"
+				done
+			done >>"$all/jobs"
+		done
+	done
+	# One check per distinct (checker, argument, content).
+	while read -r c a f; do
+		echo "$c $a $(cksum <"$f" | tr ' ' _) $f"
+	done <"$all/jobs" | sort -k1,3 >"$all/keyed"
+	awk '$1" "$2" "$3 != k { k = $1" "$2" "$3; print }' "$all/keyed" >"$all/uniq"
+	echo "traces-all: $(wc -l <"$all/jobs" | tr -d ' ') traces of $(ls -d "$all"/*/*/ 2>/dev/null | wc -l | tr -d ' ') tests, $(wc -l <"$all/uniq" | tr -d ' ') distinct; $tfail tests fail traced"
+	m=0
+	mkdir -p "$all/u"
+	while read -r c a k f; do
+		m=$((m + 1))
+		o=$all/check-$m
+		u=$all/u/u$m-$(basename "$f") # checkers name their files by the trace's
+		cp "$f" "$u"
+		(
+			export TLC_JVMS="${TLC_WORKERS:-4}" TLC_WORKERS=1
+			jw=$o.w
+			mkdir -p "$jw"
+			if [ "$a" = - ]; then $c "$u"; else $c "$u" "$a"; fi >"$o.out" 2>&1 || echo "$c $a $k" >"$o.bad"
+		) &
+		[ $((m % ${TLC_WORKERS:-4})) != 0 ] || wait
+	done <"$all/uniq"
+	wait
+	cat "$all"/check-*.bad 2>/dev/null >"$all/bad" || :
+	bad=0
+	while read -r c a k f; do
+		grep -q "^$c $a $k\$" "$all/bad" || continue
+		bad=$((bad + 1))
+		t=${f#"$all"/}
+		echo "REJECTED ($c $a): ${t%%/*} $(echo "$t" | cut -d/ -f2) $(basename "$f")"
+	done <"$all/keyed"
+	echo "traces-all: $bad traces rejected, $tfail tests failing traced"
+	[ "$bad" = 0 ] && [ "$tfail" = 0 ]
+	;;
 behaviours)
 	# Behaviours for the model-based tests (spec/README.md "Model-based
 	# tests"): TLC -simulate walks, MBT_NUM (default 4) per configuration,
@@ -1453,7 +1539,7 @@ awtrace)
 	awtrace "$2"
 	;;
 *)
-	echo "usage: spec.sh check|invariants|nightly|mutants|traces|trace FILE" >&2
+	echo "usage: spec.sh check|invariants|nightly|mutants|traces|traces-all|trace FILE" >&2
 	exit 2
 	;;
 esac
