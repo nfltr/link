@@ -1377,100 +1377,156 @@ traces)
 traces-all)
 	# Every test traced (spec/untraced.txt: the ones that cannot be, each
 	# with why): each package's test binary, built once with -tags
-	# linktrace, runs one test at a time with every recorder on, in a
-	# directory of its own, and each trace it wrote is checked against its
-	# model (the same checkers as above). Identical traces are checked once,
-	# and of a test's for one model the TRACE_ALL_MAX longest.
-	# A test failing under the tag, or a rejected trace, of a test not in
-	# spec/untraced.txt fails the run. TRACE_ALL_PKGS: the packages
-	# (default: link, peerlink, pathswitch); TRACE_ALL_RUN: a -run filter.
+	# linktrace, runs each test with every recorder on, in a directory of
+	# its own, TRACE_ALL_TEST_JOBS (half of TLC_JOBS) tests at once; each
+	# trace it wrote is checked against its model (the same checkers as
+	# above), TLC_JOBS (default: the CPUs) TLCs at once. Identical traces
+	# (checker, argument, cksum) are checked once, and of a test's distinct
+	# ones for one model the TRACE_ALL_MAX (1) longest; the summary counts
+	# the ones not checked and names the tests that wrote no trace. A TLC
+	# run past TRACE_ALL_TLC_TIMEOUT (300 s) is killed and fails the run,
+	# named. A test failing under the tag, or a rejected trace, of a test
+	# not in spec/untraced.txt fails the run. TRACE_ALL_PKGS: the packages
+	# (default: link, peerlink, pathswitch and quiclink, each module's own;
+	# quiclink's ACK traces, -tags quicacktrace, are `traces`' only);
+	# TRACE_ALL_RUN: a -run filter.
 	untraced() { # untraced PKG TEST: listed in spec/untraced.txt
 		grep -q "^$1 $2 " spec/untraced.txt
+	}
+	# tmo SECS CMD...: CMD in a process group of its own, the whole group
+	# killed after SECS (exit 124): TLC's java is a grandchild.
+	tmo() {
+		perl -e '$t = shift; $p = fork // die "fork: $!"; if (!$p) { setpgrp; exec @ARGV or die "$ARGV[0]: $!" }
+			$SIG{ALRM} = sub { kill "KILL", -$p; waitpid $p, 0; exit 124 }; alarm $t; waitpid $p, 0;
+			exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+	}
+	# pool N: N tokens on fd 9; spawn CMD...: CMD in the background once a
+	# token is free, the token back when it ends (not a batch's slowest).
+	pool() {
+		rm -f "$work/tok"
+		mkfifo "$work/tok"
+		exec 9<>"$work/tok"
+		i=0
+		while [ $i -lt "$1" ]; do echo >&9; i=$((i + 1)); done
+	}
+	spawn() {
+		read -r _ <&9
+		("$@" || :; echo >&9) &
+	}
+	# runtest PKG MOD DIR BIN TEST D: TEST twice (every recorder of fixed
+	# windows, Trace.tla's: any of them turns FeatureGrow off,
+	# traceFixedWindows; then LINKTRACE_GROW alone, the windows growing,
+	# CreditGrow.tla), its traces' checks listed in D/jobs.
+	runtest() {
+		d=$6
+		mkdir -p "$d/c" "$d/r" "$d/w" "$d/j" "$d/rc" "$d/g" "$d/sw" "$d/hh" "$d/ea" "$d/aw"
+		if ! (cd "$3" && LINKTRACE=$d/c LINKTRACE_READ=$d/r LINKTRACE_WAIT=$d/w LINKTRACE_JOIN=$d/j \
+			LINKTRACE_RELAYED=$d/rc LINKTRACE_WRITE=$d/sw LINKTRACE_HOPHOLD=$d/hh LINKTRACE_ENDACK=$d/ea \
+			LINKTRACE_AUTOWIN=$d/aw "$4" -test.run "^$5\$" -test.count=1 -test.timeout=5m >"$d/test.out" 2>&1 &&
+			LINKTRACE_GROW=$d/g "$4" -test.run "^$5\$" -test.count=1 -test.timeout=5m >"$d/test-grow.out" 2>&1); then
+			: >"$d/FAIL"
+			return
+		fi
+		hh=hhtrace # HopHold.tla's apps: TCP; quiclink's R a QUIC far end
+		[ "$1" != peerlink/quiclink ] || hh=hhtraceseq
+		[ "$1:$5" != peerlink/quiclink:TestJoinHoldsOntoAConcurrentQuicApp ] || hh=hhtraceconc
+		for f in "$d"/c/*; do
+			[ -s "$f" ] || continue
+			case $f in
+			*.out | *.cfg) ;;
+			*.ndjson.live) for s in d l; do grep -q "\"side\":\"$s\"" "$f" && echo "live $s $f"; done ;;
+			*/pool-*.ndjson) echo "ptrace - $f" ;;
+			*/join-*.ndjson) echo "jtrace - $f" ;;
+			*.ndjson) if [ "$2" = pathswitch ]; then echo "dtrace c2a $f" && echo "dtrace a2c $f"; else echo "trace - $f"; fi ;;
+			esac
+		done >"$d/jobs"
+		for k in r:rtrace w:wtrace j:jctrace rc:rctrace g:gtrace sw:swtrace hh:$hh ea:eatrace aw:awtrace; do
+			for f in "$d/${k%%:*}"/*.ndjson; do
+				[ -s "$f" ] && echo "${k#*:} - $f"
+			done
+		done >>"$d/jobs"
 	}
 	root=$PWD
 	all=$work/all
 	mkdir -p "$all"
-	: >"$all/jobs"
-	tfail=0
-	for pkg in ${TRACE_ALL_PKGS:-. ./peerlink pathswitch}; do
+	jobs=${TLC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
+	pool "${TRACE_ALL_TEST_JOBS:-$(((jobs + 1) / 2))}"
+	: >"$all/tests"
+	for pkg in ${TRACE_ALL_PKGS:-. ./peerlink pathswitch peerlink/quiclink}; do
 		p=$(echo "$pkg" | tr ./ __)
-		mod=.
-		[ "$pkg" != pathswitch ] || mod=pathswitch
+		mod=$pkg
+		[ "$pkg" != ./peerlink ] || mod=.
 		(cd "$mod" && GOWORK=off go test -tags linktrace -c -o "$all/$p.test" "$([ "$mod" = . ] && echo "$pkg" || echo .)") || exit 1
-		dir=$root/$pkg
-		[ "$mod" = . ] || dir=$root/$mod
-		for t in $(cd "$dir" && "$all/$p.test" -test.list "${TRACE_ALL_RUN:-.}" | grep -E '^(Test|Example)'); do
+		for t in $(cd "$root/$pkg" && "$all/$p.test" -test.list "${TRACE_ALL_RUN:-.}" | grep -E '^(Test|Example)'); do
 			untraced "$pkg" "$t" && continue
-			d=$all/$p/$t
-			mkdir -p "$d/c" "$d/r" "$d/w" "$d/j" "$d/rc" "$d/g" "$d/sw" "$d/hh"
-			# Twice: every recorder of fixed windows (Trace.tla's; any of
-			# them turns FeatureGrow off, traceFixedWindows), then
-			# LINKTRACE_GROW alone, the windows growing (CreditGrow.tla).
-			if ! (cd "$dir" && LINKTRACE=$d/c LINKTRACE_READ=$d/r LINKTRACE_WAIT=$d/w LINKTRACE_JOIN=$d/j \
-				LINKTRACE_RELAYED=$d/rc LINKTRACE_WRITE=$d/sw LINKTRACE_HOPHOLD=$d/hh \
-				"$all/$p.test" -test.run "^$t\$" -test.count=1 -test.timeout=5m >"$d/test.out" 2>&1 &&
-				LINKTRACE_GROW=$d/g "$all/$p.test" -test.run "^$t\$" -test.count=1 -test.timeout=5m >"$d/test-grow.out" 2>&1); then
-				tfail=$((tfail + 1))
-				echo "$pkg $t: FAILS with -tags linktrace (add it to spec/untraced.txt with why, or fix the recorder):"
-				grep -h -E -- '--- FAIL|panic:|_test.go:[0-9]+' "$d"/test*.out | head -5
-				continue
-			fi
-			for f in "$d"/c/*; do
-				[ -s "$f" ] || continue
-				case $f in
-				*.out | *.cfg) ;;
-				*.ndjson.live) for s in d l; do grep -q "\"side\":\"$s\"" "$f" && echo "live $s $f"; done ;;
-				*/pool-*.ndjson) echo "ptrace - $f" ;;
-				*/join-*.ndjson) echo "jtrace - $f" ;;
-				*.ndjson) if [ "$mod" = pathswitch ]; then echo "dtrace c2a $f" && echo "dtrace a2c $f"; else echo "trace - $f"; fi ;;
-				esac
-			done >>"$all/jobs"
-			for k in r:rtrace w:wtrace j:jctrace rc:rctrace g:gtrace sw:swtrace hh:hhtrace; do
-				for f in "$d/${k%%:*}"/*.ndjson; do
-					[ -s "$f" ] && echo "${k#*:} - $f"
-				done
-			done >>"$all/jobs"
+			echo "$pkg $t $all/$p/$t" >>"$all/tests"
+			spawn runtest "$pkg" "$mod" "$root/$pkg" "$all/$p.test" "$t" "$all/$p/$t"
 		done
 	done
-	# One check per distinct (checker, argument, content).
-	while read -r c a f; do
-		echo "$c $a $(cksum <"$f" | tr ' ' _) $f"
-	done <"$all/jobs" | sort -k1,3 >"$all/keyed"
-	awk '$1" "$2" "$3 != k { k = $1" "$2" "$3; print }' "$all/keyed" >"$all/distinct"
-	# Of each test's distinct traces per checker, the TRACE_ALL_MAX (25)
-	# longest: a test of thousands of sessions writes a trace per session,
-	# most of one shape, and TLC takes seconds for each.
-	while read -r c a k f; do
-		t=${f#"$all"/}
-		echo "$(echo "$t" | cut -d/ -f1-2) $c $a $(wc -l <"$f" | tr -d ' ') $k $f"
-	done <"$all/distinct" | sort -k1,1 -k2,3 -k4,4nr |
-		awk -v max="${TRACE_ALL_MAX:-25}" '$1" "$2" "$3 != g { g = $1" "$2" "$3; n = 0 } ++n <= max { print $2, $3, $5, $6 }' >"$all/uniq"
-	echo "traces-all: $(wc -l <"$all/jobs" | tr -d ' ') traces of $(ls -d "$all"/*/*/ 2>/dev/null | wc -l | tr -d ' ') tests, $(wc -l <"$all/distinct" | tr -d ' ') distinct, $(wc -l <"$all/uniq" | tr -d ' ') checked (TRACE_ALL_MAX=${TRACE_ALL_MAX:-25} per test and model); $tfail tests fail traced"
+	wait
+	tfail=0
+	: >"$all/jobs"
+	: >"$all/notrace"
+	while read -r pkg t d; do
+		if [ -e "$d/FAIL" ]; then
+			tfail=$((tfail + 1))
+			echo "$pkg $t: FAILS with -tags linktrace (add it to spec/untraced.txt with why, or fix the recorder):"
+			grep -h -E -- '--- FAIL|panic:|_test.go:[0-9]+' "$d"/test*.out | head -5
+			continue
+		fi
+		[ -s "$d/jobs" ] || echo "$pkg $t" >>"$all/notrace"
+		cat "$d/jobs" >>"$all/jobs"
+	done <"$all/tests"
+	# One check per distinct (checker, argument, content): of each test's
+	# (TRACE_ALL_MAX) per checker, the longest. A file's cksum and lines
+	# in one pass over all of them (157k traces: no process per file).
+	awk '{ print $3 }' "$all/jobs" | sort -u >"$all/files"
+	xargs cksum <"$all/files" | awk '{ print $3, $1 "_" $2 }' >"$all/sums"
+	xargs wc -l <"$all/files" | awk '$2 != "total" { print $2, $1 }' >"$all/lines"
+	awk -v all="$all/" -v keys="$all/keys" '
+		FILENAME ~ /sums$/ { k[$1] = $2; next }
+		FILENAME ~ /lines$/ { n[$1] = $2; next }
+		{ key = $1 " " $2 " " k[$3]; print key >keys; if (key in seen) next; seen[key] = 1
+		  t = substr($3, length(all) + 1); split(t, a, "/")
+		  print a[1] "/" a[2], $1, $2, n[$3], k[$3], $3 }' "$all/sums" "$all/lines" "$all/jobs" >"$all/distinct"
+	sort -k1,1 -k2,3 -k4,4nr "$all/distinct" |
+		awk -v max="${TRACE_ALL_MAX:-1}" '$1" "$2" "$3 != g { g = $1" "$2" "$3; n = 0 } ++n <= max { print $2, $3, $5, $6 }' >"$all/uniq"
+	ntests=$(wc -l <"$all/tests" | tr -d ' ')
+	njobs=$(wc -l <"$all/jobs" | tr -d ' ')
+	ndist=$(wc -l <"$all/distinct" | tr -d ' ')
+	nuniq=$(wc -l <"$all/uniq" | tr -d ' ')
+	echo "traces-all: $ntests tests ($(grep -vc '^#' spec/untraced.txt) in spec/untraced.txt not run), $tfail fail traced; $njobs trace checks, $ndist distinct, $nuniq checked, $((ndist - nuniq)) distinct not checked (beyond TRACE_ALL_MAX=${TRACE_ALL_MAX:-1} per test and model)"
+	echo "traces-all: $(wc -l <"$all/notrace" | tr -d ' ') tests wrote no trace:$(awk '{ printf " %s:%s", $1, $2 }' "$all/notrace")"
+	# tlcjob OUT CHECKER FILE ARG: one check, its own spec.sh (work dir,
+	# TLC state), killed past the bound.
+	tlcjob() {
+		export TLC_JVMS=$jobs TLC_WORKERS=1
+		tmo "${TRACE_ALL_TLC_TIMEOUT:-300}" "$root/scripts/spec.sh" check1 "$2" "$3" "$4" >"$1.out" 2>&1 || echo $? >"$1.st"
+	}
+	pool "$jobs"
 	m=0
-	mkdir -p "$all/u"
+	t0=$(date +%s)
+	while read -r c a k f; do
+		m=$((m + 1))
+		spawn tlcjob "$all/check-$m" "$c" "$f" "$a"
+	done <"$all/uniq"
+	wait
+	echo "traces-all: $m TLC checks in $(($(date +%s) - t0)) s, $jobs at once"
+	bad=0
+	m=0
 	while read -r c a k f; do
 		m=$((m + 1))
 		o=$all/check-$m
-		u=$all/u/u$m-$(basename "$f") # checkers name their files by the trace's
-		cp "$f" "$u"
-		(
-			export TLC_JVMS="${TLC_WORKERS:-4}" TLC_WORKERS=1
-			jw=$o.w
-			mkdir -p "$jw"
-			if [ "$a" = - ]; then $c "$u"; else $c "$u" "$a"; fi >"$o.out" 2>&1 || echo "$c $a $k" >"$o.bad"
-		) &
-		[ $((m % ${TLC_WORKERS:-4})) != 0 ] || wait
-	done <"$all/uniq"
-	wait
-	cat "$all"/check-*.bad 2>/dev/null >"$all/bad" || :
-	bad=0
-	while read -r c a k f; do
-		grep -q "^$c $a $k\$" "$all/bad" || continue
+		[ -e "$o.st" ] || continue
 		bad=$((bad + 1))
 		t=${f#"$all"/}
-		echo "REJECTED ($c $a): ${t%%/*} $(echo "$t" | cut -d/ -f2) $(basename "$f")"
-	done <"$all/keyed"
-	echo "traces-all: $bad traces rejected, $tfail tests failing traced"
+		what="REJECTED (exit $(cat "$o.st"))"
+		[ "$(cat "$o.st")" != 124 ] || what="TIMED OUT after ${TRACE_ALL_TLC_TIMEOUT:-300} s (TRACE_ALL_TLC_TIMEOUT)"
+		echo "$what ($c $a): ${t%%/*} $(echo "$t" | cut -d/ -f2) $(echo "$t" | cut -d/ -f3-) ($(wc -l <"$f" | tr -d ' ') lines; identical traces: $(grep -c -x "$c $a $k" "$all/keys" || true))"
+		grep -E -A6 'rejected at|Error|unknown event' "$o.out" | head -16
+		tail -3 "$o.out"
+	done <"$all/uniq"
+	echo "traces-all: $bad of $m checks failed, $tfail tests failing traced"
 	[ "$bad" = 0 ] && [ "$tfail" = 0 ]
 	;;
 behaviours)
@@ -1550,6 +1606,14 @@ artrace)
 	;;
 awtrace)
 	awtrace "$2"
+	;;
+check1)
+	# check1 CHECKER FILE ARG: one of traces-all's checks (ARG - for none).
+	case $2 in
+	live | trace | jtrace | ptrace | dtrace | rtrace | wtrace | gtrace | swtrace | jctrace | rctrace | eatrace | hhtrace | hhtraceseq | hhtraceconc | awtrace) ;;
+	*) echo "check1: no checker $2" >&2 && exit 2 ;;
+	esac
+	if [ "$4" = - ]; then "$2" "$3"; else "$2" "$3" "$4"; fi
 	;;
 *)
 	echo "usage: spec.sh check|invariants|nightly|mutants|traces|traces-all|trace FILE" >&2

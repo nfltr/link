@@ -274,7 +274,7 @@ check-spec-map:
 
 spec-traces:
 	./scripts/spec.sh traces
-	./scripts/spec.sh traces-all
+	TLC_JOBS=$(TLC_JOBS) ./scripts/spec.sh traces-all
 
 # Early-exit pipes under pipefail (scripts/check-grepq.sh, a copy of
 # nfltr's, kept identical): `producer | grep -q` reads SIGPIPE (141) as "not

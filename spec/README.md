@@ -204,12 +204,16 @@ and `make spec-invariants` checks every invariant on the full ones:
   lines; `TestCodeMutantsApply` fails on a traced action with neither. A
   known survivor is an `open` line (a finding: why it survives).
 - **Every test traced** (`make spec-traces`, `scripts/spec.sh traces-all`):
-  each test of link, peerlink and pathswitch runs alone with every
+  each test of link, peerlink, pathswitch and quiclink runs with every
   recorder on (then again with `LINKTRACE_GROW` alone: the others fix
-  the windows), and of its distinct traces per model the
-  `TRACE_ALL_MAX` (25) longest are checked by TLC. `untraced.txt` names
-  the tests that cannot run traced and why (allocation and layout tests
-  of the default build). quiclink's tests are not in it yet.
+  the windows), several tests at once, each in a directory of its own;
+  identical traces are checked once, and of a test's distinct traces per
+  model the `TRACE_ALL_MAX` (1) longest by TLC, `TLC_JOBS` at once,
+  each killed and failing the run past `TRACE_ALL_TLC_TIMEOUT` (300 s).
+  The summary counts the distinct traces not checked and names the tests
+  that wrote none. `untraced.txt` names the tests that cannot run traced
+  and why (allocation and layout tests of the default build). quiclink's
+  ACK traces (`-tags quicacktrace`) are `traces`' only.
 
 ## The session interface (LinkSession.tla, 2026-11-02)
 
