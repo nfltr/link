@@ -12,6 +12,13 @@ import (
 	"time"
 )
 
+// tracedSize is n / 256 for the few tests whose sizes only fill a window:
+// spec/DirectPath.tla is one step per byte and holds every byte it
+// delivered, so their traces (196k to 1M lines) never finished TLC's
+// 300 s (a sixteenth: 150 s, a 64th: 200 s for 16k lines); a 256th
+// fills the window the same way.
+func tracedSize(n int) int { return n / 256 }
+
 // TestTraceEndsAtOnce: a test's end ends its session's trace at both
 // ends at one line of the file, so that a frame one end sends after it
 // leaves no line at the other either. Ended one end at a time, the
