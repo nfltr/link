@@ -1454,6 +1454,7 @@ traces-all)
 	jobs=${TLC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
 	pool "${TRACE_ALL_TEST_JOBS:-$(((jobs + 1) / 2))}"
 	: >"$all/tests"
+	t0=$(date +%s)
 	for pkg in ${TRACE_ALL_PKGS:-. ./peerlink pathswitch peerlink/quiclink}; do
 		p=$(echo "$pkg" | tr ./ __)
 		mod=$pkg
@@ -1466,6 +1467,7 @@ traces-all)
 		done
 	done
 	wait
+	echo "traces-all: the tests ran in $(($(date +%s) - t0)) s, ${TRACE_ALL_TEST_JOBS:-$(((jobs + 1) / 2))} at once"
 	tfail=0
 	: >"$all/jobs"
 	: >"$all/notrace"

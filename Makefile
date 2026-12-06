@@ -273,7 +273,7 @@ check-spec-map:
 	go test -count=1 -run '^(TestSpecStateMap|TestCodeMutantsApply|TestSpecWritesMapped|TestSpecTraceEventsMapped)$$' -v .
 
 spec-traces:
-	./scripts/spec.sh traces
+	t0=$$(date +%s); ./scripts/spec.sh traces && echo "traces: $$(($$(date +%s) - t0)) s"
 	TLC_JOBS=$(TLC_JOBS) ./scripts/spec.sh traces-all
 
 # Early-exit pipes under pipefail (scripts/check-grepq.sh, a copy of
