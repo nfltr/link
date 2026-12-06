@@ -59,7 +59,7 @@ The run then checks these invariants:
 |---|---|
 | a side reads a prefix of what its peer wrote | spec/LinkSession.tla |
 | io.EOF only after the peer's CloseWrite or Close, with every byte its Writes took | spec/LinkSession.tla, spec/RelayedClose.tla ReadsEof |
-| an Open the peer's drain refuses fails ErrGoAway, unless a cut or this side's close ended it | spec/Link.tla, Drain's doc |
+| an Open the peer's drain refuses fails ErrGoAway, unless a cut (the network's, or the drain's at its deadline, when an OPEN already written may have run) or this side's close ended it | spec/Link.tla, Drain's doc |
 | C never sees a clean whole close after A's reset or the cut of A's connection | spec/RelayedClose.tla ResetIsAbort |
 | every call returns once both Muxes closed | |
 | each path end reads the other's whole payload, then its end, and the run ends | spec/DirectPath.tla |
@@ -89,7 +89,7 @@ copied in unchanged; the first one also needed the test hook its fix added
 
 | defect | commit before the fix | failing seeds | after the fix |
 |---|---|---|---|
-| an Open racing the peer's drain failed net.ErrClosed, not ErrGoAway (3d38eb7) | 1928587 (v0.14.4) | 14 of 2000 | 0 of 1000 |
+| an Open racing the peer's drain failed net.ErrClosed, not ErrGoAway (3d38eb7) | 1928587 (v0.14.4) | 3 of 2000 | 0 of 30000 |
 | a reset after the FIN reached the other end as a clean whole close (a90eef5) | 7a2b6fc | 12 of 200 | 0 of 1000 |
 
 It also found one new defect. On a Linux VM, `make sim-nightly` (10M steps
@@ -98,7 +98,9 @@ fault: an Open got "use of closed network connection" while the peer
 drained. 3d38eb7 covered an Open that found the Mux closed, but not one
 parked for its turn and then woken by the connection's end. dd96f65 fixes
 that case; TestOpenParkedPastPeerGoAwayThenClosedFailsGoAway failed before
-it. TestSimRelayed's 10M steps in that run were clean.
+it. TestSimRelayed's 10M steps in that run were clean. The window is
+rare: with dd96f65 taken out, 30M steps on a Mac did not hit it again.
+The test is what holds the fix.
 
 The simulator does not yet reproduce two other defects of the same kind:
 
