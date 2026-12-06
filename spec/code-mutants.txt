@@ -457,11 +457,10 @@ new \tq.closed = true\n\tq.mu.Unlock()
 
 mutant read-copy-releases-early TraceSessionRead.tla:Copy
 dir .
-run .
+run ^(TestReadCopyKeepsTheSliceUnderAOneByteTail)$
 file mux.go
 old if s.rest = s.rest[n:]; len(s.rest) == 0 {
 new if s.rest = s.rest[n:]; len(s.rest) <= 1 {
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-end-timeout-as-eof TraceSessionRead.tla:End
 dir .
@@ -472,21 +471,21 @@ new if stopped && false {\n\t\t\t\treturn 0, os.ErrDeadlineExceeded
 
 mutant read-fire-clears TraceSessionRead.tla:Fire
 dir .
-run .
+run ^(TestReadDeadlineFireEndsARead)$
 file mux.go
 old s.setDLPast(true)
 new s.setDLPast(false)
 
 mutant read-pop-size-kept TraceSessionRead.tla:Pop
 dir internal/bytequeue
-run .
+run ^(TestQueuePopFreesItsBytes)$
 file bytequeue.go
 old \tq.size -= len(b)\n\tq.pops++
 new \tq.pops++
 
 mutant read-pump-never-kicked TraceSessionRead.tla:Pump
 dir .
-run .
+run ^(TestReadPumpDrainsWhatIsQueued)$
 file mux.go
 old \t\treturn\n\t}\n\ts.kick()
 new \t\treturn\n\t}
@@ -514,26 +513,24 @@ new \tif s.pumpedRead() && false {
 
 mutant read-wend-no-unclaim TraceSessionRead.tla:WEnd
 dir .
-run .
+run ^(TestReadWriteToEndFreesTheClaim)$
 file mux.go
 old defer s.unclaimCopy()
 new defer func() {}()
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-wrefuse-beside-pump TraceSessionRead.tla:WRefuse
 dir .
-run .
+run ^(TestReadWriteToRefusedBesidePump)$
 file mux.go
 old \t\tif n < 0 {\n\t\t\treturn false
 new \t\tif n < -1 {\n\t\t\treturn false
 
 mutant read-wrel-leaks TraceSessionRead.tla:WRel
 dir .
-run .
+run ^(TestReadWriteToReleasesTheTail)$
 file mux.go
 old \t\treleaseData(cur)\n\t\tif traceOn {
 new \t\t_ = cur\n\t\tif traceOn {
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-wtake-keeps-rest TraceSessionRead.tla:WTake
 dir .
@@ -544,11 +541,10 @@ new \treturn rest, cur, true
 
 mutant read-wwrite-total-dropped TraceSessionRead.tla:WWrite
 dir .
-run .
+run ^(TestReadWriteToCountsTheTail)$
 file mux.go
 old \t\ttotal += int64(n)\n\t\treleaseData(cur)
 new \t\treleaseData(cur)
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant write-check-no-pend TraceSessionWrite.tla:Check
 dir .
@@ -610,11 +606,10 @@ new \t\t\treturn false, false\n
 # The Pool, a relayed session's close, a joint's side closed whole
 mutant pool-pick-most-loaded TracePool.tla:Pick
 dir .
-run .
+run ^(TestPoolPickTakesTheLeastLoaded)$
 file pool.go
 old m.Sessions() < best.Sessions()
 new m.Sessions() > best.Sessions()
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-new-max-floor TracePool.tla:Pool
 dir .
@@ -632,15 +627,14 @@ new room := staying <= p.cfg.Max
 
 mutant pool-goaway-not-repicked TracePool.tla:Start
 dir .
-run .
+run ^(TestPoolOpenRepicksPastGoAway)$
 file pool.go
 old !errors.Is(err, ErrGoAway) && !errors.Is(err, ErrFull) && !errors.Is(err, net.ErrClosed)
 new !errors.Is(err, ErrFull) && !errors.Is(err, net.ErrClosed)
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-openerr-no-backoff-inverted TracePool.tla:OpenErr
 dir .
-run .
+run ^(TestPoolOpenRetriesAfterBackoff)$
 file pool.go
 old if p.cfg.Backoff == nil {\n\t\t\t\t\treturn nil, err
 new if p.cfg.Backoff != nil {\n\t\t\t\t\treturn nil, err
@@ -654,11 +648,10 @@ new
 
 mutant pool-down-refused-inverted TracePool.tla:Down
 dir .
-run .
+run ^(TestPoolDownCountsAQuickEndRefused)$
 file pool.go
 old time.Since(up) < m.c.live.Interval
 new time.Since(up) > m.c.live.Interval
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-peergoaway-no-wake TracePool.tla:PeerGoAway
 dir .
@@ -669,19 +662,17 @@ new case <-m.c.peerGoAway:\n\t\t\tp.mu.Lock()
 
 mutant pool-maintain-wait-min TracePool.tla:MaintainWait
 dir .
-run .
+run ^(TestPoolMaintainWaitsAtMin)$
 file pool.go
 old need := p.statsLocked().Conns+p.dials < p.cfg.Min
 new need := p.statsLocked().Conns+p.dials <= p.cfg.Min
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-maintain-dial-ignores-dials TracePool.tla:MaintainDial
 dir .
-run .
+run ^(TestPoolMaintainDialCountsAnOpensDial)$
 file pool.go
 old need = p.statsLocked().Conns+p.dials < p.cfg.Min
 new need = p.statsLocked().Conns < p.cfg.Min
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-drain-no-min-one TracePool.tla:DrainStart
 dir .
@@ -692,11 +683,10 @@ new n := min(p.cfg.Min, staying)
 
 mutant pool-goaway-no-wake TracePool.tla:GoAway
 dir .
-run .
+run ^(TestPoolGoAwayWakesMaintain)$
 file pool.go
 old m.c.goingAway.Store(true)\n\t}\n\tp.changedLocked()
 new m.c.goingAway.Store(true)\n\t}
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-close-cancel-late TracePool.tla:CloseStart
 dir .
