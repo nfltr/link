@@ -1111,6 +1111,13 @@ mutants)
 	exit $fail
 	;;
 traces)
+	# The tests run first, one after another; every TLC check they give
+	# is listed (chk) and run after them, TLC_JOBS (default: the CPUs) at
+	# once, each section's results named in its order at the end.
+	: >"$work/checks"
+	chk() { # chk LABEL FILE OUT CHECKER [ARG]: reported as LABEL, FILE's lines
+		printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "${5:--}" >>"$work/checks"
+	}
 	tests=${TRACE_TESTS:-'^(TestSessionCleanEnd|TestSessionReset|TestMuxSlowSessionIsolated|TestGoAwayDrainKeepsTails|TestCrossedOpenRunsOnTheLeavingConnection|TestOpenReadAfterTheCutsSnapshotIsRefused|TestMuxV2GoAway|TestSessionCutWithItsConnection|TestMuxSessions|TestMuxV2Sessions|TestWriteRacingCloseWriteSendsNothingAfterFIN|TestWriteParkedForItsTurnSendsNothingAfterFIN|TestOpenParkedPastPeerGoAwayIsNotSent|TestAbortAtMaxSessionsRacingOpenKeepsTheConnection|TestChainRefuse|TestRefusedOpenReadsReset|TestWriteAfterRefuseSendsNoData|TestCloseWriteRacingThePeersFINDropsAfterItsCLOSE|TestMuxOpenSkipsAnIDThePeerTook|TestReceiveLoopReadsWhileARefusalWaits|TestCloseWriteReportsAFailedFIN|TestStarvedProcessKeepsALivePeer|TestDrainReturnsAfterTheCutItRaced|TestDrainDeadlineAbortsAHeldSession|TestDrainDeadlineKeepsAnEndedSessionsClose|TestChainDrainMiddleHop|TestCloseWriteEndingBothHalvesFreesItsSessionAtOnce|TestTraceFileNamesTheConnection)$'}
 	mkdir -p "$work/traces"
 	LINKTRACE=$work/traces go test -tags linktrace -count=1 -run "$tests" . >"$work/test.out" 2>&1 || {
@@ -1142,16 +1149,7 @@ traces)
 	done
 	for t in "$work"/ptraces/join-*.ndjson; do
 		[ -e "$t" ] || continue
-		if TLC_WORKERS=1 jtrace "$t" >"$t.out" 2>&1; then
-			echo "join $(basename "$t"): $(wc -l <"$t" | tr -d ' ') lines: accepted"
-		else
-			echo "join $(basename "$t"): REJECTED"
-			grep -E -B2 -A6 'unknown event|Error' "$t.out" | head -12
-			tail -5 "$t.out"
-			echo "the trace (TLC took no step past some line):"
-			head -60 "$t"
-			exit 1
-		fi
+		chk "join $(basename "$t")" "$t" "$t" jtrace
 	done
 	cat "$work"/ptraces/join-*.ndjson >"$work/jall" 2>/dev/null || :
 	for e in Copy CloseWrite Fin Synced Finish Lost; do printf 'join %s %s; ' "$e" "$(grep -c "\"ev\":\"$e\"" "$work/jall" || true)"; done
@@ -1167,24 +1165,12 @@ traces)
 		}
 		for f in "$d"/pool-*.ndjson; do
 			[ -e "$f" ] || continue
-			if TLC_WORKERS=1 ptrace "$f" >"$f.out" 2>&1; then
-				echo "pool $t $(basename "$f"): $(wc -l <"$f" | tr -d ' ') lines: accepted"
-			else
-				echo "pool $t $(basename "$f"): REJECTED"
-				grep -E -B2 -A6 'unknown|Error' "$f.out" | head -12
-				exit 1
-			fi
+			chk "pool $t $(basename "$f")" "$f" "$f" ptrace
 		done
 	done
 	for f in "$work"/pool-peerlink/pool-*.ndjson; do # peerlink's Pools (TestJoin, above)
 		[ -e "$f" ] || continue
-		if TLC_WORKERS=1 ptrace "$f" >"$f.out" 2>&1; then
-			echo "pool peerlink $(basename "$f"): $(wc -l <"$f" | tr -d ' ') lines: accepted"
-		else
-			echo "pool peerlink $(basename "$f"): REJECTED"
-			grep -E -B2 -A6 'unknown|Error' "$f.out" | head -12
-			exit 1
-		fi
+		chk "pool peerlink $(basename "$f")" "$f" "$f" ptrace
 	done
 	cat "$work"/pool-*/pool-*.ndjson >"$work/pall" 2>/dev/null || :
 	for e in Start Pick Place End MaintainWait MaintainDial Dial PeerGoAway Down Remove DrainStart GoAway CloseStart CloseEnd; do printf 'pool %s %s; ' "$e" "$(grep -c "\"ev\":\"$e\"" "$work/pall" || true)"; done
@@ -1206,33 +1192,13 @@ traces)
 		[ -e "$t" ] || continue
 		for side in d l; do
 			grep -q "\"side\":\"$side\"" "$t" || continue
-			if live "$t" $side >"$t.$side.out" 2>&1; then
-				echo "live $(basename "$t") $side: $(grep -c "\"side\":\"$side\"" "$t") lines: accepted"
-			else
-				echo "live $(basename "$t") $side: REJECTED"
-				grep -E -A6 'rejected at|Error' "$t.$side.out" | head -12
-				exit 1
-			fi
+			chk "live $(basename "$t") $side" "$t" "$t.$side" live $side
 		done
 	done
 	# TLC_WORKERS traces at once, one TLC worker each.
-	n=0
 	for t in "$work"/traces/*.ndjson; do
-		n=$((n + 1))
-		(export TLC_JVMS="${TLC_WORKERS:-4}" && TLC_WORKERS=1 trace "$t" >"$t.out" 2>&1 && touch "$t.ok") &
-		[ $((n % ${TLC_WORKERS:-4})) != 0 ] || wait
-	done
-	wait
-	bad=0
-	for t in "$work"/traces/*.ndjson; do
-		if [ -f "$t.ok" ]; then
-			echo "trace $(basename "$t"): $(wc -l <"$t" | tr -d ' ') lines: accepted"
-		else
-			bad=$((bad + 1))
-			echo "trace $(basename "$t"): $(wc -l <"$t" | tr -d ' ') lines: REJECTED"
-			grep -E -A12 'rejected at|Error' "$t.out" | head -24
-			[ -z "${TRACE_KEEP:-}" ] || cp "$t" "$TRACE_KEEP/"
-		fi
+		[ -e "$t" ] || continue
+		chk "trace $(basename "$t")" "$t" "$t" trace
 	done
 	# The path layer (pathswitch): each session's trace,
 	# both directions, against DirectPath.tla (TraceDirectPath.tla).
@@ -1243,15 +1209,7 @@ traces)
 	}
 	for t in "$work"/dtraces/*.ndjson; do
 		for d in c2a a2c; do
-			n=$((n + 1))
-			if TLC_WORKERS=1 dtrace "$t" $d >"$t.$d.out" 2>&1; then
-				echo "trace $(basename "$t") $d: $(wc -l <"$t" | tr -d ' ') lines: accepted"
-			else
-				bad=$((bad + 1))
-				echo "trace $(basename "$t") $d: $(wc -l <"$t" | tr -d ' ') lines: REJECTED"
-				grep -E 'Error|unknown event' "$t.$d.out" | head -5
-				[ -z "${TRACE_KEEP:-}" ] || cp "$t" "$TRACE_KEEP/"
-			fi
+			chk "trace $(basename "$t") $d" "$t" "$t.$d" dtrace $d
 		done
 	done
 	cat "$work"/dtraces/*.ndjson >"$work/dall"
@@ -1272,15 +1230,7 @@ traces)
 		exit 1
 	}
 	for t in "$work"/eatraces/*.ndjson; do
-		n=$((n + 1))
-		if TLC_WORKERS=1 eatrace "$t" >"$t.out" 2>&1; then
-			echo "endack $(basename "$t"): $(wc -l <"$t" | tr -d ' ') lines: accepted"
-		else
-			bad=$((bad + 1))
-			echo "endack $(basename "$t"): $(wc -l <"$t" | tr -d ' ') lines: REJECTED"
-			grep -E 'Error|unknown event' "$t.out" | head -5
-			[ -z "${TRACE_KEEP:-}" ] || cp "$t" "$TRACE_KEEP/"
-		fi
+		chk "endack $(basename "$t")" "$t" "$t" eatrace
 	done
 	cat "$work"/eatraces/*.ndjson >"$work/eaall"
 	gap=
@@ -1291,7 +1241,6 @@ traces)
 	done
 	echo
 	echo "end handshake events no trace took:${gap:- none}"
-	echo "$n traces, $bad rejected"
 	# Action coverage: each event Trace.tla maps (a step of Link), how many
 	# times the traces took it; one never taken is a test gap.
 	cat "$work"/traces/*.ndjson >"$work/all"
@@ -1343,25 +1292,9 @@ traces)
 			cat "$work/test.out"
 			exit 1
 		}
-		m=0
 		for t in "$work/$k"/*.ndjson; do
 			[ -s "$t" ] || continue
-			m=$((m + 1))
-			(export TLC_JVMS="${TLC_WORKERS:-4}" && TLC_WORKERS=1 $check "$t" >"$t.out" 2>&1 && touch "$t.ok") &
-			[ $((m % ${TLC_WORKERS:-4})) != 0 ] || wait
-		done
-		wait
-		for t in "$work/$k"/*.ndjson; do
-			[ -s "$t" ] || continue
-			n=$((n + 1))
-			if [ -f "$t.ok" ]; then
-				echo "$k $(basename "$t"): $(wc -l <"$t" | tr -d ' ') lines: accepted"
-			else
-				bad=$((bad + 1))
-				echo "$k $(basename "$t"): $(wc -l <"$t" | tr -d ' ') lines: REJECTED"
-				grep -E -A6 'rejected at|Error' "$t.out" | head -12
-				[ -z "${TRACE_KEEP:-}" ] || cp "$t" "$TRACE_KEEP/"
-			fi
+			chk "$k $(basename "$t")" "$t" "$t" $check
 		done
 		cat "$work/$k"/*.ndjson >"$work/${k}all"
 		gap=
@@ -1373,7 +1306,35 @@ traces)
 		echo
 		echo "$k events no trace took:${gap:- none}"
 	done
-	echo "$n traces, $bad rejected"
+	tj=${TLC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
+	rm -f "$work/tok"
+	mkfifo "$work/tok"
+	exec 8<>"$work/tok"
+	i=0
+	while [ $i -lt "$tj" ]; do echo >&8 && i=$((i + 1)); done
+	t0=$(date +%s)
+	while IFS='	' read -r l f o c a; do
+		read -r _ <&8
+		# work: the check's own (its .cfg and TLC states are named by the trace's file name)
+		(export TLC_JVMS=$tj && work=$o.w && mkdir "$work" && if [ "$a" = - ]; then TLC_WORKERS=1 $c "$f"; else TLC_WORKERS=1 $c "$f" "$a"; fi >"$o.out" 2>&1 && touch "$o.ok"
+			echo >&8) &
+	done <"$work/checks"
+	wait
+	n=0
+	bad=0
+	while IFS='	' read -r l f o c a; do
+		n=$((n + 1))
+		if [ -f "$o.ok" ]; then
+			echo "$l: $(wc -l <"$f" | tr -d ' ') lines: accepted"
+		else
+			bad=$((bad + 1))
+			echo "$l: $(wc -l <"$f" | tr -d ' ') lines: REJECTED"
+			grep -E -B2 -A12 'rejected at|unknown event|Error' "$o.out" | head -24
+			tail -5 "$o.out"
+			[ -z "${TRACE_KEEP:-}" ] || cp "$f" "$TRACE_KEEP/"
+		fi
+	done <"$work/checks"
+	echo "$n traces, $bad rejected; the checks took $(($(date +%s) - t0)) s, $tj at once"
 	[ "$bad" = 0 ]
 	;;
 traces-all)
@@ -1494,7 +1455,8 @@ traces-all)
 		  t = substr($3, length(all) + 1); split(t, a, "/")
 		  print a[1] "/" a[2], $1, $2, n[$3], k[$3], $3 }' "$all/sums" "$all/lines" "$all/jobs" >"$all/distinct"
 	sort -k1,1 -k2,3 -k4,4nr "$all/distinct" |
-		awk -v max="${TRACE_ALL_MAX:-1}" '$1" "$2" "$3 != g { g = $1" "$2" "$3; n = 0 } ++n <= max { print $2, $3, $5, $6 }' >"$all/uniq"
+		awk -v max="${TRACE_ALL_MAX:-1}" '$1" "$2" "$3 != g { g = $1" "$2" "$3; n = 0 } ++n <= max { print $4, $2, $3, $5, $6 }' |
+		sort -k1,1nr | cut -d' ' -f2- >"$all/uniq" # the longest first: no long check left to run alone at the end
 	ntests=$(wc -l <"$all/tests" | tr -d ' ')
 	njobs=$(wc -l <"$all/jobs" | tr -d ' ')
 	ndist=$(wc -l <"$all/distinct" | tr -d ' ')
