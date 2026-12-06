@@ -142,3 +142,122 @@ run .
 file conn.go
 old 	if recheck != nil && (waited || typ == typeData) {
 new 	if recheck != nil && typ == typeData {
+
+mutant write-window-overrun TraceDirectPath.tla:Write
+dir pathswitch
+run .
+file conn.go
+old k := min(uint64(len(p)-n), c.w-(c.hi-c.acked))
+new k := min(uint64(len(p)-n), c.w-(c.hi-c.acked)+1)
+
+mutant read-no-wake TraceDirectPath.tla:Read
+dir pathswitch
+run .
+file conn.go
+old \t\tc.cond.Broadcast()                              // an ACK may be due\n
+new 
+
+mutant readeof-flag-dropped TraceDirectPath.tla:ReadEOF
+dir pathswitch
+run .
+file conn.go
+old \t\t\tc.rEOF = true\n
+new 
+
+mutant closeread-lost-dropped TraceDirectPath.tla:CloseRead
+dir pathswitch
+run .
+file conn.go
+old c.rLost = c.rbuf.len() > 0
+new c.rLost = false
+
+mutant ack-due-nonstrict TraceDirectPath.tla:Ack
+dir pathswitch
+run .
+file conn.go
+old rp <= c.rAck
+new rp < c.rAck
+
+mutant abort-reabort TraceDirectPath.tla:Abort
+dir pathswitch
+run .
+file conn.go
+old if c.gone || c.ab != abNone {
+new if c.gone {
+
+mutant open-epoch-not-advanced TraceDirectPath.tla:Open
+dir pathswitch
+run .
+file conn.go
+old e := c.ep + 1
+new e := c.ep
+
+mutant attach-epoch-nonstrict TraceDirectPath.tla:Attach
+dir pathswitch
+run .
+file conn.go
+old o.Epoch <= c.ep
+new o.Epoch < c.ep
+
+mutant takefin-flag-dropped TraceDirectPath.tla:TakeFin
+dir pathswitch
+run .
+file conn.go
+old \t\t\tps.fin = true\n
+new 
+
+mutant resume-nxt-not-set TraceDirectPath.tla:Resume
+dir pathswitch
+run .
+file conn.go
+old \t\tc.nxt = f.n\n
+new 
+
+mutant recv-count-dropped TraceDirectPath.tla:Recv
+dir pathswitch
+run .
+file conn.go
+old c.rcvd += uint64(len(f.data))
+new _ = f
+
+mutant recvend-count-loose TraceDirectPath.tla:RecvEnd
+dir pathswitch
+run .
+file conn.go
+old if c.rEnd || f.n != c.rcvd {
+new if c.rEnd || f.n > c.rcvd {
+
+mutant takeack-bound-loose TraceDirectPath.tla:TakeAck
+dir pathswitch
+run .
+file conn.go
+old f.n > c.nxt
+new f.n > c.hi
+
+mutant takeabort-state-dropped TraceDirectPath.tla:TakeAbort
+dir pathswitch
+run .
+file conn.go
+old \tc.ab = abPeer\n
+new \t_ = abPeer\n
+
+mutant fin-client-waits-dropped TraceDirectPath.tla:Fin
+dir pathswitch
+run .
+file conn.go
+old if c.client && !ps.fin {
+new if false && c.client && !ps.fin {
+
+mutant sendend-sWait-ignored TraceDirectPath.tla:SendEnd
+dir pathswitch
+run .
+file conn.go
+old if !c.sWait && c.closed && c.nxt == c.hi {
+new if c.closed && c.nxt == c.hi {
+
+mutant send-past-sendable TraceDirectPath.tla:Send
+dir pathswitch
+run .
+file conn.go
+old if c.sWait || c.nxt >= c.sendable() {
+new if c.sWait || c.nxt > c.sendable() {
