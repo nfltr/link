@@ -220,7 +220,7 @@ spec-invariants:
 # with one condition changed; the tests must fail with every one in.
 spec-mutants: test-cicache test-fetch-tla
 	./scripts/spec.sh mutants
-	CODE_MUTANTS=1 go test -count=1 -parallel $${CODE_MUTANTS_PARALLEL:-4} -timeout 30m -run '^TestCodeMutants$$' -v . >$${TMPDIR:-/tmp}/code-mutants.out 2>&1; st=$$?; grep -E 'code_mutants_test.go:[0-9]+: (killed|open|SURVIVED|BROKEN|code mutants:)|^(ok|FAIL)' $${TMPDIR:-/tmp}/code-mutants.out; exit $$st
+	CODE_MUTANTS=1 go test -count=1 -parallel $${CODE_MUTANTS_PARALLEL:-4} -timeout 30m -run '^TestCodeMutants$$' -v . >$${TMPDIR:-/tmp}/code-mutants.out 2>&1; st=$$?; grep -E 'code_mutants_test.go:[0-9]+: (killed|open|unpinned|SURVIVED|BROKEN|code mutants:)|^(ok|FAIL)' $${TMPDIR:-/tmp}/code-mutants.out; exit $$st
 
 # check-spec-map: every frame type, state constant and state field of the
 # code has a row in spec/STATEMAP.md naming the spec's action or variable

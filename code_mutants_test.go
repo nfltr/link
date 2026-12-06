@@ -175,7 +175,15 @@ func TestCodeMutants(t *testing.T) {
 	if discover { // the mutants whose tests are not picked yet
 		ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return m.run != "." || m.open != "" })
 	}
-	var known []string // the open findings, run only with CODE_MUTANTS_OPEN=1 (each runs its package whole)
+	var known, unpinned []string // the open findings, run only with CODE_MUTANTS_OPEN=1 (each runs its package whole)
+	if !discover {               // a mutant whose tests are not picked yet would run its package whole
+		for _, m := range ms {
+			if m.run == "." && m.open == "" {
+				unpinned = append(unpinned, m.name+" ("+m.action+")")
+			}
+		}
+		ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return m.run == "." && m.open == "" })
+	}
 	if os.Getenv("CODE_MUTANTS_OPEN") == "" {
 		for _, m := range ms {
 			if m.open != "" {
@@ -211,11 +219,12 @@ func TestCodeMutants(t *testing.T) {
 	// The control: each pattern's tests pass without a mutant, or every
 	// kill would be false; a mutant's tests get three times as long, and
 	// a minute more, before a hang counts as its kill.
-	key := func(m codeMutant) string { // a mutant's tests: its control's key
-		if discover {
-			return m.dir
+	key := func(m codeMutant) string { return m.dir } // a mutant's control: its package's
+	runs := map[string][]string{}                     // each package's control runs every pattern of its mutants
+	for _, m := range ms {
+		if !slices.Contains(runs[m.dir], m.run) {
+			runs[m.dir] = append(runs[m.dir], m.run)
 		}
-		return m.dir + " " + m.run
 	}
 	base := map[string]time.Duration{}
 	var mu sync.Mutex
@@ -225,11 +234,12 @@ func TestCodeMutants(t *testing.T) {
 				continue
 			}
 			base[key(m)] = 0
-			t.Run(m.name, func(t *testing.T) {
+			t.Run(m.dir, func(t *testing.T) {
 				t.Parallel()
 				t0 := time.Now()
-				if out, err := goTest(m.dir, m.run, "", 10*time.Minute); err != nil {
-					t.Fatalf("the tests of mutant %s fail with no mutant in (%s -run %q): fix them first\n%s", m.name, m.dir, m.run, out)
+				run := strings.Join(runs[m.dir], "|")
+				if out, err := goTest(m.dir, run, "", 10*time.Minute); err != nil {
+					t.Fatalf("the tests of the mutants in %s fail with no mutant in (-run %q): fix them first\n%s", m.dir, run, out)
 				}
 				mu.Lock()
 				base[key(m)] = time.Since(t0)
@@ -312,7 +322,10 @@ func TestCodeMutants(t *testing.T) {
 	for _, k := range known {
 		t.Log("open     " + k + " (not run; CODE_MUTANTS_OPEN=1 runs it)")
 	}
-	t.Logf("code mutants: %d killed, %d survived, %d known survivors (open findings) of %d", killed, len(survived), open+len(known), len(ms)+len(known))
+	for _, k := range unpinned {
+		t.Log("unpinned " + k + ": killed in discovery only by a hang; not run until its run names its tests (CODE_MUTANTS_DISCOVER=1)")
+	}
+	t.Logf("code mutants: %d killed, %d survived, %d known survivors (open findings), %d unpinned, of %d", killed, len(survived), open+len(known), len(unpinned), len(ms)+len(known)+len(unpinned))
 	if len(survived) > 0 {
 		t.Errorf("surviving mutants (add the test that kills each, or extend the spec, TLC first):\n%s", strings.Join(survived, "\n"))
 	}
