@@ -100,3 +100,45 @@ run .
 file conn.go
 old 	for (c.writing || c.wbuf != nil) && c.werr == nil {
 new 	for c.writing && c.werr == nil {
+
+mutant close-keeps-credit Trace.tla:Close
+run .
+file conn.go
+old 		c.credit.forget(sid, int(code))
+new 		_ = code
+
+mutant forget-keeps-count Trace.tla:Forget
+run .
+file credit.go
+old 			c.opened[s.by-1]--\n\t\t}\n\t}\n\treturn s
+new 			_ = s.by\n\t\t}\n\t}\n\treturn s
+
+mutant forget-no-wake Trace.tla:Forget
+run .
+file credit.go
+old 		s.wakeAll()\n\t\tdelete(c.sessions, sid)
+new 		delete(c.sessions, sid)
+
+mutant down-keeps-sessions-open Trace.tla:Down
+run .
+file mux.go
+old 		s.fail(err) // a session cut with its connection never reads a clean end
+new 		_ = err // a session cut with its connection never reads a clean end
+
+mutant cutend-no-close Trace.tla:CutEnd
+run .
+file mux.go
+old 	_ = m.Close()\n\tif traceOn { // before the defer closes cutEnded
+new 	if traceOn { // before the defer closes cutEnded
+
+mutant connclose-keeps-credit Trace.tla:ConnClose
+run .
+file conn.go
+old 	c.credit.Close()\n\terr := c.nc.Close()
+new 	err := c.nc.Close()
+
+mutant wait-no-recheck Trace.tla:SendWait
+run .
+file conn.go
+old 	if recheck != nil && (waited || typ == typeData) {
+new 	if recheck != nil && typ == typeData {
