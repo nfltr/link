@@ -207,6 +207,41 @@ descendants() {
 		}'
 }
 
+# stop <pid>...: they and every process below them, frozen first (SIGSTOP:
+# a frozen process starts no new one, so a child born after one look at
+# the tree is caught by the next), then TERM, then KILL after 10 s; returns
+# when none below them is left (the caller waits for its own). One look,
+# then TERM, left the children born in between running past make ci (the
+# CI canary's "left processes in its process group").
+stop() {
+	local all=" " p new left i
+	while :; do
+		new=""
+		for p in "$@" $(descendants "$@"); do
+			case "$all" in *" $p "*) ;; *) new="$new $p" ;; esac
+		done
+		[ -n "$new" ] || break
+		# shellcheck disable=SC2086
+		kill -STOP $new 2>/dev/null
+		all="$all${new# } "
+	done
+	# shellcheck disable=SC2086
+	kill -TERM $all 2>/dev/null
+	# shellcheck disable=SC2086
+	kill -CONT $all 2>/dev/null
+	for i in $(seq 50) kill; do
+		left=""
+		for p in $all; do
+			case " $* " in *" $p "*) continue ;; esac # ours: a zombie until wait
+			! kill -0 "$p" 2>/dev/null || left="$left $p"
+		done
+		[ -n "$left" ] || return 0
+		# shellcheck disable=SC2086
+		[ "$i" != kill ] || kill -KILL $left 2>/dev/null
+		sleep 0.2
+	done
+}
+
 # job <stepsfile> <n> <t0>: one job's steps (<i><TAB><dir><TAB><command>) in
 # order, stopping at the first failure.
 job() {
@@ -291,8 +326,8 @@ EOF
 				[ "${st[k]}" != running ] || prev="$prev ${pid[k]}"
 				k=$((k + 1))
 			done
-			# shellcheck disable=SC2046,SC2086
-			[ -z "$prev" ] || kill -TERM $(descendants $prev) $prev 2>/dev/null
+			# shellcheck disable=SC2086
+			[ -z "$prev" ] || stop $prev
 			wait
 			k=$shown
 			while [ "$k" -le "$nj" ]; do
@@ -428,9 +463,19 @@ exec_test() {
 		printf '%s\n' "$out" | grep -x 'ci: job a stopped: job b failed' >/dev/null &&
 		printf '%s\n' "$out" | grep -x 'ci: job c not run: job b failed' >/dev/null ||
 		{ printf 'ci.sh exec-test: failure output:\n%s\n' "$out" >&2; rm -rf "$d"; return 1; }
+	# A job forking all the time when another fails: every child is stopped
+	# (one look at the tree, then TERM, left those born in between: the CI
+	# canary's "left processes in its process group").
+	if CI_MEM_MB=0 CI_JOBS=2 execute "$(printf 'a\t.\twhile :; do sh -c "sleep 2; touch %s/stray.\\$\\$" & sleep 0.002; done\nb\t.\tsleep 0.3; exit 3\n' "$d")" >/dev/null 2>&1; then
+		echo "ci.sh exec-test: a failing run passed" >&2
+		rm -rf "$d"
+		return 1
+	fi
 	sleep 2.5
 	[ ! -e "$d/late" ] && [ ! -e "$d/after" ] && [ ! -e "$d/c" ] ||
 		{ echo "ci.sh exec-test: a step ran after the failure: $(ls "$d")" >&2; rm -rf "$d"; return 1; }
+	[ -z "$(ls "$d" | grep '^stray')" ] ||
+		{ echo "ci.sh exec-test: $(ls "$d" | grep -c '^stray') processes outlived a stopped job" >&2; rm -rf "$d"; return 1; }
 	rm -rf "$d"
 }
 
