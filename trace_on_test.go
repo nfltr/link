@@ -27,3 +27,16 @@ func TestTraceFileNamesTheConnection(t *testing.T) {
 		t.Fatalf("two connections from %v both name %q", a, one)
 	}
 }
+
+// TestTraceUpWithoutAddresses: a connection over a net.Conn with no
+// addresses (a test's recorded bytes) is not traced in LINKTRACE's
+// directory, whose file names are the two addresses; before, traceUp
+// panicked on the nil address.
+func TestTraceUpWithoutAddresses(t *testing.T) {
+	t.Setenv("LINKTRACE", t.TempDir())
+	c := &Conn{nc: bufConn{}, dialer: true, credit: &Credit{}}
+	traceUp(c)
+	if c.credit.tr != nil {
+		t.Fatal("a connection with no addresses is traced")
+	}
+}

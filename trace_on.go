@@ -98,7 +98,11 @@ func traceUp(c *Conn) {
 		side = "d"
 	}
 	if path == "" {
-		path = filepath.Join(dir, tracePair(c.nc.LocalAddr(), c.nc.RemoteAddr(), c.dialer)+".ndjson")
+		l, r := connAddrs(c.nc)
+		if l == nil || r == nil {
+			return // a test's recorded bytes: no peer, and no addresses to name the file by
+		}
+		path = filepath.Join(dir, tracePair(l, r, c.dialer)+".ndjson")
 	}
 	c.credit.tr = &traceConn{side: side, path: path}
 	chain := 0
@@ -112,6 +116,13 @@ func traceUp(c *Conn) {
 // the dialer's address, then the listener's. Not the dialer's address
 // alone: Linux reuses an ephemeral port towards another destination, and
 // one file holding two connections is a trace neither took.
+// connAddrs is nc's two addresses, nil for a test's net.Conn that has
+// none (one embedding a nil net.Conn panics when asked).
+func connAddrs(nc net.Conn) (l, r net.Addr) {
+	defer func() { _ = recover() }()
+	return nc.LocalAddr(), nc.RemoteAddr()
+}
+
 func tracePair(local, remote net.Addr, dialer bool) string {
 	pair := remote.String() + "-" + local.String()
 	if dialer {
