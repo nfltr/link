@@ -238,7 +238,7 @@ func TestCodeMutants(t *testing.T) {
 			survived = append(survived, r)
 		}
 	}
-	open := uncovered(t, ms)
+	open := uncovered(t, readCodeMutants(t))
 	t.Logf("code mutants: %d killed, %d survived of %d; traced actions without a mutant: %d %v", killed, len(survived), len(ms), len(open), open)
 	if len(survived) > 0 {
 		t.Errorf("surviving mutants (add the test that kills each, or extend the spec, TLC first):\n%s", strings.Join(survived, "\n"))
