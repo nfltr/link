@@ -40,6 +40,23 @@ test:
 test-race:
 	go test -count=1 -race ./...
 
+# sim: the seeded simulator (SIM.md): RUN (TestSim: both scenarios;
+# TestSimMux, TestSimRelayed) from seed SEED for STEPS steps in all, 1000
+# per seed; REPEAT tries the same seeds again (the goroutines interleave as
+# Go schedules them, so a failing seed fails on some tries, not all).
+# sim-ci, make ci's share: 1M steps of each scenario from a first seed that
+# moves daily, each held to SIM_SECONDS; it prints the seeds covered.
+SEED ?= 1
+STEPS ?= 1000000
+RUN ?= TestSim
+REPEAT ?= 1
+SIM_SECONDS ?= 0
+.PHONY: sim sim-ci
+sim:
+	LINKSIM_SEED=$(SEED) LINKSIM_STEPS=$(STEPS) LINKSIM_SECONDS=$(SIM_SECONDS) go test -count=$(REPEAT) -failfast -timeout 30m -v -run '^$(RUN)' . ./peerlink/
+sim-ci:
+	@$(MAKE) --no-print-directory sim SEED=$$(( $$(date -u +%s) / 86400 * 1000000 )) STEPS=1000000 SIM_SECONDS=120
+
 # test-under-load: PKGS with -count LOAD_COUNT (5) on a starved machine
 # (scripts/test-under-load.sh, the same file in link, relay and relay-core):
 # a test that waits a fixed time for what a busy machine does later fails
