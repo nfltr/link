@@ -186,7 +186,7 @@ func (c *Credit) open(sid string, by int) {
 	}
 	c.sessions[sid] = &sessionCredit{n: c.peerWindow, by: by, win: c.window} // no wake channel until a sender waits (TestCreditOpenMakesNoWakeChannel)
 	if traceOn {
-		traceWaitUp(c.sessions[sid], c.peerWindow)
+		traceWaitUp(c.sessions[sid], c.peerWindow, c.grows)
 		c.traceGrowOpen(sid, c.sessions[sid])
 	}
 	if by != byCaller {
