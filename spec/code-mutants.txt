@@ -835,11 +835,10 @@ new \t// (dropped) syncing\n
 
 mutant join-copy-skip-single-byte TraceJoin.tla:Copy
 dir peerlink
-run .
+run ^TestForwardCountsSingleByteWrites$
 file chain.go
 old \tif n > 0 {\n\t\tw.moved.Add(n)
 new \tif n > 1 {\n\t\tw.moved.Add(n)
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant join-fin-not-held TraceJoin.tla:Fin
 dir peerlink
@@ -864,11 +863,10 @@ new \tif traceOn && traceClient(j, c) {
 
 mutant join-synced-always-ok TraceJoin.tla:Synced
 dir peerlink
-run .
+run ^TestHeldEndDroppedWhenTheSyncFails$
 file chain.go
 old j.unhold(err == nil, false)
 new j.unhold(true, false)
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant hh-acked-no-ackend TraceHopHold.tla:Acked
 dir peerlink
@@ -887,11 +885,10 @@ open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant hh-closed-whole-ignores-other TraceHopHold.tla:Closed
 dir peerlink
-run .
+run ^TestWholeCloseAfterTheAppsEndHalfClosesTheApp$
 file chain.go
 old case whole && !j.otherOver(i):
 new case whole:
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant hh-closewrite-uses-close TraceHopHold.tla:CloseWrite
 dir peerlink
@@ -902,11 +899,10 @@ new dst.(interface{ CloseWrite() error }); ok && false {
 
 mutant hh-fin-runs-on-failure TraceHopHold.tla:Fin
 dir peerlink
-run .
+run ^TestHeldEndDroppedWhenTheSyncFails$
 file chain.go
 old \t\tif ok {\n\t\t\tfin()
 new \t\tif true {\n\t\t\tfin()
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant hh-synced-stays-syncing TraceHopHold.tla:Synced
 dir peerlink
