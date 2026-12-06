@@ -22,6 +22,12 @@ func tracedSize(n int) int { return n / 256 }
 // traced: the test binary records traces (-tags linktrace).
 const traced = true
 
+// traceSmallFrames: the Conns send DATA of at most n bytes until t ends.
+func traceSmallFrames(t *testing.T, n uint64) {
+	traceMaxData.Store(n)
+	t.Cleanup(func() { traceMaxData.Store(0) })
+}
+
 // TestTraceEndsAtOnce: a test's end ends its session's trace at both
 // ends at one line of the file, so that a frame one end sends after it
 // leaves no line at the other either. Ended one end at a time, the

@@ -307,9 +307,7 @@ func TestCloseSlowTailNotReset(t *testing.T) {
 	}
 	h := newHarness(t, size, false)
 	if traced {
-		h.c.mu.Lock()
-		h.c.maxData = 32
-		h.c.mu.Unlock()
+		traceSmallFrames(t, 32)
 	}
 	h.c.cfg.Detach = time.Second
 	h.str[0].sv.r.set(func(p *pipe) { p.slow, p.chunk = 10*time.Millisecond, chunk }) // the tail takes at least 2.6 s

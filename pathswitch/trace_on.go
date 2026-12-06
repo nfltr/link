@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // Trace mode (go test -tags linktrace, LINKTRACE=<dir>): a session's two
@@ -75,6 +76,18 @@ type traceLine struct {
 // traceEnd ends the trace of c's session at both ends at once (under
 // traceMu): ended one end at a time, a frame the other end took between
 // the two was traced without the step that sent it (TestTraceEndsAtOnce).
+// traceMaxData: a traced test's smaller DATA frames (traceSmallFrames;
+// 0: maxFrame). Only this build has it.
+var traceMaxData atomic.Uint64
+
+// dataMax: the largest DATA payload a Conn sends.
+func dataMax() uint64 {
+	if n := traceMaxData.Load(); n > 0 {
+		return min(n, maxFrame)
+	}
+	return maxFrame
+}
+
 func traceEnd(c *Conn) {
 	c.mu.Lock()
 	t := c.tr
