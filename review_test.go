@@ -445,3 +445,46 @@ func TestCloseWriteEndingBothHalvesFreesItsSessionAtOnce(t *testing.T) {
 		t.Fatal("no second session")
 	}
 }
+
+// An Open parked for its turn past the peer's GOAWAY, woken by the
+// connection's end (the peer's drain closed it), fails ErrGoAway, as one
+// that found the Mux closed does (TestOpenRacingThePeersDrainFailsGoAway):
+// nothing was sent, and its caller opens elsewhere. The code before
+// returned the closed connection's net.ErrClosed from the wait (the
+// simulator's TestSimMux, seed 20793006290 of 10M steps: a drain's
+// "use of closed network connection").
+func TestOpenParkedPastPeerGoAwayThenClosedFailsGoAway(t *testing.T) {
+	dm, lm, g := gatedMuxPair(t, func(_ []byte, s *Session) { _, _ = io.Copy(io.Discard, s); _ = s.Close() }, v2cfg, v2cfg)
+	sa, err := dm.Open(context.Background(), []byte("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := dm.Open(context.Background(), []byte("b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := dm.c
+	g.mu.Lock()
+	_ = stuckWriter(t, g, sa, sb)
+	opened := make(chan error, 1)
+	go func() {
+		_, err := dm.Open(context.Background(), []byte("late"))
+		opened <- err
+	}()
+	waitConn(t, c, "the OPEN parked with a ticket", func() bool { return len(c.waiters) == 2 })
+	if err := lm.goAway(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	waitConn(t, c, "the drain ping's pong buffered", func() bool { return c.pongEnd > 0 })
+	_ = lm.Close() // the peer's drain ends the connection
+	<-c.Done()     // this side read its end
+	g.mu.Unlock()  // the stuck write fails on the closed connection
+	select {
+	case err := <-opened:
+		if !errors.Is(err, ErrGoAway) {
+			t.Fatalf("Open parked past the peer's GOAWAY, then the connection's end: %v, want ErrGoAway", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the parked Open never returned")
+	}
+}

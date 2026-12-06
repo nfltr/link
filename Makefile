@@ -40,6 +40,49 @@ test:
 test-race:
 	go test -count=1 -race ./...
 
+# sim: the seeded simulator (SIM.md): RUN (TestSim: every scenario;
+# TestSimMux, TestSimRelayed, TestSimPaths) from seed SEED for STEPS steps in all, 1000
+# per seed; REPEAT tries the same seeds again (TestSimMux replays its
+# interleaving too; the others' goroutines interleave as Go schedules them).
+# sim-ci, make ci's share: 1M steps of each scenario from a first seed that
+# moves daily, each held to SIM_SECONDS; it prints the seeds covered.
+SEED ?= 1
+STEPS ?= 1000000
+RUN ?= TestSim
+REPEAT ?= 1
+SIM_SECONDS ?= 0
+# PATH_STEPS: TestSimPaths's chunks in all, 40 per seed (pathswitch's module).
+PATH_STEPS ?= 40000
+.PHONY: sim sim-ci
+sim:
+	LINKSIM_SEED=$(SEED) LINKSIM_STEPS=$(STEPS) LINKSIM_SECONDS=$(SIM_SECONDS) go test -count=$(REPEAT) -failfast -timeout 30m -v -run '^$(RUN)' . ./peerlink/
+	cd pathswitch && LINKSIM_SEED=$(SEED) LINKSIM_STEPS=$(PATH_STEPS) GOWORK=off go test -count=$(REPEAT) -failfast -timeout 30m -run '^$(RUN)' -v . >sim.out; st=$$?; grep -v -e '^=== RUN' -e '^    --- PASS' sim.out; rm -f sim.out; exit $$st
+sim-ci:
+	@$(MAKE) --no-print-directory sim SEED=$$(( $$(date -u +%s) / 86400 * 1000000 )) STEPS=1000000 SIM_SECONDS=120
+
+# sim-nightly: 10M steps of each scenario, from the seeds after sim-ci's.
+# sim-traces: TestSimMux's runs from SEED for TRACE_STEPS steps (1000 a
+# run) with -tags linktrace, each connection's trace checked against
+# spec/Trace.tla, TLC_JOBS at once. sim-traces-ci, make ci's share: 40 runs
+# from a first seed that moves daily; sim-traces-nightly: 1000 runs after
+# them.
+TRACE_STEPS ?= 20000
+# TLC_JOBS: make ci's share of the CPUs (CI_JOB_CPUS), else all.
+TLC_JOBS ?= $(or $(CI_JOB_CPUS),$(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2))
+.PHONY: sim-nightly sim-traces sim-traces-ci sim-traces-nightly
+sim-nightly:
+	@$(MAKE) --no-print-directory sim SEED=$$(( $$(date -u +%s) / 86400 * 1000000 + 1000 )) STEPS=10000000
+sim-traces:
+	@d=$$(mktemp -d "$${TMPDIR:-/tmp}/sim-traces.XXXXXX") && LINKTRACE=$$d LINKSIM_SEED=$(SEED) LINKSIM_STEPS=$(TRACE_STEPS) go test -tags linktrace -count=1 -run '^(TestTrace.*|TestSimMux)$$' . && \
+	ls "$$d"/*.ndjson | TLC_JVMS=$(TLC_JOBS) xargs -P $(TLC_JOBS) -I{} sh -c \
+		'if TLC_WORKERS=1 scripts/spec.sh trace "$$1" >"$$1.out" 2>&1; then echo accepted; else echo "sim-traces: $$(basename "$$1") REJECTED at line $$(grep -A1 "rejected at line" "$$1.out" | tail -1 | tr -dc 0-9)"; fi' _ {} >"$$d/verdicts"; \
+	grep REJECTED "$$d/verdicts"; ok=$$(grep -c '^accepted$$' "$$d/verdicts"); bad=$$(grep -c REJECTED "$$d/verdicts"); \
+	echo "sim-traces: seeds $(SEED).. ($(TRACE_STEPS) steps): $$ok accepted, $$bad rejected; traces and TLC's output in $$d"; [ "$$bad" = 0 ] && [ "$$ok" -gt 0 ]
+sim-traces-ci:
+	@$(MAKE) --no-print-directory sim-traces SEED=$$(( $$(date -u +%s) / 86400 * 1000000 + 2000 )) TRACE_STEPS=40000
+sim-traces-nightly:
+	@$(MAKE) --no-print-directory sim-traces SEED=$$(( $$(date -u +%s) / 86400 * 1000000 + 3000 )) TRACE_STEPS=1000000
+
 # test-under-load: PKGS with -count LOAD_COUNT (5) on a starved machine
 # (scripts/test-under-load.sh, the same file in link, relay and relay-core):
 # a test that waits a fixed time for what a busy machine does later fails

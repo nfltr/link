@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -135,9 +136,17 @@ func tracePair(local, remote net.Addr, dialer bool) string {
 	return strings.NewReplacer(":", "_", "/", "_", "[", "", "]", "").Replace(pair)
 }
 
+// traceHold, set by a test, runs before each event's line is written, in
+// the goroutine and under the locks that log it: a test holds a step
+// there to see what else gets logged meanwhile.
+var traceHold atomic.Pointer[func(side string, e traceEvent)]
+
 func traceEv(t *traceConn, e traceEvent) {
 	if t == nil {
 		return
+	}
+	if h := traceHold.Load(); h != nil {
+		(*h)(t.side, e)
 	}
 	traceWrite(t.path, map[string]any{
 		"ev": e.ev, "side": t.side, "sid": hex.EncodeToString([]byte(e.sid)), "t": e.t,
