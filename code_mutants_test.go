@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -217,15 +218,27 @@ func TestCodeMutants(t *testing.T) {
 		return m.dir + " " + m.run
 	}
 	base := map[string]time.Duration{}
-	for _, m := range ms {
-		if _, ok := base[key(m)]; ok {
-			continue
+	var mu sync.Mutex
+	t.Run("control", func(t *testing.T) {
+		for _, m := range ms {
+			if _, ok := base[key(m)]; ok {
+				continue
+			}
+			base[key(m)] = 0
+			t.Run(m.name, func(t *testing.T) {
+				t.Parallel()
+				t0 := time.Now()
+				if out, err := goTest(m.dir, m.run, "", 10*time.Minute); err != nil {
+					t.Fatalf("the tests of mutant %s fail with no mutant in (%s -run %q): fix them first\n%s", m.name, m.dir, m.run, out)
+				}
+				mu.Lock()
+				base[key(m)] = time.Since(t0)
+				mu.Unlock()
+			})
 		}
-		t0 := time.Now()
-		if out, err := goTest(m.dir, m.run, "", 10*time.Minute); err != nil {
-			t.Fatalf("the tests of mutant %s fail with no mutant in (%s -run %q): fix them first\n%s", m.name, m.dir, m.run, out)
-		}
-		base[key(m)] = time.Since(t0)
+	})
+	if t.Failed() {
+		t.FailNow()
 	}
 	var survived []string
 	results := make([]string, len(ms))
