@@ -94,6 +94,9 @@ func MarkResetForTest(s *Session) { s.reset.Store(true) }
 func ReadEOFAfterAckForTest(s *Session) {
 	s.ends.ackMu.Lock()
 	s.ends.acked = true
+	if traceOn {
+		traceEA(s, "RClose") // the Close's final word this stands in for
+	}
 	s.ends.ackMu.Unlock()
 	s.readEOF()
 }

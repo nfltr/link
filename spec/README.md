@@ -1698,21 +1698,29 @@ sent, which an older peer would misread (`TestEndAckOldPeer*`).
 
 Its recorder: `-tags linktrace` with
 `LINKTRACE_ENDACK=<dir>` makes both ends of each session on an
-`ALPNEndAck` connection write its steps to one file per stream
-(`peerlink/quiclink/trace_on.go`: `SClose`, `SRecv`, `SRet`, `SIdle`,
-`Cut`, `REnd`, `RFail`, `RClose`, and the tests' `RMute`), each logged
+`ALPNEndAck` connection write its steps to one file per stream, named by
+the connection's TLS exporter so a proxy between the ends changes nothing
+(`peerlink/quiclink/trace_on.go`: `SClose`, `SFin` (CloseWrite or Close:
+the FIN, no wait), `SRecv`, `SRet`, `SIdle`, `Cut`, `SGone` (this side's
+own Close or Reset ended its wait), `REnd`, `REndHeld` (a joint's
+`AckEnd`), `RFail`, `RClose`, and the tests' `RMute`), each logged
 before the control message it sends and after the one it read;
-`TraceEndAckLeg.tla` checks the direction of the first `SClose` against
+`TraceEndAckLeg.tla` checks the direction of the first `SClose` or `SFin`
+(without one, the peer of the first receiver line's end) against
 `EndAckLeg.tla` (Kind quic, K = 1: the bytes and the sender's stream
 reset are not logged, TLC takes them between logged steps), with
 `AckTruth`, `ErrTruth` and `IdleTruth` (`make spec-traces`; every event
-is taken by the six `TestEndAck*` far-end tests). A joint's held end is
-HopHold's, not this model's: it logs nothing. Fixtures
+is taken by the six `TestEndAck*` far-end tests). Fixtures
 (`spec/traces/endackleg-*`, `make spec-mutants`): `ok`, `ok-close-first`,
-`ok-mute-idles` accepted; `ack-at-write` (an 'E' before the far end read
-the end), `close-acks` ('E' after the far end's close), `wait-on-stream-reset`
-(the wait failed with its 'E' on the way), `idle-not-mute` (the idle bound
-on a far end that was not mute) and `unknown-step` rejected.
+`ok-mute-idles`, `ok-fin-nowait`, `ok-held`, `ok-no-close`, `ok-gone`,
+`ok-gone-before-answer`, `ok-end-after-close` accepted; `ack-at-write` (an
+'E' before the far end read the end), `close-acks` ('E' after the far
+end's close), `wait-on-stream-reset` (the wait failed with its 'E' on the
+way), `idle-not-mute` (the idle bound on a far end that was not mute),
+`end-without-fin` and `held-before-fin` (an end read with no FIN sent),
+`end-unacked` (an end read without the 'E' on a live session),
+`gone-clean` and `gone-after-answer` (S's own end said clean, or came
+after its answer) and `unknown-step` rejected.
 `TestEndAckTraceEventsMapped` keeps the recorder's events and the model's
 steps the same set.
 

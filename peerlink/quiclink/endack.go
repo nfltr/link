@@ -162,7 +162,7 @@ func (s *Session) failEnd(ev string) {
 	case ev == "RClose" && !s.reset.Load():
 		s.ackWith(ev, ctlClean, ctlAbort)
 	default:
-		s.ackWith(ev, ctlAbort)
+		s.ackWith("RFail", ctlAbort) // a Close after a Reset says 'A': the trace says what was sent
 	}
 }
 
@@ -215,7 +215,7 @@ func (s *Session) HoldEndAck() { s.ends.held.Store(true) }
 // the peer's FIN was read, it sends nothing.
 func (s *Session) AckEnd() {
 	if s.c.endack && s.ends.eof.Load() {
-		s.ackWith("", ctlEndAck) // a joint's: no step of EndAckLeg (a far end acknowledges at REnd)
+		s.ackWith("REndHeld", ctlEndAck) // a joint's REnd: it read the end, its 'E' held till now
 	}
 }
 
@@ -273,11 +273,11 @@ func (s *Session) waitEnd(received func()) (err error) {
 				received()
 			}
 		case <-s.ends.end:
-			return s.endErr()
+			return s.waitAnswer()
 		case <-s.c.q.Context().Done():
 			select {
 			case <-s.ends.end: // read before the connection's end (ErrTruth)
-				return s.endErr()
+				return s.waitAnswer()
 			default:
 			}
 			if traceOn {
@@ -291,7 +291,7 @@ func (s *Session) waitEnd(received func()) (err error) {
 			}
 			select {
 			case <-s.ends.end:
-				return s.endErr()
+				return s.waitAnswer()
 			default:
 			}
 			if traceOn {
@@ -301,6 +301,20 @@ func (s *Session) waitEnd(received func()) (err error) {
 			return link.ErrEndAckIdle
 		}
 	}
+}
+
+// waitAnswer is the ended wait's endErr. A trace logs why when no answer
+// ended it but the session's own end (untrack): the connection's end
+// (Cut) or this side's Close or Reset meanwhile (SGone).
+func (s *Session) waitAnswer() error {
+	if traceOn && s.ends.endErr == net.ErrClosed {
+		if s.c.q.Context().Err() != nil {
+			traceEA(s, "Cut")
+		} else {
+			traceEA(s, "SGone")
+		}
+	}
+	return s.endErr()
 }
 
 // watchGrants counts the peer's window updates (and calls OnGrant's f).

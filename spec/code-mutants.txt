@@ -914,7 +914,7 @@ mutant eal-cut-drops-end-recheck TraceEndAckLeg.tla:Cut
 dir peerlink/quiclink
 run ^TestEndAckAnswerBeforeCutWins$
 file endack.go
-old \t\t\tselect {\n\t\t\tcase <-s.ends.end: // read before the connection's end (ErrTruth)\n\t\t\t\treturn s.endErr()\n\t\t\tdefault:\n\t\t\t}\n
+old \t\t\tselect {\n\t\t\tcase <-s.ends.end: // read before the connection's end (ErrTruth)\n\t\t\t\treturn s.waitAnswer()\n\t\t\tdefault:\n\t\t\t}\n
 new 
 
 mutant eal-rclose-ignores-reset TraceEndAckLeg.tla:RClose
@@ -935,8 +935,30 @@ mutant eal-rfail-sends-clean TraceEndAckLeg.tla:RFail
 dir peerlink/quiclink
 run ^TestEndAckEmptyStreamPeerResetFails$
 file endack.go
-old s.ackWith(ev, ctlAbort)
-new s.ackWith(ev, ctlClean, ctlAbort)
+old s.ackWith("RFail", ctlAbort)
+new s.ackWith("RFail", ctlClean, ctlAbort)
+
+mutant eal-sfin-sends-no-fin TraceEndAckLeg.tla:SFin
+dir peerlink/quiclink
+run ^TestCloseWriteSendsTheFin$
+file quiclink.go
+old return s.emptyEnd(s.stream.Close())
+new return s.emptyEnd(nil)
+
+mutant eal-rendheld-sends-no-ack TraceEndAckLeg.tla:REndHeld
+dir peerlink/quiclink
+run ^TestEndAckAnswerBeforeCutWins$
+file endack.go
+old s.ackWith("REndHeld", ctlEndAck)
+new _ = 0
+
+mutant eal-sgone-wait-outlives-session TraceEndAckLeg.tla:SGone
+dir peerlink/quiclink
+run ^TestEndAckOwnResetEndsTheWait$
+file endack.go
+old 	s.endDone(net.ErrClosed) // a wait in flight ends with the session
+
+new 
 
 mutant eal-sclose-wrote-miscounted TraceEndAckLeg.tla:SClose
 dir peerlink/quiclink

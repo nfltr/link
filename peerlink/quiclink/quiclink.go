@@ -956,6 +956,9 @@ func (s *Session) CloseWrite() error {
 		return net.ErrClosed
 	}
 	s.autoAccept()
+	if traceOn && s.c.endack {
+		traceEA(s, "SFin") // after a CloseWriteSync's SClose: none
+	}
 	return s.emptyEnd(s.stream.Close())
 }
 
@@ -970,6 +973,9 @@ func (s *Session) Close() error {
 	_ = s.stream.SetWriteDeadline(time.Now())
 	var err error
 	if !s.reset.Load() {
+		if traceOn && s.c.endack {
+			traceEA(s, "SFin")
+		}
 		// after the peer's clean Close nil, as link's Close: Close says
 		// nothing of delivery, CloseWriteSync does (x/net/nettest BasicIO
 		// and PingPong's Close failed before)
