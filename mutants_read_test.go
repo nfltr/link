@@ -380,6 +380,7 @@ func TestPoolGoAwayWakesMaintain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		untracePool(p) // goAway called alone: only Drain sends the Pool's GOAWAY
 		p.goAway([]*Mux{s.m}, time.Now().Add(time.Hour))
 		synctest.Wait()
 		if n, st := dials.Load(), p.Stats(); n != 2 || st.Conns != 1 {

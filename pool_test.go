@@ -235,6 +235,15 @@ func closedChan() chan struct{} {
 
 var errDialRefused = errors.New("dial: connection refused")
 
+// untracePool ends p's trace (-tags linktrace, spec/TracePool.tla): for a
+// test that drives the Pool's internals by hand, steps no Pool takes.
+func untracePool(p *Pool) {
+	p.mu.Lock()
+	var none poolTraceState
+	p.tr = none
+	p.mu.Unlock()
+}
+
 // TestPoolOpenWaitsOnTheChangeItsPickSaw (finding H1, spec/Pool.tla
 // mutant wait-takes-late): pick decides to wait while a dial holds Max's
 // room; that dial ends before Open waits. Open waits on the p.changed pick
@@ -245,6 +254,7 @@ func TestPoolOpenWaitsOnTheChangeItsPickSaw(t *testing.T) {
 		var dials atomic.Int32
 		p := mustPool(t, PoolConfig{Link: v2cfg, Max: 1, Dial: scriptDial(&dials, func(int32) error { return nil })})
 		defer p.Close() //nolint:errcheck
+		untracePool(p)  // a dial reserved by hand, pick and dial called alone
 		p.mu.Lock()
 		p.dials++ // a dial in flight holds Max's room
 		p.mu.Unlock()
