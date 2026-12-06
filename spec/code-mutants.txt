@@ -110,6 +110,7 @@ run ^TestSessionAPIPairs$
 file conn.go
 old 		c.credit.forget(sid, int(code))
 new 		_ = code
+open killed in discovery, but its tests do not fail it on every run (a Linux make ci, 2026-12-06): no test kills it for certain
 
 mutant forget-keeps-count Trace.tla:Forget
 run ^(TestMuxMaxSessions|TestCloseWriteEndingBothHalvesFreesItsSessionAtOnce)$
@@ -744,6 +745,7 @@ run ^TestPoolReplacesConnectionsGoingAway$
 file endack.go
 old \t\t\ts.m.ackDone(s.id, ErrEndAckIdle) // a leaving connection awaits it no more\n
 new 
+open killed in discovery, but its tests do not fail it on every run (a Linux make ci, 2026-12-06): no test kills it for certain
 
 mutant rc-eack-reads-as-reset TraceRelayedClose.tla:ARecv
 dir .
