@@ -150,7 +150,7 @@ new 	if recheck != nil && typ == typeData {
 
 mutant write-window-overrun TraceDirectPath.tla:Write
 dir pathswitch
-run .
+run ^(TestBufferBound|TestSlowReaderKeepsTheWindow)$
 file conn.go
 old k := min(uint64(len(p)-n), c.w-(c.hi-c.acked))
 new k := min(uint64(len(p)-n), c.w-(c.hi-c.acked)+1)
@@ -164,14 +164,14 @@ new
 
 mutant readeof-flag-dropped TraceDirectPath.tla:ReadEOF
 dir pathswitch
-run .
+run ^(TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN)$
 file conn.go
 old \t\t\tc.rEOF = true\n
 new 
 
 mutant closeread-lost-dropped TraceDirectPath.tla:CloseRead
 dir pathswitch
-run .
+run ^TestEndAckedOnlyOnceRead$
 file conn.go
 old c.rLost = c.rbuf.len() > 0
 new c.rLost = false
@@ -189,24 +189,25 @@ run .
 file conn.go
 old if c.gone || c.ab != abNone {
 new if c.gone {
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant open-epoch-not-advanced TraceDirectPath.tla:Open
 dir pathswitch
-run .
+run ^(TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN)$
 file conn.go
 old e := c.ep + 1
 new e := c.ep
 
 mutant attach-epoch-nonstrict TraceDirectPath.tla:Attach
 dir pathswitch
-run .
+run ^TestStaleEpochRefused$
 file conn.go
 old o.Epoch <= c.ep
 new o.Epoch < c.ep
 
 mutant takefin-flag-dropped TraceDirectPath.tla:TakeFin
 dir pathswitch
-run .
+run ^(TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN)$
 file conn.go
 old \t\t\tps.fin = true\n
 new 
@@ -231,24 +232,25 @@ run .
 file conn.go
 old if c.rEnd || f.n != c.rcvd {
 new if c.rEnd || f.n > c.rcvd {
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant takeack-bound-loose TraceDirectPath.tla:TakeAck
 dir pathswitch
-run .
+run ^(TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN)$
 file conn.go
 old f.n > c.nxt
 new f.n > c.hi
 
 mutant takeabort-state-dropped TraceDirectPath.tla:TakeAbort
 dir pathswitch
-run .
+run ^TestResetReachesFromServer$
 file conn.go
 old \tc.ab = abPeer\n
 new \t_ = abPeer\n
 
 mutant fin-client-waits-dropped TraceDirectPath.tla:Fin
 dir pathswitch
-run .
+run ^(TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN)$
 file conn.go
 old if c.client && !ps.fin {
 new if false && c.client && !ps.fin {
@@ -259,10 +261,11 @@ run .
 file conn.go
 old if !c.sWait && c.closed && c.nxt == c.hi {
 new if c.closed && c.nxt == c.hi {
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant send-past-sendable TraceDirectPath.tla:Send
 dir pathswitch
-run .
+run ^(TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN)$
 file conn.go
 old if c.sWait || c.nxt >= c.sendable() {
 new if c.sWait || c.nxt > c.sendable() {
@@ -284,14 +287,14 @@ env TraceDirectPath.tla:Verify the harness verifies the direct path
 # Credit growth, credit waiters, keepAlive, session reads and writes
 mutant cutret-no-wait Trace.tla:CutRet
 dir .
-run .
+run ^TestDrainReturnsAfterTheCutItRaced$
 file mux.go
 old \t\t<-done //
 new \t\t_ = done //
 
 mutant openwait-opens-skip-turns Trace.tla:OpenWait
 dir .
-run .
+run ^(TestWriteParkedForItsTurnSendsNothingAfterFIN|TestOpenParkedPastPeerGoAwayIsNotSent)$
 file conn.go
 old typ != typePing && typ != typePong && c.werr == nil
 new typ == typeData && c.werr == nil
@@ -302,6 +305,7 @@ run .
 file conn.go
 old t = max(t, at+1)
 new _ = at
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pong-coalesce-any Trace.tla:Pong
 dir .
@@ -309,10 +313,11 @@ run .
 file conn.go
 old len(*c.wbuf) == c.pongEnd {
 new c.pongEnd > 0 {
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant up-peer-window-own Trace.tla:Up
 dir .
-run .
+run ^TestHandshakeV2$
 file conn.go
 old NewCredit(cfg.Window, peerWindow,
 new NewCredit(cfg.Window, cfg.Window,
@@ -323,24 +328,25 @@ run .
 file credit.go
 old block := c.grows && !s.bsent
 new block := c.grows
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant grow-blocked-no-budget TraceCreditGrow.tla:Blocked
 dir .
-run .
+run ^TestWindowGrowthRule$
 file credit.go
 old g = min(s.win, c.winMax-s.win, c.budget-c.grown)
 new g = min(s.win, c.winMax-s.win)
 
 mutant grow-data-past-max TraceCreditGrow.tla:Data
 dir .
-run .
+run ^(TestCreditCapsMaliciousPeer|TestWindowGrowthRule)$
 file credit.go
 old if n > s.win-s.held {
 new if n > s.win {
 
 mutant grow-drop-keeps-growth TraceCreditGrow.tla:Drop
 dir .
-run .
+run ^(TestWindowGrowthRule|TestWindowGrowsOverALongPath)$
 file credit.go
 old c.grown -= s.win - c.window // its growth back
 new _ = s // its growth back
@@ -351,6 +357,7 @@ run .
 file credit.go
 old win: c.window}
 new win: c.peerWindow}
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant grow-read-grant-no-owed TraceCreditGrow.tla:Read
 dir .
@@ -361,14 +368,14 @@ new g := r
 
 mutant grow-send-pend-kept TraceCreditGrow.tla:Send
 dir .
-run .
+run ^(TestCreditFollowsTheModel|TestWindowGrowsOverALongPath)$
 file credit.go
 old \t\ts.pend -= n\n\t\tif traceOn {\n\t\t\ts.traceGrowSent
 new \t\tif traceOn {\n\t\t\ts.traceGrowSent
 
 mutant grow-up-no-budget TraceCreditGrow.tla:Up
 dir .
-run .
+run ^TestWindowGrowsOverALongPath$
 file conn.go
 old = cfg.WindowMax, cfg.WindowBudget
 new = cfg.WindowMax, 0
@@ -379,10 +386,11 @@ run .
 file credit.go
 old \ts.bsent = false\n\ts.granted
 new \ts.granted
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant wait-check-no-debit TraceCreditWaiters.tla:Check
 dir .
-run .
+run ^(TestWriteFailsWithPeerAbort|TestChainEcho)$
 file credit.go
 old \t\t\ts.n -= n\n
 new 
@@ -400,17 +408,18 @@ run .
 file credit.go
 old &sessionCredit{n: c.peerWindow,
 new &sessionCredit{n: c.window,
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant live-dead-no-look TraceLive.tla:Dead
 dir .
-run .
+run ^TestStarvedProcessKeepsALivePeer$
 file conn.go
 old if looked && now-pingAt >= to {
 new if now-pingAt >= to {
 
 mutant live-fire-ignores-due TraceLive.tla:Fire
 dir .
-run .
+run ^(TestDeadPeerBusy|TestDeadPeerWorstCaseIdle)$
 file conn.go
 old t.Reset(due - now)
 new t.Reset(max(due-now, iv))
@@ -421,6 +430,7 @@ run .
 file conn.go
 old pingAt, looked := time.Duration(-1), false
 new pingAt, looked := time.Duration(0), false
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-append-past-limit TraceSessionRead.tla:Append
 dir internal/bytequeue
@@ -428,24 +438,25 @@ run .
 file bytequeue.go
 old q.queued() == 0 || q.size >= q.limit
 new q.queued() == 0 || q.size > q.limit
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-begin-drops-rest TraceSessionRead.tla:Begin
 dir .
-run .
+run ^(TestChainEcho|TestChainProperty)$
 file mux.go
 old \tif len(s.rest) == 0 {\n\t\tdata, ok, stopped
 new \tif true {\n\t\tdata, ok, stopped
 
 mutant read-clear-on-zero TraceSessionRead.tla:Clear
 dir .
-run .
+run ^(TestSessionReadDeadlineClearedNeverEOF|TestSessionReadDeadline)$
 file mux.go
 old s.setDLPast(!t.IsZero() && d <= 0)
 new s.setDLPast(d <= 0)
 
 mutant read-close-no-broadcast TraceSessionRead.tla:Close
 dir internal/bytequeue
-run .
+run ^TestCloseWakesBlockedPushAndPop$
 file bytequeue.go
 old \tq.closed = true\n\tq.mu.Unlock()\n\tq.cond.Broadcast()
 new \tq.closed = true\n\tq.mu.Unlock()
@@ -456,10 +467,11 @@ run .
 file mux.go
 old if s.rest = s.rest[n:]; len(s.rest) == 0 {
 new if s.rest = s.rest[n:]; len(s.rest) <= 1 {
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-end-timeout-as-eof TraceSessionRead.tla:End
 dir .
-run .
+run ^(TestSessionReadDeadlineClearedNeverEOF|TestSessionReadDeadline)$
 file mux.go
 old if stopped {\n\t\t\t\treturn 0, os.ErrDeadlineExceeded
 new if stopped && false {\n\t\t\t\treturn 0, os.ErrDeadlineExceeded
@@ -487,21 +499,21 @@ new \t\treturn\n\t}
 
 mutant read-pumprefuse-no-errcopied TraceSessionRead.tla:PumpRefuse
 dir .
-run .
+run ^TestSessionWriteToBesidePumpRefused$
 file mux.go
 old go done(0, errCopied)
 new go done(0, nil)
 
 mutant read-push-past-limit TraceSessionRead.tla:Push
 dir internal/bytequeue
-run .
+run ^(TestQueueBoundsBytesAndDrainsAfterClose|TestCloseWakesBlockedPushAndPop)$
 file bytequeue.go
 old for q.size >= q.limit && !q.closed {\n\t\tq.cond.Wait()\n\t}\n\tif q.closed {\n\t\treturn false\n\t}\n\tq.pushLocked(b)
 new for q.size > q.limit && !q.closed {\n\t\tq.cond.Wait()\n\t}\n\tif q.closed {\n\t\treturn false\n\t}\n\tq.pushLocked(b)
 
 mutant read-refuse-beside-pump TraceSessionRead.tla:Refuse
 dir .
-run .
+run ^TestSessionReadAfterPumpRefused$
 file mux.go
 old \tif s.pumpedRead() {
 new \tif s.pumpedRead() && false {
@@ -512,6 +524,7 @@ run .
 file mux.go
 old defer s.unclaimCopy()
 new defer func() {}()
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-wrefuse-beside-pump TraceSessionRead.tla:WRefuse
 dir .
@@ -526,10 +539,11 @@ run .
 file mux.go
 old \t\treleaseData(cur)\n\t\tif traceOn {
 new \t\t_ = cur\n\t\tif traceOn {
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-wtake-keeps-rest TraceSessionRead.tla:WTake
 dir .
-run .
+run ^(TestSessionReadBesideWriteTo|TestSessionAPIPairs)$
 file mux.go
 old \ts.rest, s.cur = nil, nil\n\treturn rest, cur, true
 new \treturn rest, cur, true
@@ -540,10 +554,11 @@ run .
 file mux.go
 old \t\ttotal += int64(n)\n\t\treleaseData(cur)
 new \t\treleaseData(cur)
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant write-check-no-pend TraceSessionWrite.tla:Check
 dir .
-run .
+run ^(TestCreditFollowsTheModel|TestGrantCountsCreditInAWrite)$
 file credit.go
 old s.pend += n
 new s.pend += 0
@@ -568,6 +583,7 @@ run .
 file credit.go
 old old.wakeAll()
 new _ = old
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant write-past-ignored TraceSessionWrite.tla:Past
 dir .
@@ -578,14 +594,14 @@ new if s.writePast(ws) && false {
 
 mutant write-set-past-dropped TraceSessionWrite.tla:Set
 dir .
-run .
+run ^(TestWriteDeadline|TestWriteDeadlineStuckNetwork)$
 file mux.go
 old \ts.wd.past.Store(past)\n
 new 
 
 mutant write-take-no-channel TraceSessionWrite.tla:Take
 dir .
-run .
+run ^TestSessionWriteWaitingForCreditSeesFirstDeadline$
 file mux.go
 old \tif s.wdCh == nil {\n\t\ts.wdCh = make(chan struct{})\n\t\tif traceOn {\n\t\t\ts.writeNewCh()
 new \tif false {\n\t\ts.wdCh = make(chan struct{})\n\t\tif traceOn {\n\t\t\ts.writeNewCh()
@@ -605,17 +621,18 @@ run .
 file pool.go
 old m.Sessions() < best.Sessions()
 new m.Sessions() > best.Sessions()
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-new-max-floor TracePool.tla:Pool
 dir .
-run .
+run ^(TestPoolCloseKeepsEndedSessionsTails|TestPoolOpenPassesABrokenConnection)$
 file pool.go
 old cfg.Max = max(cfg.Max, cfg.Min, 1)
 new cfg.Max = max(cfg.Max, cfg.Min)
 
 mutant pool-room-off-by-one TracePool.tla:Place
 dir .
-run .
+run ^(TestPoolGrowsInTheBackground|TestPoolMaxHoldsUnderConcurrentOpens)$
 file pool.go
 old room := staying < p.cfg.Max
 new room := staying <= p.cfg.Max
@@ -626,6 +643,7 @@ run .
 file pool.go
 old !errors.Is(err, ErrGoAway) && !errors.Is(err, ErrFull) && !errors.Is(err, net.ErrClosed)
 new !errors.Is(err, ErrFull) && !errors.Is(err, net.ErrClosed)
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-openerr-no-backoff-inverted TracePool.tla:OpenErr
 dir .
@@ -636,7 +654,7 @@ new if p.cfg.Backoff != nil {\n\t\t\t\t\treturn nil, err
 
 mutant pool-dial-keeps-reservation TracePool.tla:Dial
 dir .
-run .
+run ^(TestPoolReplacesConnectionsGoingAway|TestPoolGrowsInTheBackground)$
 file pool.go
 old \tp.dials--\n
 new 
@@ -647,10 +665,11 @@ run .
 file pool.go
 old time.Since(up) < m.c.live.Interval
 new time.Since(up) > m.c.live.Interval
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-peergoaway-no-wake TracePool.tla:PeerGoAway
 dir .
-run .
+run ^TestPoolMinReplacesAConnectionGoingAway$
 file pool.go
 old case <-m.c.peerGoAway:\n\t\t\tp.mu.Lock()\n\t\t\tp.changedLocked()
 new case <-m.c.peerGoAway:\n\t\t\tp.mu.Lock()
@@ -661,6 +680,7 @@ run .
 file pool.go
 old need := p.statsLocked().Conns+p.dials < p.cfg.Min
 new need := p.statsLocked().Conns+p.dials <= p.cfg.Min
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-maintain-dial-ignores-dials TracePool.tla:MaintainDial
 dir .
@@ -668,10 +688,11 @@ run .
 file pool.go
 old need = p.statsLocked().Conns+p.dials < p.cfg.Min
 new need = p.statsLocked().Conns < p.cfg.Min
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-drain-no-min-one TracePool.tla:DrainStart
 dir .
-run .
+run ^(TestPoolDrainReplacesAFullConnectionFirst|TestPool)$
 file pool.go
 old n := min(max(p.cfg.Min, 1), staying)
 new n := min(p.cfg.Min, staying)
@@ -682,31 +703,32 @@ run .
 file pool.go
 old m.c.goingAway.Store(true)\n\t}\n\tp.changedLocked()
 new m.c.goingAway.Store(true)\n\t}
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pool-close-cancel-late TracePool.tla:CloseStart
 dir .
-run .
+run ^TestPoolOpenFailsWithTheDialErrorWhileMaintainDials$
 file pool.go
 old \tp.cancel() // under p.mu
 new \t// p.cancel() // under p.mu
 
 mutant pool-close-not-idle TracePool.tla:CloseEnd
 dir .
-run .
+run ^TestPoolCloseKeepsEndedSessionsTails$
 file pool.go
 old m.closeIdle()
 new _ = m.Close()
 
 mutant rc-closewrite-resets-halfclosed TraceRelayedClose.tla:AClose
 dir .
-run .
+run ^(TestWriteParkedForItsTurnSendsNothingAfterFIN|TestCloseWriteReportsAFailedFIN)$
 file mux.go
 old s.closed.Load() || s.halfClosed.Swap(true)
 new s.closed.Load() || s.halfClosed.Load()
 
 mutant rc-adown-returns-nil TraceRelayedClose.tla:ADown
 dir .
-run .
+run ^(TestEndAckFailsWhenTheFarEndIsCut|TestEndAckFailsWhenItsConnectionIsCut)$
 file endack.go
 old traceRC(s.m, s.id, "A", "ADown")\n\t\t\treturn syncEnded(c)
 new traceRC(s.m, s.id, "A", "ADown")\n\t\t\treturn nil
@@ -717,17 +739,18 @@ run .
 file endack.go
 old last = p\n\t\t\t\tcontinue
 new continue
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-idle-no-ackdone TraceRelayedClose.tla:JIdle
 dir .
-run .
+run ^TestPoolReplacesConnectionsGoingAway$
 file endack.go
 old \t\t\ts.m.ackDone(s.id, ErrEndAckIdle) // a leaving connection awaits it no more\n
 new 
 
 mutant rc-eack-reads-as-reset TraceRelayedClose.tla:ARecv
 dir .
-run .
+run ^(TestChainEcho|TestChainHalfClose)$
 file mux.go
 old case f.EndAck:\n\t\tm.ackDone(f.SID, nil)
 new case f.EndAck:\n\t\tm.ackDone(f.SID, ErrReset)
@@ -741,7 +764,7 @@ new if !s.finSent.Load() { // not halfClosed
 
 mutant rc-reset-no-fail TraceRelayedClose.tla:JRecv
 dir .
-run .
+run ^(TestSessionPumpErrors|TestFinThenFailureReadsEOF)$
 file mux.go
 old case f.Reset:\n\t\t\t\ts.fail(ErrReset)
 new case f.Reset:\n\t\t\t\t_ = ErrReset
@@ -752,10 +775,11 @@ run .
 file mux.go
 old \t\tif s.peerClosed.Load() {\n\t\t\treturn\n\t\t}\n\t\tif s.m.c.sendResetFrame(s.id) == nil {
 new \t\tif s.m.c.sendResetFrame(s.id) == nil {
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-enback-not-passed TraceRelayedClose.tla:JAck
 dir .
-run .
+run ^(TestChainEcho|TestEndAckEmptyStreamRelayedCloseRaceIsClean)$
 file join.go
 old \t\t\tsrc.AckEnd()\n
 new \t\t\t_ = src\n
@@ -766,6 +790,7 @@ run .
 file mux.go
 old \t\ts.fail(err) // a session cut with its connection never reads a clean end\n\t\ts.peerClosed.Store(true)\n
 new \t\ts.fail(err) // a session cut with its connection never reads a clean end\n
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-d0fail-always-held TraceRelayedClose.tla:D0Fail
 dir .
@@ -773,6 +798,7 @@ run .
 file join.go
 old \tj.cut = a\n\treturn true
 new \treturn true
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-d1end-ignores-whole TraceRelayedClose.tla:D1End
 dir .
@@ -780,6 +806,7 @@ run .
 file join.go
 old case src.peerHalf.Load() && !j.closeWhole():
 new case src.peerHalf.Load():
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-onward-peer-fin-skipped TraceRelayedClose.tla:D0CFail
 dir .
@@ -790,7 +817,7 @@ new \t\tif err := dst.onwardTook()
 
 mutant rc-sync-fail-not-aborted TraceRelayedClose.tla:JSyncFail
 dir .
-run .
+run ^(TestEndAckFailsWhenTheFarEndIsCut|TestEndAckFarEndCloseBeforeFinFails)$
 file join.go
 old j.abort(src, abortFor(err)) // the onward peer never took it (JSyncFail)
 new _ = abortFor(err) // the onward peer never took it (JSyncFail)
@@ -801,6 +828,7 @@ run .
 file join.go
 old if !j.over[1-i] {\n\t\tj.whole = true
 new if j.over[1-i] {\n\t\tj.whole = true
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant jc-d1copy-error-dropped TraceJoinClose.tla:D1Copy
 dir .
@@ -808,6 +836,7 @@ run .
 file join.go
 old n, err := w.s.Write(p)\n\tif err != nil {\n\t\tw.err = err\n\t}
 new n, err := w.s.Write(p)
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant jc-d1end-half-close TraceJoinClose.tla:D1End
 dir .
@@ -815,9 +844,10 @@ run .
 file join.go
 old \t\t_ = dst.Close()\n\t}\n\tj.finish()
 new \t\t_ = dst.CloseWrite()\n\t}\n\tj.finish()
+open no test of its package kills it (discovery 2026-12-06): a missing test
 mutant pool-remove-kept TracePool.tla:Remove
 dir .
-run .
+run ^TestPoolConnStats$
 file pool.go
 old p.conns = slices.DeleteFunc(p.conns, func(x *Mux) bool { return x == m })
 new p.conns = slices.DeleteFunc(p.conns, func(x *Mux) bool { return false })
@@ -828,11 +858,12 @@ run .
 file mux.go
 old \treturn synced, nil\n}
 new \t_ = synced\n\treturn nil, nil\n}
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 # peerlink's joints and quiclink's sessions
 mutant join-closewrite-no-syncing TraceJoin.tla:CloseWrite
 dir peerlink
-run .
+run ^(TestJoinHoldsAnEndOntoASyncingApp|TestJoinPeerFinDuringSyncIsHeld)$
 file chain.go
 old \tj.syncing = true // before the CloseWrite: the peer's FIN after it is held\n
 new \t// (dropped) syncing\n
@@ -843,24 +874,25 @@ run .
 file chain.go
 old \tif n > 0 {\n\t\tw.moved.Add(n)
 new \tif n > 1 {\n\t\tw.moved.Add(n)
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant join-fin-not-held TraceJoin.tla:Fin
 dir peerlink
-run .
+run ^(TestJoinCrossingHalfClosesEnd|TestHopClosesASessionOnlyOnceItsEndIsAcknowledged)$
 file chain.go
 old \tj.fin = end\n
 new \t_ = end\n
 
 mutant join-finish-early TraceJoin.tla:Finish
 dir peerlink
-run .
+run ^(TestJoinTCP|TestForwardReportsFirstOut)$
 file chain.go
 old last, err, n, first := j.left == 0,
 new last, err, n, first := j.left <= 1,
 
 mutant join-lost-no-fail TraceJoin.tla:Lost
 dir peerlink
-run .
+run ^(TestJoinCleanEndOnlyOnceThePeerReadTheFIN|TestJoinLostWhileTheClientIsIdle)$
 file chain.go
 old \tj.fail(a)\n\tif traceOn && traceClient(j, c) {
 new \tif traceOn && traceClient(j, c) {
@@ -871,10 +903,11 @@ run .
 file chain.go
 old j.unhold(err == nil, false)
 new j.unhold(true, false)
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant hh-acked-no-ackend TraceHopHold.tla:Acked
 dir peerlink
-run .
+run ^TestHopClosesASessionOnlyOnceItsEndIsAcknowledged$
 file chain.go
 old \t\t\tackEnd(src) // the far end took it: so did this hop (FeatureEndAck)\n
 new \t\t\t// (dropped) ackEnd\n
@@ -885,6 +918,7 @@ run .
 file endack.go
 old \tif s.ends.held.Load() {
 new \tif false && s.ends.held.Load() {
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant hh-closed-whole-ignores-other TraceHopHold.tla:Closed
 dir peerlink
@@ -892,10 +926,11 @@ run .
 file chain.go
 old case whole && !j.otherOver(i):
 new case whole:
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant hh-closewrite-uses-close TraceHopHold.tla:CloseWrite
 dir peerlink
-run .
+run ^(TestJoinTCP|TestJoinCrossingHalfClosesEnd)$
 file chain.go
 old dst.(interface{ CloseWrite() error }); ok {
 new dst.(interface{ CloseWrite() error }); ok && false {
@@ -906,10 +941,11 @@ run .
 file chain.go
 old \t\tif ok {\n\t\t\tfin()
 new \t\tif true {\n\t\t\tfin()
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant hh-synced-stays-syncing TraceHopHold.tla:Synced
 dir peerlink
-run .
+run ^TestJoinCrossingHalfClosesEnd$
 file chain.go
 old \tj.syncing = false\n
 new \t// (dropped) syncing = false\n
@@ -920,6 +956,7 @@ run .
 file endack.go
 old \t\t\tselect {\n\t\t\tcase <-s.ends.end: // read before the connection's end (ErrTruth)\n\t\t\t\treturn s.endErr()\n\t\t\tdefault:\n\t\t\t}\n
 new 
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant eal-rclose-ignores-reset TraceEndAckLeg.tla:RClose
 dir peerlink/quiclink
@@ -927,6 +964,7 @@ run .
 file endack.go
 old case ev == "RClose" && !s.reset.Load():
 new case ev == "RClose":
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant eal-rend-always-sent TraceEndAckLeg.tla:REnd
 dir peerlink/quiclink
@@ -934,10 +972,11 @@ run .
 file endack.go
 old sent := !s.ends.acked
 new sent := true
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant eal-rfail-sends-clean TraceEndAckLeg.tla:RFail
 dir peerlink/quiclink
-run .
+run ^TestEndAckEmptyStreamPeerResetFails$
 file endack.go
 old s.ackWith(ev, ctlAbort)
 new s.ackWith(ev, ctlClean, ctlAbort)
@@ -948,6 +987,7 @@ run .
 file chain.go
 old if n > 0 && !s.wrote.Load() {
 new if n > 1 && !s.wrote.Load() {
+open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant eal-sidle-never-idle TraceEndAckLeg.tla:SIdle
 dir peerlink/quiclink
@@ -958,14 +998,14 @@ new g := s.ends.grants.Load(); g >= last {
 
 mutant eal-srecv-after-flipped TraceEndAckLeg.tla:SRecv
 dir peerlink/quiclink
-run .
+run ^(TestEndAckEmptyStreamAfterThePeersWholeClose|TestEndAckEmptyStreamPeerResetFails)$
 file endack.go
 old \t\t\tcase after:\n
 new \t\t\tcase !after:\n
 
 mutant eal-sret-endErr-wrote-flipped TraceEndAckLeg.tla:SRet
 dir peerlink/quiclink
-run .
+run ^(TestEndAckEmptyStreamAfterThePeersWholeClose|TestEndAckEmptyStreamRelayedCloseIsClean)$
 file endack.go
 old \tif s.wrote.Load() {\n\t\treturn link.ErrReset
 new \tif !s.wrote.Load() {\n\t\treturn link.ErrReset

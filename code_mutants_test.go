@@ -26,7 +26,8 @@ import (
 // control). CODE_MUTANTS_DISCOVER=1 runs the whole package for each
 // mutant instead and lists every test that kills it, to pick its `run`.
 // A mutant with an `open` line is a known survivor (a finding not fixed
-// yet): reported, not failed; once killed, its open line must go.
+// yet): listed, not run (CODE_MUTANTS_OPEN=1 runs it too, and fails once
+// it is killed: its open line must go).
 // Without CODE_MUTANTS=1 only the cheap part runs: every mutant's `old`
 // is in its file exactly once, so a mutant never silently stops applying.
 
@@ -171,7 +172,16 @@ func TestCodeMutants(t *testing.T) {
 	}
 	discover := os.Getenv("CODE_MUTANTS_DISCOVER") != ""
 	if discover { // the mutants whose tests are not picked yet
-		ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return m.run != "." })
+		ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return m.run != "." || m.open != "" })
+	}
+	var known []string // the open findings, run only with CODE_MUTANTS_OPEN=1 (each runs its package whole)
+	if os.Getenv("CODE_MUTANTS_OPEN") == "" {
+		for _, m := range ms {
+			if m.open != "" {
+				known = append(known, m.name+" ("+m.action+"): "+m.open)
+			}
+		}
+		ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return m.open != "" })
 	}
 	work := t.TempDir()
 	// goTest runs the -run pattern's tests in dir, with the overlay ov ("":
@@ -248,6 +258,11 @@ func TestCodeMutants(t *testing.T) {
 				for _, f := range failed {
 					by = append(by, f[1])
 				}
+				if _, running, ok := strings.Cut(out, "running tests:\n"); ok { // a hang: the tests still running
+					for _, f := range regexp.MustCompile(`(?m)^\t\t((?:Test|Example)\w+)`).FindAllStringSubmatch(running, -1) {
+						by = append(by, f[1])
+					}
+				}
 				switch {
 				case strings.Contains(out, "[build failed]") || strings.Contains(out, "[setup failed]"):
 					t.Errorf("mutant %s (%s) does not build:\n%s", m.name, m.action, out)
@@ -281,7 +296,10 @@ func TestCodeMutants(t *testing.T) {
 			survived = append(survived, r)
 		}
 	}
-	t.Logf("code mutants: %d killed, %d survived, %d known survivors (open findings) of %d", killed, len(survived), open, len(ms))
+	for _, k := range known {
+		t.Log("open     " + k + " (not run; CODE_MUTANTS_OPEN=1 runs it)")
+	}
+	t.Logf("code mutants: %d killed, %d survived, %d known survivors (open findings) of %d", killed, len(survived), open+len(known), len(ms)+len(known))
 	if len(survived) > 0 {
 		t.Errorf("surviving mutants (add the test that kills each, or extend the spec, TLC first):\n%s", strings.Join(survived, "\n"))
 	}
