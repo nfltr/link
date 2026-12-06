@@ -21,7 +21,7 @@ package simnet
 import (
 	"errors"
 	"io"
-	"math/rand/v2"
+	"math/rand/v2" // nosemgrep: math-random-used -- a seeded schedule a test replays, not a secret
 	"net"
 	"os"
 	"runtime"
