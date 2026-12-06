@@ -36,7 +36,17 @@ VARIABLE l
 
 E == Log[l]
 
-Env == MaintainWake \/ \E o \in TraceOpens : OpenWake(o)
+\* A wake (p.changed seen) only right before the woken one's next logged
+\* step: maintain's check (MaintainWait, MaintainDial), an Open's Pick.
+\* Every other order is no other behaviour: a wake changes only the woken
+\* one's own state (mt; op[o].st), which no other's step looks at, and
+\* once enabled it stays so (mtw, opw[o] are reset by the woken one's own
+\* steps only; Closed stays). Taken at any time, the interleavings of 64
+\* Opens' wakes went past 300 s on a 325-line trace (LINKTRACE2).
+Env ==
+    /\ l <= Len(Log)
+    /\ \/ E.ev \in {"MaintainWait", "MaintainDial"} /\ MaintainWake
+       \/ E.ev = "Pick" /\ OpenWake(E.o)
 
 \* c closed: CloseConn, after the path died (PathDies) unless it was going
 \* away with no session; already closed by Close (CloseSnap): nothing.
