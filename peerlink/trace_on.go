@@ -57,7 +57,8 @@ type joinTrace struct {
 	lost   bool   // Lost written: the client is aborted once (traceMu)
 	hop    string // G or R: a marked joint of spec/HopHold.tla
 	hpath  string
-	jcpath string // LINKTRACE_JOIN: spec/TraceJoinClose.tla's file
+	jcpath string // LINKTRACE_JOIN: spec/TraceJoinClose.tla's file (traceMu)
+	jcA    bool   // a JoinClose step closed A (D1End close, D0Fail now 1; traceMu)
 }
 
 // A joint's side closed whole (LINKTRACE_JOIN=<dir>): the steps of
@@ -70,13 +71,27 @@ type joinTrace struct {
 var jcSeq atomic.Int64
 
 // traceJC writes one JoinClose step of j's.
+// A write onto A that failed before any step closed A (A's own failure:
+// its connection cut, a drain's deadline) is no step of the model, which
+// has no failure: the trace ends there.
 func traceJC(j *joint, ev string, k string, v any) {
-	if j.tr == nil || j.tr.jcpath == "" {
+	if j.tr == nil {
 		return
 	}
 	traceMu.Lock()
 	defer traceMu.Unlock()
-	traceLine(j.tr.jcpath, map[string]any{"ev": ev, k: v})
+	t := j.tr
+	if t.jcpath == "" {
+		return
+	}
+	switch {
+	case ev == "D1Copy" && v == 0 && !t.jcA:
+		t.jcpath = ""
+		return
+	case ev == "D1End" && v == "close", ev == "D0Fail" && v == 1:
+		t.jcA = true
+	}
+	traceLine(t.jcpath, map[string]any{"ev": ev, k: v})
 }
 
 // traceWholeClose: a write onto the session failed because its peer
@@ -93,7 +108,7 @@ func traceWholeClose(j *joint) {
 
 // traceToClient reports whether direction i writes onto j's client.
 func traceToClient(j *joint, i int) bool {
-	return j.tr != nil && j.tr.jcpath != "" && 1-i == j.tr.client
+	return j.tr != nil && 1-i == j.tr.client // traceJC looks at jcpath
 }
 
 var (
