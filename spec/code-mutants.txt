@@ -709,19 +709,17 @@ new traceRC(s.m, s.id, "A", "ADown")\n\t\t\treturn nil
 
 mutant rc-idle-ignores-progress TraceRelayedClose.tla:AIdle
 dir .
-run .
+run ^(TestMutantsIdleCountsOnlyNewProgress)$
 file endack.go
 old last = p\n\t\t\t\tcontinue
 new continue
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-idle-no-ackdone TraceRelayedClose.tla:JIdle
 dir .
-run ^TestPoolReplacesConnectionsGoingAway$
+run ^(TestMutantsIdleEndsEveryWait)$
 file endack.go
 old \t\t\ts.m.ackDone(s.id, ErrEndAckIdle) // a leaving connection awaits it no more\n
 new 
-open killed in discovery, but its tests do not fail it on every run (a Linux make ci, 2026-12-06): no test kills it for certain
 
 mutant rc-eack-reads-as-reset TraceRelayedClose.tla:ARecv
 dir .
@@ -732,7 +730,7 @@ new case f.EndAck:\n\t\tm.ackDone(f.SID, ErrReset)
 
 mutant rc-fin-after-fin-sent-inverted TraceRelayedClose.tla:CRecv
 dir .
-run .
+run ^(TestMutantsPeerFinKeepsWritesAndBothEndsDrop)$
 file mux.go
 old if s.finSent.Load() { // not halfClosed
 new if !s.finSent.Load() { // not halfClosed
@@ -746,11 +744,10 @@ new case f.Reset:\n\t\t\t\t_ = ErrReset
 
 mutant rc-reset-ignores-peer-closed TraceRelayedClose.tla:AReset
 dir .
-run .
+run ^(TestMutantsResetAfterPeerCloseSendsNothing)$
 file mux.go
 old \t\tif s.peerClosed.Load() {\n\t\t\treturn\n\t\t}\n\t\tif s.m.c.sendResetFrame(s.id) == nil {
 new \t\tif s.m.c.sendResetFrame(s.id) == nil {
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-enback-not-passed TraceRelayedClose.tla:JAck
 dir .
@@ -761,31 +758,28 @@ new \t\t\t_ = src\n
 
 mutant rc-conn-close-not-peerclosed TraceRelayedClose.tla:JDown
 dir .
-run .
+run ^(TestMutantsConnEndIsThePeersClose)$
 file mux.go
 old \t\ts.fail(err) // a session cut with its connection never reads a clean end\n\t\ts.peerClosed.Store(true)\n
 new \t\ts.fail(err) // a session cut with its connection never reads a clean end\n
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-d0fail-always-held TraceRelayedClose.tla:D0Fail
 dir .
-run .
+run ^(TestMutantsJoinCutPassesTheWritesFailure)$
 file join.go
 old \tj.cut = a\n\treturn true
 new \treturn true
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-d1end-ignores-whole TraceRelayedClose.tla:D1End
 dir .
-run .
+run ^(TestMutantsJoinFinThenWholeCloseClosesWhole)$
 file join.go
 old case src.peerHalf.Load() && !j.closeWhole():
 new case src.peerHalf.Load():
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant rc-onward-peer-fin-skipped TraceRelayedClose.tla:D0CFail
 dir .
-run .
+run ^(TestMutantsJoinPassesTheFinOnward)$
 file join.go
 old \t\t_ = dst.CloseWrite()\n\t\tif err := dst.onwardTook()
 new \t\tif err := dst.onwardTook()
@@ -799,27 +793,24 @@ new _ = abortFor(err) // the onward peer never took it (JSyncFail)
 
 mutant jc-d0fail-whole-lost TraceJoinClose.tla:D0Fail
 dir .
-run .
+run ^(TestMutantsJoinFinThenWholeCloseClosesWhole)$
 file join.go
 old if !j.over[1-i] {\n\t\tj.whole = true
 new if j.over[1-i] {\n\t\tj.whole = true
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant jc-d1copy-error-dropped TraceJoinClose.tla:D1Copy
 dir .
-run .
+run ^(TestMutantsJoinTailWriteFailureClosesClean)$
 file join.go
 old n, err := w.s.Write(p)\n\tif err != nil {\n\t\tw.err = err\n\t}
 new n, err := w.s.Write(p)
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant jc-d1end-half-close TraceJoinClose.tla:D1End
 dir .
-run .
+run ^(TestMutantsJoinFinThenWholeCloseClosesWhole)$
 file join.go
 old \t\t_ = dst.Close()\n\t}\n\tj.finish()
 new \t\t_ = dst.CloseWrite()\n\t}\n\tj.finish()
-open no test of its package kills it (discovery 2026-12-06): a missing test
 mutant pool-remove-kept TracePool.tla:Remove
 dir .
 run ^TestPoolConnStats$
@@ -829,11 +820,10 @@ new p.conns = slices.DeleteFunc(p.conns, func(x *Mux) bool { return false })
 
 mutant rc-closewrite-sync-no-wait TraceRelayedClose.tla:ARet
 dir .
-run .
+run ^(TestMutantsCloseWriteSyncReceivedRuns)$
 file mux.go
 old \treturn synced, nil\n}
 new \t_ = synced\n\treturn nil, nil\n}
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 # peerlink's joints and quiclink's sessions
 mutant join-closewrite-no-syncing TraceJoin.tla:CloseWrite
