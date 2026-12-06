@@ -536,7 +536,7 @@ dir .
 run ^(TestReadWriteToCountsTheTail)$
 file mux.go
 old \t\ttotal += int64(n)\n\t\treleaseData(cur)
-new \t\treleaseData(cur)
+new \t\t_ = n\n\t\treleaseData(cur)
 
 mutant write-check-no-pend TraceSessionWrite.tla:Check
 dir .
