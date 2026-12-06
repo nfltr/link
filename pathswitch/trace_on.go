@@ -36,7 +36,10 @@ import (
 // holder), Verify, Refuse, Die (x: the path), Revive.
 type traceState = *traceFile
 
-type traceFile struct{ f *os.File }
+type traceFile struct {
+	f     *os.File
+	ended bool // traceEnd: no line more (under traceMu)
+}
 
 var traceMu sync.Mutex
 
@@ -69,11 +72,27 @@ type traceLine struct {
 	X  string `json:"x"`
 }
 
+// traceEnd ends the trace of c's session at both ends at once (under
+// traceMu): ended one end at a time, a frame the other end took between
+// the two was traced without the step that sent it (TestTraceEndsAtOnce).
+func traceEnd(c *Conn) {
+	c.mu.Lock()
+	t := c.tr
+	c.mu.Unlock()
+	if t != nil {
+		traceMu.Lock()
+		t.ended = true
+		traceMu.Unlock()
+	}
+}
+
 func (t *traceFile) write(l traceLine) {
 	b, _ := json.Marshal(l)
 	traceMu.Lock()
 	defer traceMu.Unlock()
-	_, _ = t.f.Write(append(b, '\n'))
+	if !t.ended {
+		_, _ = t.f.Write(append(b, '\n'))
+	}
 }
 
 func (c *Conn) trace(ev, by string, e, n uint64, x string) {

@@ -123,12 +123,7 @@ func newHarness(t *testing.T, w int, auto bool) *harness {
 	h.c = Client(cl, "relay", cfg)
 	tracePair(t.Name(), h.c, h.s)
 	t.Cleanup(func() {
-		var none traceState // the trace ends with the test, before its cleanup
-		for _, c := range []*Conn{h.c, h.s} {
-			c.mu.Lock()
-			c.tr = none
-			c.mu.Unlock()
-		}
+		traceEnd(h.c) // the trace ends with the test, before its cleanup
 		h.c.Abort()
 		h.s.Abort()
 		h.c.Close()

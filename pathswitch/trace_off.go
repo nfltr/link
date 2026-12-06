@@ -12,3 +12,4 @@ func (c *Conn) traceN(ev, by string, e, k uint64)          {}
 
 func tracePair(name string, a, b *Conn) {}
 func traceEnv(c *Conn, ev, x string)    {}
+func traceEnd(c *Conn)                  {}

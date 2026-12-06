@@ -135,14 +135,7 @@ func TestWindowGrowsWithTheReader(t *testing.T) {
 func TestWindowGrowsTraced(t *testing.T) {
 	cl, sv := growPair(t, 64, 256)
 	tracePair(t.Name(), cl, sv)
-	t.Cleanup(func() {
-		var none traceState // the trace ends with the test
-		for _, c := range []*Conn{cl, sv} {
-			c.mu.Lock()
-			c.tr = none
-			c.mu.Unlock()
-		}
-	})
+	t.Cleanup(func() { traceEnd(cl) }) // the trace ends with the test
 	data := payload(2<<10, 14)
 	go func() { _, _ = cl.Write(data); _ = cl.CloseWrite() }()
 	got, err := io.ReadAll(sv)
