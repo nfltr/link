@@ -537,10 +537,13 @@ logged no step of this path.
 joint (`join.go`) records, with `-tags linktrace` and
 `LINKTRACE_JOIN=<dir>`, its steps of this model to
 `<dir>/joinclose-<n>.ndjson` (`trace_join_on.go`): `D1Copy` (a write onto
-A, ok or failed), `D1End` (direction 1's clean end, logged under the
+A, ok or failed because the joint closed A; a write that failed otherwise,
+A's peer's reset or its connection's cut, is no step of this model, which
+has no failure: the trace ends there), `D1End` (direction 1's clean end, logged under the
 joint's lock where `over` is set, which is where its fin or close is
 decided: `whole` cannot change after it) and `D0Fail` (the failed write
-onto B, in `closeNow`: A closed now, or left to direction 1).
+onto B, in `closeNow`: now 1 when direction 1 ended, A closed now or by
+it already; 0 left to direction 1).
 `TraceJoinClose.tla` lets TLC take the peers' and the network's steps
 between two lines, as `TraceJoin.tla` does; direction 0's copies and
 clean end, which the model leaves out, are not logged. In `make
@@ -548,7 +551,9 @@ spec-traces`: `TestJoinWholeCloseDeliversTheTail` and
 `TestChainHalfClose`. Code mutant: `close-at-write-fail` put back
 (`closeNow` closes A at once); the guard failed and the trace was
 rejected at the `D0Fail` (fixture `joinclose-close-at-write-fail`);
-`joinclose-ok` accepted. peerlink's joint of a plain conn (A) and a
+`joinclose-ok` and `joinclose-ok-end-first` (direction 1 closed A, then
+the failed write) accepted, `joinclose-end-first-left-to-it` (a `D0Fail`
+left to a direction 1 that ended already) rejected. peerlink's joint of a plain conn (A) and a
 link session (B) records the same steps (
 `peerlink/trace_on.go`, `<dir>/joinclose-peer-<n>.ndjson`: `D1Copy` per
 write onto A, `D1End` kind close when B's session ended whole, else fin,

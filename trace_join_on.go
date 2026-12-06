@@ -20,13 +20,18 @@ import (
 // network's steps are not logged: the check finds them.
 //
 //	D1Copy  a write of B's bytes onto A (one model byte), ok: 1, or 0
-//	        (it failed: A was closed)
+//	        (it failed: the joint closed A). A write that failed otherwise
+//	        (A's peer reset it, its connection was cut) is no step of the
+//	        model: the trace ends there (off).
 //	D1End   B's bytes ended cleanly (under the joint's lock, where its
 //	        end is decided), kind: fin (A's half close) or close
 //	D0Fail  a write of A's bytes onto B failed (B's peer closed it whole;
-//	        under the joint's lock), now: 1 (A closed now: direction 1
-//	        ended) or 0 (whole: direction 1's end closes A)
-type joinTrace struct{ path string }
+//	        under the joint's lock), now: 1 (direction 1 ended: A closed
+//	        now, or by it already) or 0 (whole: direction 1's end closes A)
+type joinTrace struct {
+	path string
+	off  atomic.Bool // a failure JoinClose.tla does not model: nothing more is logged
+}
 
 // joinWTrace is a joinWriter's: its joint, for direction 1's writes.
 type joinWTrace struct{ j *joint }
@@ -49,10 +54,14 @@ func (w *joinWriter) traceJoinW(j *joint, i int) {
 
 // traceCopy logs a write of direction 1.
 func (w *joinWriter) traceCopy(err error) {
-	if j := w.jt.j; j != nil {
+	if j := w.jt.j; j != nil && !j.jtr.off.Load() {
 		ok := 1
 		if err != nil {
 			ok = 0
+			if !w.s.shut.Load() { // not the joint's close of A: outside the model
+				j.jtr.off.Store(true)
+				return
+			}
 		}
 		traceWrite(j.jtr.path, map[string]any{"ev": "D1Copy", "ok": ok})
 	}
@@ -61,7 +70,7 @@ func (w *joinWriter) traceCopy(err error) {
 // traceOver logs direction i's end where the joint decides it (j.mu
 // held): direction 1's clean end, and how it closes A.
 func (j *joint) traceOver(i int, err, werr error) {
-	if j.jtr.path == "" || i != 1 || err != nil || werr != nil || j.err != nil {
+	if j.jtr.path == "" || j.jtr.off.Load() || i != 1 || err != nil || werr != nil || j.err != nil {
 		return
 	}
 	kind := "close"
@@ -73,7 +82,7 @@ func (j *joint) traceOver(i int, err, werr error) {
 
 // traceFail logs direction 0's failed write onto B (j.mu held).
 func (j *joint) traceFail(i int, now bool) {
-	if j.jtr.path == "" || i != 0 {
+	if j.jtr.path == "" || j.jtr.off.Load() || i != 0 {
 		return
 	}
 	n := 0
