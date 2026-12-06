@@ -69,6 +69,7 @@ The run then checks these invariants:
     make sim                          # 1M steps of TestSimMux and TestSimRelayed, 1000 TestSimPaths seeds, from seed 1
     make sim RUN=TestSimMux SEED=290 STEPS=1000 REPEAT=20
     make sim-ci                       # make ci's job: 1M steps each, seeds move daily
+    make sim-traces SEED=41           # 20 TestSimMux runs, each trace checked by TLC
 
 A failure prints its seed and the `make sim` line that runs it again.
 `LINKSIM_ALL=1` reports every failing seed instead of stopping at the
@@ -81,15 +82,15 @@ every goroutine of the run is blocked, then moves the bubble's clock 10µs,
 so Drain's deadlines and keepAlive's timers fire at the same step on every
 try. A sim point holds its goroutine on a channel the driver closes at the
 chosen step. On 1928587 each of the 7 seeds that failed in 3000 failed
-again on 20 of 20 tries. The rest is Go's runtime: `Mux.cut` and
-`Mux.close` visit the sessions in map order, which Go randomizes. A run
-that cuts or closes with two sessions open can end differently between
-tries: of 300 seeds, 3 to 5 runs did, each passing both times, with a
-different outcome hash (TestSimMux logs the hash of its runs). With those two loops sorted by id, two passes of 1M
-steps logged the same hash. TestSimRelayed and TestSimPaths still
-interleave as Go schedules them: a failing seed there fails on some tries,
-not all (0 to 16 of 20 on the defects below), so `REPEAT` sets how many
-tries a replay gets.
+again on 20 of 20 tries. `Mux.cut` and `Mux.close` visit the sessions
+in id order, not the map's, and the run's own loops do too: two passes of
+1M steps log the same outcome hash (TestSimMux logs it), and of 200
+traced runs (`make sim-traces`, seed 1) 197 wrote the same trace byte for
+byte. The other 3 differ in the order of two steps at a drain's deadline
+(its timer and Drain's context fall due at the same instant).
+TestSimRelayed and TestSimPaths still interleave as Go schedules them: a
+failing seed there fails on some tries, not all (0 to 16 of 20 on the
+defects below), so `REPEAT` sets how many tries a replay gets.
 
 ## Defects it finds
 
@@ -121,28 +122,26 @@ The simulator does not yet reproduce two other defects of the same kind:
 
 ## Traces
 
-`make sim-traces` records TestSimMux's runs with `-tags linktrace`. It
-checks each connection's trace against spec/Trace.tla, as `make
-spec-traces` does for the scripted tests. It is not in make ci yet: on
-seeds 1..40, Trace.tla rejected 28 traces at 17 kinds of step, all of them
-sessions crossing on one connection. Two kinds are understood:
+`make sim-traces` records TestSimMux's runs with `-tags linktrace`, after
+the recorder's own tests (`TestTrace*`). It checks each connection's trace
+against spec/Trace.tla, as `make spec-traces` does for the scripted tests,
+TLC_JOBS traces at once. make ci runs `make sim-traces-ci` (40 runs, seeds
+moving daily); `make sim-traces-nightly` runs 1000.
 
-- an Open logged after its side logged the peer's GOAWAY. sendOpen checks
-  the GOAWAY and buffers the OPEN under one lock, ahead of the pong that
-  ends the peer's drain barrier, so the wire is right. The receive loop
-  logs the GOAWAY without that lock, and the Open is logged after its
-  check, so the two lines can come out in the wrong order: a recorder
-  ordering.
-- an Accept logged after the peer's whole close dropped the session.
-  Session.answer's ACCEPT goes out whatever the credit says
-  (credit_mbt_test.go names the case of an ABORT not yet sent), and the
-  peer ignores an ACCEPT for a session it forgot. Link.tla has no step
-  for it.
+On seeds 1..40 Trace.tla first rejected 28 traces. Each kind is sorted
+(spec/README.md, findings C13 and C14):
 
-The others (a Close, Forget or Accept after the session's Drop, an
-Acquire before the Accept is logged) are not yet sorted into recorder
-order or product. Until each is, a sim trace's rejection is a lead to
-follow, not a verdict.
+| kind | which side | outcome |
+|---|---|---|
+| an Open logged after its side's Recv of the peer's GOAWAY | the recorder: the receive loop logged the GOAWAY without wmu, under which sendOpen checks it, buffers the OPEN and logs it | fixed: logged under wmu (TestTraceOpenBeforePeersGoAway) |
+| an accepter's Acquire or Forget with no Accept before it | the recorder: the answer is taken before its frame, which fails once the connection's writes did; nothing was logged | fixed: logged when taken (TestTraceAnswerOnFailedWrites) |
+| an Accept, Close, Reset or CloseWrite of a session already gone here | the model: the frame goes to a peer that forgot the session, which drops it | Trace.tla LateAccept, LateClose |
+| an Acquire after the connection's end (Down) | the model: the Credit keeps the credit, the frame then fails (Refund) | Trace.tla LateAcquire |
+| an Open, or the cut's ABORT, buffered after the connection closed | the model: the frame goes nowhere (as C9) | Trace.tla stutter, CutSendClosed |
+| the cut's ABORT of an Open's session whose OPEN's check then failed | the model: Mux.add comes before the check, so the cut's snapshot has it | Trace.tla Opening |
+| a CloseWrite after the cut's ABORT and the write side's shut | the model: FinBeforeShut's bound named the abort's code, not the cut's | Trace.tla takes both |
+
+None was a product defect. After them seeds 1..80 were accepted, 80 of 80.
 
 TestSimPaths's traces (`LINKTRACE=<dir>`, `-tags linktrace`, then
 `scripts/spec.sh dtrace <trace> c2a|a2c`) were accepted for 48 of 50 seeds.
