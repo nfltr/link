@@ -42,6 +42,8 @@ export CICACHE_STAGE
 trap 'st=$?; "$cicache" end "$CICACHE_STAGE" $st || st=1; rm -rf "$work"; exit $st' EXIT
 
 # tlc CFG MODULE [args]: TLC in spec/, its state files in $META (default $work/states).
+# -Xss256m: a long trace (an autowin trace of 7932 lines) overflowed the
+# default stack (StackOverflowError) in TLC's recursion over it.
 # The heap: TLC_RAM_PERCENT (scripts/fetch-tla.sh's java) of the job's
 # memory, 60 by default: Link.cfg's liveness (make spec) ran out of Java's
 # default 25% of a runner's 8 GB once LINKABORT's "here" added 10% of its
@@ -49,7 +51,7 @@ trap 'st=$?; "$cicache" end "$CICACHE_STAGE" $st || st=1; rm -rf "$work"; exit $
 tlc() {
 	c=$1 mod=$2
 	shift 2
-	(cd spec && TLC_RAM_PERCENT=${TLC_RAM_PERCENT:-60} "$cicache" tlc -- "$java" -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers "${TLC_WORKERS:-4}" \
+	(cd spec && TLC_RAM_PERCENT=${TLC_RAM_PERCENT:-60} "$cicache" tlc -- "$java" -XX:+UseParallelGC -Xss256m -cp "$jar" tlc2.TLC -workers "${TLC_WORKERS:-4}" \
 		-noGenerateSpecTE -metadir "${META:-$work/states}" -config "$c" "$@" "$mod")
 }
 
