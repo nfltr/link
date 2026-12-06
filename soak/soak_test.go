@@ -22,6 +22,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -30,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -43,8 +45,13 @@ import (
 )
 
 // Knobs (environment): SOAKTIME the whole run (unset: the test skips),
-// SOAKEPOCH one epoch (5m), SOAKOUT the summary's path, SOAKWORKERS echo
-// workers per pair (6), SOAKRATE each pair's path rate in bytes/s (8 MiB).
+// SOAKSEED the seed every fault's time and kind and every echo's size come
+// from (unset: a random one, logged and recorded), SOAKFIRST the first
+// epoch's number (1; replay epoch N of a seed alone: SOAKFIRST=N
+// SOAKTIME of one epoch), SOAKONLY one config alone (its name, e.g.
+// link-reverse: a failure's replay), SOAKEPOCH one epoch (5m), SOAKOUT the summary's
+// path, SOAKWORKERS echo workers per pair (6), SOAKRATE each pair's path
+// rate in bytes/s (8 MiB).
 func env(name string, def time.Duration) time.Duration {
 	if d, err := time.ParseDuration(os.Getenv(name)); err == nil {
 		return d
@@ -69,7 +76,11 @@ type pair struct {
 	blackHole func()
 	cut       func()
 	throttle  func(int)
-	rebind    func() // nil: none
+	rebind    func() // nil: none (TCP)
+	fin       func() // nil: none (UDP)
+	stall     func(time.Duration)
+	delay     func(time.Duration)
+	quic      bool
 }
 
 type config struct {
@@ -77,31 +88,45 @@ type config struct {
 	newPair func(t *testing.T) pair
 	// epoch, when set, runs the config's epoch instead of runEpoch (the
 	// chain: chain_test.go).
-	epoch func(t *testing.T, d time.Duration, st *stats)
+	epoch func(t *testing.T, d time.Duration, st *stats, seed uint64, e, i int)
 }
 
 // stats is one config's tally over the run.
 type stats struct {
-	Ops               int64    `json:"ops"`
-	Bytes             int64    `json:"bytes_echoed"`
-	ErrorsExpected    int64    `json:"errors_in_fault_windows"`
-	ErrorsUnexpected  int64    `json:"errors_unexpected"`
-	IntegrityFailures int64    `json:"integrity_failures"`
-	Cuts              int      `json:"cuts"`
-	Throttles         int      `json:"throttles"`
-	BlackHoles        int      `json:"black_holes"`
-	Rebinds           int      `json:"rebinds"`
-	Drains            int      `json:"drains"`
-	DrainErrors       int      `json:"drain_errors"`
-	DeadAfterBound    float64  `json:"dead_after_bound_s"`
-	DeadDetectMax     float64  `json:"dead_detect_max_s"`
-	DeadDetectMisses  int      `json:"dead_detect_misses"`
-	StalledMinutes    int      `json:"stalled_minutes"`
-	InFlightMax       int64    `json:"in_flight_max,omitempty"`   // chain: a stalled far reader's bytes in flight
-	InFlightBound     int64    `json:"in_flight_bound,omitempty"` // and its bound
-	Aborts            []string `json:"first_aborts,omitempty"`    // chain: the first typed aborts the origin read in fault windows
-	FirstErrors       []string `json:"first_unexpected_errors,omitempty"`
+	Ops               int64          `json:"ops"`
+	Bytes             int64          `json:"bytes_echoed"`
+	ErrorsExpected    int64          `json:"errors_in_fault_windows"`
+	ErrorsUnexpected  int64          `json:"errors_unexpected"`
+	IntegrityFailures int64          `json:"integrity_failures"`
+	Faults            map[string]int `json:"faults"` // by kind, as the plans drew them
+	Plans             []string       `json:"plans"`  // each epoch's plan (planString)
+	Drains            int            `json:"drains"`
+	DrainErrors       int            `json:"drain_errors"`
+	DeadAfterBound    float64        `json:"dead_after_bound_s"`
+	DeadDetectMax     float64        `json:"dead_detect_max_s"`
+	DeadDetectMisses  int            `json:"dead_detect_misses"`
+	StalledMinutes    int            `json:"stalled_minutes"`
+	InFlightMax       int64          `json:"in_flight_max,omitempty"`   // chain: a stalled far reader's bytes in flight
+	InFlightBound     int64          `json:"in_flight_bound,omitempty"` // and its bound
+	Aborts            []string       `json:"first_aborts,omitempty"`    // chain: the first typed aborts the origin read in fault windows
+	FirstErrors       []string       `json:"first_unexpected_errors,omitempty"`
 	mu                sync.Mutex
+}
+
+// ran counts a fault of kind applied.
+func (s *stats) ran(kind string) {
+	s.mu.Lock()
+	if s.Faults == nil {
+		s.Faults = map[string]int{}
+	}
+	s.Faults[kind]++
+	s.mu.Unlock()
+}
+
+func (s *stats) planned(e int, p []fault) {
+	s.mu.Lock()
+	s.Plans = append(s.Plans, planString(e, p))
+	s.mu.Unlock()
 }
 
 func (s *stats) unexpected(err error) {
@@ -122,6 +147,8 @@ type sample struct {
 
 type summary struct {
 	Start     time.Time         `json:"start"`
+	Seed      uint64            `json:"seed"`
+	First     int               `json:"first_epoch"`
 	Duration  float64           `json:"duration_s"`
 	Epoch     float64           `json:"epoch_s"`
 	Epochs    int               `json:"epochs"`
@@ -132,6 +159,10 @@ type summary struct {
 	Samples   []sample          `json:"samples"`
 	Failures  []string          `json:"failures"`
 	Pass      bool              `json:"pass"`
+	// ChainWindows is "grow" since chain-3hop's windows grow again
+	// (link's defaults); a run without it ran fixed windows and does not
+	// count toward the 24 h (soakhours).
+	ChainWindows string `json:"chain_windows,omitempty"`
 }
 
 func TestSoak(t *testing.T) {
@@ -140,6 +171,14 @@ func TestSoak(t *testing.T) {
 		t.Skip("SOAKTIME unset (make soak SOAKTIME=1h)")
 	}
 	epoch := env("SOAKEPOCH", 5*time.Minute)
+	seed := mrand.Uint64() >> 1 // fits an int64: make soak SEED= takes it back
+	if v := os.Getenv("SOAKSEED"); v != "" {
+		if _, err := fmt.Sscan(v, &seed); err != nil {
+			t.Fatalf("SOAKSEED=%q: want a number (make soak SEED=<the seed a summary records>)", v)
+		}
+	}
+	first := envInt("SOAKFIRST", 1)
+	t.Logf("soak: seed %d, epochs from %d (replay: make soak SEED=%d EPOCH=%d HOURS=<h>)", seed, first, seed, first)
 	configs := []config{
 		{"link-forward", func(t *testing.T) pair { return linkPair(t, false) }, nil},
 		{"link-reverse", func(t *testing.T) pair { return linkPair(t, true) }, nil},
@@ -147,22 +186,25 @@ func TestSoak(t *testing.T) {
 		{"quic-reverse", func(t *testing.T) pair { return quicPair(t, true) }, nil},
 		{"chain-3hop", nil, runChainEpoch},
 	}
-	sum := &summary{Start: time.Now(), Epoch: epoch.Seconds(), GoVersion: runtime.Version(),
-		OS: runtime.GOOS + "/" + runtime.GOARCH, CPUs: runtime.NumCPU(), Configs: map[string]*stats{}}
+	sum := &summary{Start: time.Now(), Seed: seed, First: first, Epoch: epoch.Seconds(), GoVersion: runtime.Version(),
+		OS: runtime.GOOS + "/" + runtime.GOARCH, CPUs: runtime.NumCPU(), Configs: map[string]*stats{}, ChainWindows: "grow"}
 	for _, c := range configs {
 		sum.Configs[c.name] = &stats{}
 	}
 	sum.Samples = append(sum.Samples, sampleNow(0))
-	for e := 1; time.Since(sum.Start) < total; e++ {
+	for e := first; time.Since(sum.Start) < total; e++ {
 		t.Run(fmt.Sprintf("epoch%d", e), func(t *testing.T) {
 			var wg sync.WaitGroup
-			for _, c := range configs {
+			for i, c := range configs {
+				if only := os.Getenv("SOAKONLY"); only != "" && only != c.name {
+					continue
+				}
 				wg.Go(func() {
 					if c.epoch != nil {
-						c.epoch(t, epoch, sum.Configs[c.name])
+						c.epoch(t, epoch, sum.Configs[c.name], seed, e, i)
 						return
 					}
-					runEpoch(t, c, epoch, sum.Configs[c.name])
+					runEpoch(t, c, epoch, sum.Configs[c.name], seed, e, i)
 				})
 			}
 			wg.Wait()
@@ -177,7 +219,7 @@ func TestSoak(t *testing.T) {
 			time.Sleep(500 * time.Millisecond)
 		}
 		sum.Samples = append(sum.Samples, s)
-		sum.Epochs = e
+		sum.Epochs = e - first + 1
 		t.Logf("epoch %d: %+v", e, s)
 		write(t, sum, total)
 	}
@@ -278,11 +320,14 @@ func (w *windows) covers(start, end time.Time) bool {
 	return false
 }
 
-// runEpoch runs one pair of config c for d: echo workers, stuck readers,
-// a cut, a throttle, a rebind (QUIC), a black hole with the dead-peer
-// bound measured, then a drain of both Links.
-func runEpoch(t *testing.T, c config, d time.Duration, st *stats) {
+// runEpoch runs one pair of config c (the i-th) for d as epoch e of seed
+// plans it (plan): echo workers, stuck readers, the plan's faults, its
+// end (a black hole with the dead-peer bound measured, or B's drain while
+// the workers open), then a drain of both Links.
+func runEpoch(t *testing.T, c config, d time.Duration, st *stats, seed uint64, e, i int) {
 	p := c.newPair(t)
+	faultPlan := plan(epochRand(seed, e, i, 0), p.quic, p.deadAfter)
+	st.planned(e, faultPlan)
 	st.mu.Lock()
 	st.DeadAfterBound = p.deadAfter.Seconds()
 	st.mu.Unlock()
@@ -305,9 +350,9 @@ func runEpoch(t *testing.T, c config, d time.Duration, st *stats) {
 	if err := echo(p, 1<<10, st); err != nil {
 		st.unexpected(fmt.Errorf("first echo: %w", err))
 	}
-	for range envInt("SOAKWORKERS", 6) {
+	for w := range envInt("SOAKWORKERS", 6) {
 		wg.Go(func() {
-			r := mrand.New(mrand.NewPCG(mrand.Uint64(), 0))
+			r := epochRand(seed, e, i, uint64(1+w))
 			for {
 				select {
 				case <-stop:
@@ -362,47 +407,67 @@ func runEpoch(t *testing.T, c config, d time.Duration, st *stats) {
 		return time.After(time.Until(start.Add(time.Duration(f * float64(d)))))
 	}
 	bound := p.deadAfter + slack
-	<-at(0.25)
-	faults.add(time.Now(), time.Now().Add(bound+10*time.Second))
-	p.cut()
-	st.mu.Lock()
-	st.Cuts++
-	st.mu.Unlock()
-	<-at(0.45)
-	p.throttle(1 << 20)
-	<-at(0.55)
-	p.throttle(rate)
-	st.mu.Lock()
-	st.Throttles++
-	st.mu.Unlock()
-	if p.rebind != nil {
-		<-at(0.65)
-		p.rebind()
-		st.mu.Lock()
-		st.Rebinds++
-		st.mu.Unlock()
-	}
-	// Black hole: idle probe sessions, one reading on each end, must read
-	// an error within the bound.
-	<-at(0.8)
-	ends := probe(p, probes, 3)
-	<-at(0.85)
-	holed := time.Now()
-	faults.add(holed, start.Add(d).Add(time.Hour))
-	p.blackHole()
-	st.mu.Lock()
-	st.BlackHoles++
-	st.mu.Unlock()
-	for _, ch := range ends {
-		select {
-		case at := <-ch:
-			st.mu.Lock()
-			st.DeadDetectMax = max(st.DeadDetectMax, at.Sub(holed).Seconds())
-			st.mu.Unlock()
-		case <-time.After(time.Until(holed.Add(bound))):
-			st.mu.Lock()
-			st.DeadDetectMisses++
-			st.mu.Unlock()
+	for _, f := range faultPlan {
+		<-at(f.At)
+		now := time.Now()
+		st.ran(f.Kind)
+		switch f.Kind {
+		case "cut", "fin", "move":
+			faults.add(now, now.Add(bound+10*time.Second))
+			switch {
+			case f.Kind == "fin" && p.fin != nil:
+				p.fin()
+			case f.Kind == "move" && p.rebind != nil:
+				p.rebind()
+			default:
+				p.cut()
+			}
+		case "reset": // one session reset mid-write: the others must not notice
+			wg.Go(func() {
+				s, err := openTo(p, "sink")
+				if err != nil {
+					return
+				}
+				_, _ = s.Write(make([]byte, f.Arg))
+				_ = s.Reset()
+			})
+		case "stall":
+			faults.add(now, now.Add(f.For+bound+10*time.Second))
+			p.stall(f.For)
+		case "delay":
+			faults.add(now, now.Add(f.For+10*time.Second))
+			p.delay(time.Duration(f.Arg) * time.Millisecond)
+			time.AfterFunc(f.For, func() { p.delay(0) })
+		case "throttle":
+			p.throttle(int(f.Arg))
+			time.AfterFunc(f.For, func() { p.throttle(rate) })
+		case "goaway": // B drains while A's workers still open: GOAWAY, then refusals
+			faults.add(now, start.Add(d).Add(time.Hour))
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_ = p.b.Drain(ctx)
+			}()
+		case "blackhole": // idle probe sessions, one reading on each end, must read an error within the bound
+			ends := probe(p, probes, 3, st)
+			holed := time.Now()
+			faults.add(now, start.Add(d).Add(time.Hour))
+			p.blackHole()
+			for _, ch := range ends {
+				select {
+				case at := <-ch:
+					st.mu.Lock()
+					st.DeadDetectMax = max(st.DeadDetectMax, at.Sub(holed).Seconds())
+					st.mu.Unlock()
+				case <-time.After(time.Until(holed.Add(bound))):
+					st.mu.Lock()
+					st.DeadDetectMisses++
+					st.mu.Unlock()
+					if os.Getenv("SOAKDUMP") != "" { // a miss's goroutines, for its replay
+						_ = pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
+					}
+				}
+			}
 		}
 	}
 	<-at(1)
@@ -491,13 +556,15 @@ func echo(p pair, n int, st *stats) error {
 	return nil
 }
 
-// accept serves B's sessions by header: echo copies back, stuck writes
-// until the session ends, probe reads until it ends and reports when.
+// accept serves B's sessions by header: echo copies back, sink reads
+// until the session ends, stuck writes until the session ends, probe reads until it ends and reports when.
 func accept(probes *probeQueue, header []byte, s net.Conn) {
 	defer s.Close()
 	switch string(header) {
 	case "echo":
 		_, _ = io.Copy(s, s)
+	case "sink":
+		_, _ = io.Copy(io.Discard, s)
 	case "stuck":
 		buf := make([]byte, 32<<10)
 		for {
@@ -506,8 +573,9 @@ func accept(probes *probeQueue, header []byte, s net.Conn) {
 			}
 		}
 	case "probe":
+		ch := probes.get() // taken when accepted: probe waits for it
 		_, _ = io.Copy(io.Discard, s)
-		if ch := probes.get(); ch != nil {
+		if ch != nil {
 			ch <- time.Now()
 		}
 	}
@@ -526,6 +594,13 @@ func (q *probeQueue) put(ch chan time.Time) {
 	q.mu.Unlock()
 }
 
+// taken: every channel put was taken by an accepted probe.
+func (q *probeQueue) taken() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.ch) == 0
+}
+
 func (q *probeQueue) get() chan time.Time {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -537,9 +612,11 @@ func (q *probeQueue) get() chan time.Time {
 	return ch
 }
 
-// probe opens n idle sessions; each returned channel gets the time its
-// opener's read ended, and one the time an accepter's read ended.
-func probe(p pair, q *probeQueue, n int) []chan time.Time {
+// probe opens n idle sessions and waits until B accepted each (a session
+// the black hole caught before B accepted it has no accepter's end to
+// time); each returned channel gets the time its opener's read ended, and
+// one the time an accepter's read ended.
+func probe(p pair, q *probeQueue, n int, st *stats) []chan time.Time {
 	var out []chan time.Time
 	for range n {
 		acc := make(chan time.Time, 1)
@@ -555,6 +632,12 @@ func probe(p pair, q *probeQueue, n int) []chan time.Time {
 			_ = s.Close()
 		}()
 		out = append(out, mine, acc)
+	}
+	for deadline := time.Now().Add(30 * time.Second); !q.taken(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			st.unexpected(errors.New("probes opened, not accepted within 30 s"))
+			break
+		}
 	}
 	return out
 }
@@ -600,7 +683,8 @@ func linkPair(t *testing.T, reverse bool) pair {
 		a = mustPeer(t, peerlink.Config{Link: link.Config{Liveness: l, Auth: nameAuth("a")}, Dial: dial,
 			Pool: link.PoolConfig{Backoff: func(int) time.Duration { return 100 * time.Millisecond }}})
 	}
-	return pair{a: a, b: b, reverse: reverse, deadAfter: a.DeadAfter(), blackHole: px.BlackHole, cut: px.Cut, throttle: px.Throttle}
+	return pair{a: a, b: b, reverse: reverse, deadAfter: a.DeadAfter(), blackHole: px.BlackHole, cut: px.Cut, throttle: px.Throttle,
+		fin: px.Fin, stall: px.Stall, delay: px.Delay}
 }
 
 // quicPair: quiclink over UDP through a peerlinktest.UDPProxy, mutual TLS
@@ -626,7 +710,8 @@ func quicPair(t *testing.T, reverse bool) pair {
 		b = mustQuic(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: l})
 		a = mustQuic(t, quiclink.Config{Dial: dial("a", "b"), Liveness: l})
 	}
-	return pair{a: a, b: b, reverse: reverse, deadAfter: a.DeadAfter(), blackHole: px.BlackHole, cut: px.Cut, throttle: px.Throttle, rebind: px.Rebind}
+	return pair{a: a, b: b, reverse: reverse, deadAfter: a.DeadAfter(), blackHole: px.BlackHole, cut: px.Cut, throttle: px.Throttle,
+		rebind: px.Rebind, stall: px.Stall, delay: px.Delay, quic: true}
 }
 
 // pki: a throwaway CA and a certificate for each of "a" and "b".

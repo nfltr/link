@@ -1,0 +1,7 @@
+Compatible changes:
+- ./peerlink/peerlinktest.(*Proxy).Delay: added
+- ./peerlink/peerlinktest.(*Proxy).Fin: added
+- ./peerlink/peerlinktest.(*Proxy).Stall: added
+- ./peerlink/peerlinktest.(*UDPProxy).Delay: added
+- ./peerlink/peerlinktest.(*UDPProxy).Stall: added
+- ./peerlink/peerlinktest.Liveness: added

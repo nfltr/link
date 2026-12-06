@@ -41,7 +41,7 @@ test-race:
 	go test -count=1 -race ./...
 
 # sim: the seeded simulator (SIM.md): RUN (TestSim: every scenario;
-# TestSimMux, TestSimRelayed, TestSimPaths) from seed SEED for STEPS steps in all, 1000
+# TestSimMux, TestSimRelayed, TestSimChainBound, TestSimPaths) from seed SEED for STEPS steps in all, 1000
 # per seed; REPEAT tries the same seeds again (TestSimMux replays its
 # interleaving too; the others' goroutines interleave as Go schedules them).
 # sim-ci, make ci's share: 1M steps of each scenario from a first seed that
@@ -59,6 +59,16 @@ sim:
 	cd pathswitch && LINKSIM_SEED=$(SEED) LINKSIM_STEPS=$(PATH_STEPS) GOWORK=off go test -count=$(REPEAT) -failfast -timeout 30m -run '^$(RUN)' -v . >sim.out; st=$$?; grep -v -e '^=== RUN' -e '^    --- PASS' sim.out; rm -f sim.out; exit $$st
 sim-ci:
 	@$(MAKE) --no-print-directory sim SEED=$$(( $$(date -u +%s) / 86400 * 1000000 )) STEPS=1000000 SIM_SECONDS=120
+
+# sim-chainbound-long: 100M steps of TestSimChainBound (the stalled-reader
+# bound with growing windows, README.md "Chaining") in 4 seed ranges at
+# once, from a first seed that moves daily; each range prints its seeds,
+# failures and the run nearest the bound.
+.PHONY: sim-chainbound-long
+sim-chainbound-long:
+	@b=$$(( $$(date -u +%s) / 86400 * 1000000 + 5000 )); cd peerlink && \
+	printf '%s\n' 0 1 2 3 | xargs -P 4 -I{} sh -c 'out=$$(LINKSIM_SEED=$$(( '"$$b"' + {} * 25000 )) LINKSIM_STEPS=$(CHAINBOUND_STEPS) go test -count=1 -timeout 110m -run "^TestSimChainBound$$" -v . 2>&1); st=$$?; printf "%s\n" "$$out" | grep -v "^=== RUN"; exit $$st'
+CHAINBOUND_STEPS ?= 25000000
 
 # sim-nightly: 10M steps of each scenario, from the seeds after sim-ci's.
 # sim-traces: TestSimMux's runs from SEED for TRACE_STEPS steps (1000 a
@@ -215,17 +225,31 @@ profile-baseline:
 	./scripts/perf.sh baseline "$(OUT)"
 
 # The soak (soak/, a module of its own; SOAK.md): link over TCP and
-# quiclink over UDP, both directions, under faults, for SOAKTIME (default
-# 1h); the JSON summary goes to SOAKOUT.
-SOAKTIME ?= 1h
+# quiclink over UDP, both directions, and a 3-hop chain, under faults whose
+# times and kinds come from SEED (unset: a random one, recorded in the
+# summary), for HOURS (default 1); EPOCH=n starts at epoch n (replays
+# epoch n of SEED first); the JSON summary goes to SOAKOUT.
+SEED ?=
+HOURS ?= 1
+EPOCH ?= 1
 SOAKOUT ?= $(CURDIR)/soak/out/soak.json
-.PHONY: soak check-soak
+.PHONY: soak soak-nightly check-soak
 soak:
-	cd soak && GOWORK=off SOAKTIME=$(SOAKTIME) SOAKOUT=$(SOAKOUT) go test -run TestSoak -timeout 0 -count=1 -v .
+	cd soak && GOWORK=off SOAKSEED=$(SEED) SOAKFIRST=$(EPOCH) SOAKTIME=$(HOURS)h SOAKOUT=$(SOAKOUT) go test -run '^TestSoak$$' -timeout 0 -count=1 -v .
 
-# The soak module builds and vets (its test runs only with SOAKTIME).
+# soak-nightly: a Linux runner's idle fill (the CI fill list, at idle
+# priority, 3 h a job): SOAKPAR soaks of SOAKHOURS at once, each with a
+# random seed; each summary is a "soak-result:" line of the log, which
+# scripts/soak-record.sh keeps in soak/results/ for check-soak.
+SOAKPAR ?= 3
+SOAKHOURS ?= 2.5
+soak-nightly:
+	./scripts/soak-par.sh $(SOAKPAR) $(SOAKHOURS) $(CURDIR)/soak/out/nightly
+
+# The soak module builds and vets, its plans replay from their seeds, and
+# the recorded runs' clean hours are reported (soak/results).
 check-soak:
-	cd soak && GOWORK=off go vet ./...
+	cd soak && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -run '^TestPlanReplay$$' . && GOWORK=off go run ./cmd/soakhours results/*.json
 
 CI_WORKFLOW_FILE := .github/workflows/check.yml
 # ci: what the GitHub workflow runs on a push (CI_WORKFLOW_FILE), run here.

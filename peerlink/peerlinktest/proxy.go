@@ -31,6 +31,9 @@ type Proxy struct {
 	// certain. A path that deep holds more than a Link's sessions may have
 	// in flight, so they wait on credit, not on the Link's turns.
 	deep atomic.Int64
+	// until (Stall) and delay (Delay), in nanoseconds: what a pipe read
+	// waits for before it is written on.
+	until, delay atomic.Int64
 
 	mu    sync.Mutex
 	conns []*net.TCPConn
@@ -84,6 +87,28 @@ func (p *Proxy) Cut() {
 // ACK on every write (a tenth to a thirtieth of the rate under load).
 func (p *Proxy) Throttle(bytesPerSecond int) { p.rate.Store(int64(bytesPerSecond)) }
 
+// Stall holds every relayed byte, either way, for d from now: the pipes
+// read nothing more and write nothing held until then, so writers block
+// once the buffers fill; then the path carries on, nothing lost.
+func (p *Proxy) Stall(d time.Duration) { p.until.Store(time.Now().Add(d).UnixNano()) }
+
+// Delay adds d to every relayed read, either way, until set to 0: a path
+// with that much more latency (and, a pipe being one reader, at most
+// 16 KiB per d through it).
+func (p *Proxy) Delay(d time.Duration) { p.delay.Store(int64(d)) }
+
+// Fin closes the writing half of every relayed connection, both sides
+// (FIN): each end reads EOF as if its peer had closed cleanly, and its
+// writes still go through until it closes.
+func (p *Proxy) Fin() {
+	p.mu.Lock()
+	conns := p.conns
+	p.mu.Unlock()
+	for _, c := range conns {
+		_ = c.CloseWrite()
+	}
+}
+
 func (p *Proxy) accept() {
 	for {
 		nc, err := p.ln.Accept()
@@ -126,6 +151,12 @@ func (p *Proxy) pipe(dst, src *net.TCPConn, ended *atomic.Int32) {
 		default:
 		}
 		if n > 0 {
+			if d := p.delay.Load(); d > 0 {
+				time.Sleep(time.Duration(d))
+			}
+			if u := p.until.Load(); u > 0 {
+				time.Sleep(time.Until(time.Unix(0, u)))
+			}
 			if r := p.rate.Load(); r > 0 {
 				// Paced by schedule, not by a sleep per read: Linux hands
 				// a small read per segment and each sleep overshoots, so

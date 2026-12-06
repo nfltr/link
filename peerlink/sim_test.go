@@ -33,16 +33,18 @@ func TestSimRelayed(t *testing.T) {
 	simnet.Seeds(t, 20000, simRelayed)
 }
 
-// simPair is a link connection's two Muxes over a simnet Net; the
-// dialer's accepts with acc0, the listener's with acc1.
-func simPair(ctx context.Context, rng *rand.Rand, name string, acc0, acc1 func([]byte, *link.Session)) (*simnet.Net, [2]*link.Mux, error) {
+// simPair is a link connection's two Muxes over a simnet Net, both ends
+// with cfg; the dialer's accepts with acc0, the listener's with acc1.
+func simPair(ctx context.Context, rng *rand.Rand, name string, cfg link.Config, acc0, acc1 func([]byte, *link.Session)) (*simnet.Net, [2]*link.Mux, error) {
 	sn, a, b := simnet.Pair(rng, name, simnet.Faults{})
 	var conns [2]*link.Conn
 	errs := sn.Until(func() (err error) {
-		conns[0], err = link.Client(ctx, a, link.Config{})
+		conns[0], err = link.Client(ctx, a, cfg)
 		return err
 	}, func() (err error) {
-		conns[1], _, err = link.Server(ctx, b, link.Config{Auth: link.NoAuth})
+		lcfg := cfg
+		lcfg.Auth = link.NoAuth
+		conns[1], _, err = link.Server(ctx, b, lcfg)
 		return err
 	})
 	var m [2]*link.Mux
@@ -66,13 +68,13 @@ func simRelayed(seed uint64, steps int) error {
 		return func(_ []byte, s *link.Session) { ch <- s; <-s.Done() }
 	}
 	// A dials J (A's Mux [0] accepts J's open); J dials C.
-	na, ma, err := simPair(ctx, rng, fmt.Sprintf("simA%d", seed), keep(agent), nil)
+	na, ma, err := simPair(ctx, rng, fmt.Sprintf("simA%d", seed), link.Config{}, keep(agent), nil)
 	if err != nil {
 		return err
 	}
 	defer ma[0].Close() //nolint:errcheck
 	defer ma[1].Close() //nolint:errcheck
-	nc, mc, err := simPair(ctx, rng, fmt.Sprintf("simC%d", seed), nil, keep(client))
+	nc, mc, err := simPair(ctx, rng, fmt.Sprintf("simC%d", seed), link.Config{}, nil, keep(client))
 	if err != nil {
 		return err
 	}

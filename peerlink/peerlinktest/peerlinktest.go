@@ -31,11 +31,13 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/nfltr/link"
 	"github.com/nfltr/link/peerlink"
 )
 
@@ -66,6 +68,27 @@ type Pair struct {
 // within bounds work that must finish at all (it would hang if the
 // contract were broken): sessions beside a stuck one, a drain.
 const within = time.Minute
+
+// timed are the cases whose bound is the Pair's DeadAfter: the path goes
+// silent or is cut, and liveness ends the sessions.
+var timed = map[string]bool{"DeadPeer": true, "Cut": true, "Reconnect": true}
+
+// Liveness is the liveness newPair should give the running case's Links:
+// link.LivenessFast for a case whose bound is DeadAfter (DeadPeer, Cut,
+// Reconnect: quick), link.LivenessDefault for the others, which check
+// something else (a stuck reader's neighbours, a drain) and should not end
+// on a dead-peer bound a starved host cannot keep (quiclink's StuckReader
+// under -race at VM load 144: its connections idle-timed out after 18 s).
+func Liveness(t testing.TB) link.Liveness {
+	name := t.Name()
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		name = name[i+1:]
+	}
+	if timed[name] {
+		return link.LivenessFast
+	}
+	return link.LivenessDefault
+}
 
 // Run runs every case of the suite, each on a Pair of its own from newPair
 // (some cases make two). The suite calls Serve on B (and on A in a Reverse

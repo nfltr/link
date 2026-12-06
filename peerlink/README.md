@@ -82,8 +82,9 @@ func TestConformance(t *testing.T) {
 	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
 		pc := listenUDP(t)
 		px := peerlinktest.NewUDPProxy(t, pc.LocalAddr().String())
-		b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: link.LivenessFast})
-		a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", px.Addr()), Liveness: link.LivenessFast})
+		l := peerlinktest.Liveness(t)
+		b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: l})
+		a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", px.Addr()), Liveness: l})
 		return peerlinktest.Pair{
 			A: a, B: b, AName: "a", BName: "b",
 			DeadAfter: a.DeadAfter(),

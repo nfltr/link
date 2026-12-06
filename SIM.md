@@ -35,6 +35,13 @@ chosen by the seed:
   at a relay J to a client C's session (`peerlink.Join`, A's session
   wrapped or native), over two connections. A writes, closes its write
   side and may reset. Faults hit A's connection.
+- `TestSimChainBound` (`peerlink/sim_bound_test.go`): a chain of 2 or 3
+  links, each hop a `peerlink.Join`, whose far end never reads while the
+  origin writes all it can; the seed picks the window (128 or 256 KiB),
+  whether it grows (to 4 windows or the default 16 MiB) or stays fixed,
+  the steps and the stalls. `TestSimChainBoundWitness` plants the bound
+  stated before window growth (fixed windows) and must see a seed fail
+  it.
 - `TestSimPaths` (`pathswitch/sim_test.go`, over pathswitch's test
   harness): a session moving two payloads both ways over a relayed and a
   direct path. After each chunk the client writes, the seed may pick one
@@ -63,12 +70,14 @@ The run then checks these invariants:
 | C never sees a clean whole close after A's reset or the cut of A's connection | spec/RelayedClose.tla ResetIsAbort |
 | every call returns once both Muxes closed | |
 | each path end reads the other's whole payload, then its end, and the run ends | spec/DirectPath.tla |
+| a chain's origin writes at most `chainbound.InFlight` toward a far reader that reads nothing, at every step and at the quiet end (the run logs the seed nearest it) | README.md "Chaining", spec/CreditGrow.tla NoGrowthAhead |
 
 ## Running it
 
-    make sim                          # 1M steps of TestSimMux and TestSimRelayed, 1000 TestSimPaths seeds, from seed 1
+    make sim                          # 1M steps of TestSimMux, TestSimRelayed and TestSimChainBound, 1000 TestSimPaths seeds, from seed 1
     make sim RUN=TestSimMux SEED=290 STEPS=1000 REPEAT=20
     make sim-ci                       # make ci's job: 1M steps each, seeds move daily
+    make sim-chainbound-long          # 100M steps of TestSimChainBound, 4 seed ranges at once (a CI slot, about 1 h)
     make sim-traces SEED=41           # 20 TestSimMux runs, each trace checked by TLC
 
 A failure prints its seed and the `make sim` line that runs it again.
