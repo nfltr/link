@@ -367,8 +367,18 @@ func (n *Node) serveConn(nc net.Conn, accept func(string, []byte, Session)) {
 		cfg.Observer = &servedObserver{of: func(id link.Identity) link.Observer { return n.cfg.Observer(n.servedPeer(nc, id)) }}
 	}
 	// A dialer silent for the dead-peer bound in its handshake is dead too.
-	ctx, cancel := context.WithTimeout(context.Background(), n.DeadAfter())
+	// As for liveness (spec/README.md "Starvation"), the bound's fire is a
+	// look: the verdict comes a quarter interval later, once the handshake
+	// read what waited in the socket while this process did not run (a
+	// deadline on nc would fail that read before it looked).
+	ctx, cancel := context.WithCancel(context.Background())
+	gap := n.cfg.Link.Liveness.Interval / 4
+	if n.cfg.Link.Liveness == (link.Liveness{}) {
+		gap = link.LivenessDefault.Interval / 4
+	}
+	look := time.AfterFunc(n.DeadAfter(), func() { time.AfterFunc(gap, cancel) })
 	c, id, err := link.Server(ctx, nc, cfg)
+	look.Stop()
 	cancel()
 	if err != nil {
 		_ = nc.Close()
