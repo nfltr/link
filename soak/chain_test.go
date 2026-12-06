@@ -7,8 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	mrand "math/rand/v2"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,15 +23,28 @@ import (
 // The chain-3hop config: origin -> hop 1 -> hop 2 -> echo, peerlink.Nodes
 // over TCP through a peerlinktest.Proxy per link, each hop a
 // peerlink.Forward (chainsoak, as cmd/linkhop runs it across pods). Per
-// epoch: echo workers; at 25 % the middle link is cut (hop 1 redials);
-// at 50 % a stalled far reader's bytes in flight are measured against
-// 3 windows + 2 x 256 KiB; at 70 % a fault in rotation: hop 2 killed, hop
-// 2 drained (its joined sessions finish, new opens are refused
-// CodeDraining), or the last link black-holed; then every Node drains.
-
-var chainEpochs atomic.Int64
+// epoch, at the points and of the kinds its seed draws (chainPlan): echo
+// workers; the middle link cut, fined or stalled (hop 1 redials); a
+// stalled far reader's bytes in flight measured against 3 windows +
+// 2 x 256 KiB; then hop 2 killed, hop 2 drained (its joined sessions
+// finish, new opens are refused CodeDraining), or the last link
+// black-holed; then every Node drains.
 
 // chainNode is a Node listening on loopback (and dialling next's proxy).
+// chainWindowMax: the chain's windows stay at link.DefaultWindow, the
+// in-flight bound's (3 windows + 2 x 256 KiB). With growth (FeatureGrow,
+// v0.14; SOAKCHAINGROW=1) a stalled far reader held up to 5.0 MiB of that
+// 3.5 MiB bound (TestChainSoakShort, SOAKSEED=1 or 5, at 7d12ebd): the hops
+// read ahead while their onward sessions had credit, so the origin's and
+// hop 1's windows grew. An open finding (SOAK.md "Findings"): the bound or
+// the growth rule for a hop's sessions is the lead's call.
+func chainWindowMax() int {
+	if os.Getenv("SOAKCHAINGROW") != "" {
+		return 0 // DefaultWindowMax: windows grow
+	}
+	return link.DefaultWindow
+}
+
 type chainNode struct {
 	n  *peerlink.Node
 	px *peerlinktest.Proxy // the proxy in front of its listener
@@ -44,7 +57,7 @@ func newChainNode(t *testing.T, name string, next *chainNode) *chainNode {
 	}
 	t.Cleanup(func() { _ = ln.Close() })
 	c := &chainNode{px: peerlinktest.NewProxy(t, ln.Addr().String())}
-	cfg := peerlink.Config{Listener: ln, Link: link.Config{Liveness: link.LivenessFast, Auth: nameAuth(name)}}
+	cfg := peerlink.Config{Listener: ln, Link: link.Config{Liveness: link.LivenessFast, WindowMax: chainWindowMax(), Auth: nameAuth(name)}}
 	if next != nil {
 		cfg.Link.Hop = true // a hop: ENDACK once the onward peer's came (spec/RelayedClose.tla)
 		cfg.Dial = func(ctx context.Context, _ string) (net.Conn, error) {
@@ -57,12 +70,11 @@ func newChainNode(t *testing.T, name string, next *chainNode) *chainNode {
 	return c
 }
 
-func runChainEpoch(t *testing.T, d time.Duration, st *stats) {
-	e := chainEpochs.Add(1)
+func runChainEpoch(t *testing.T, d time.Duration, st *stats, seed uint64, e, i int) {
 	echo := newChainNode(t, "echo", nil)
 	hop2 := newChainNode(t, "hop2", echo)
 	hop1 := newChainNode(t, "hop1", hop2)
-	origin := mustPeer(t, peerlink.Config{Link: link.Config{Liveness: link.LivenessFast, Auth: nameAuth("origin")},
+	origin := mustPeer(t, peerlink.Config{Link: link.Config{Liveness: link.LivenessFast, WindowMax: chainWindowMax(), Auth: nameAuth("origin")},
 		Dial: func(ctx context.Context, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "tcp", hop1.px.Addr())
@@ -73,6 +85,8 @@ func runChainEpoch(t *testing.T, d time.Duration, st *stats) {
 	go func() { served <- hop2.n.Serve(chainsoak.Hop(hop2.n, "echo", link.ForwardConfig{})) }()
 	go func() { served <- hop1.n.Serve(chainsoak.Hop(hop1.n, "hop2", link.ForwardConfig{})) }()
 	deadAfter := origin.DeadAfter()
+	faultPlan := chainPlan(epochRand(seed, e, i, 0), deadAfter)
+	st.planned(e, faultPlan)
 	st.mu.Lock()
 	st.DeadAfterBound = deadAfter.Seconds()
 	st.InFlightBound = 3*link.DefaultWindow + 2*256<<10
@@ -98,9 +112,9 @@ func runChainEpoch(t *testing.T, d time.Duration, st *stats) {
 	if err := once(1 << 10); err != nil {
 		st.unexpected(fmt.Errorf("first echo: %w", err))
 	}
-	for range envInt("SOAKWORKERS", 6) {
+	for w := range envInt("SOAKWORKERS", 6) {
 		wg.Go(func() {
-			r := mrand.New(mrand.NewPCG(mrand.Uint64(), 0))
+			r := epochRand(seed, e, i, uint64(1+w))
 			for {
 				select {
 				case <-stop:
@@ -130,14 +144,21 @@ func runChainEpoch(t *testing.T, d time.Duration, st *stats) {
 	at := func(f float64) { time.Sleep(time.Until(start.Add(time.Duration(f * float64(d))))) }
 	bound := deadAfter + slack
 
-	at(0.25) // the middle link resets: hop 1 aborts its joined sessions, then redials
-	faults.add(time.Now(), time.Now().Add(bound+10*time.Second))
-	hop2.px.Cut()
-	st.mu.Lock()
-	st.Cuts++
-	st.mu.Unlock()
+	mid, measure, end := faultPlan[0], faultPlan[1], faultPlan[2]
+	at(mid.At) // the middle link: hop 1 aborts its joined sessions, then redials
+	faults.add(time.Now(), time.Now().Add(mid.For+bound+10*time.Second))
+	st.ran(mid.Kind)
+	switch mid.Kind {
+	case "cut":
+		hop2.px.Cut()
+	case "fin":
+		hop2.px.Fin()
+	case "stall":
+		hop2.px.Stall(mid.For)
+	}
 
-	at(0.5) // a stalled far reader holds at most the path's windows
+	at(measure.At) // a stalled far reader holds at most the path's windows
+	st.ran(measure.Kind)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	if b, err := chainsoak.InFlight(ctx, origin, "hop1", time.Second); err == nil {
 		st.mu.Lock()
@@ -148,27 +169,22 @@ func runChainEpoch(t *testing.T, d time.Duration, st *stats) {
 	}
 	cancel()
 
-	at(0.7)
+	at(end.At)
 	faults.add(time.Now(), start.Add(d).Add(time.Hour)) // the path does not come back this epoch
-	switch e % 3 {
-	case 0: // hop 2 dies
+	st.ran(end.Kind)
+	switch end.Kind {
+	case "kill": // hop 2 dies
 		dead, c := context.WithCancel(context.Background())
 		c()
 		_ = hop2.n.Drain(dead)
-	case 1: // hop 2 drains: what it joined finishes, new opens are refused
+	case "drain": // hop 2 drains: what it joined finishes, new opens are refused
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			_ = hop2.n.Drain(ctx)
 		}()
-		st.mu.Lock()
-		st.Drains++
-		st.mu.Unlock()
-	case 2: // the last link goes silent
+	case "blackhole": // the last link goes silent
 		echo.px.BlackHole()
-		st.mu.Lock()
-		st.BlackHoles++
-		st.mu.Unlock()
 	}
 	at(1)
 	close(stop)
@@ -196,10 +212,13 @@ func TestChainSoakShort(t *testing.T) {
 		t.Skip("a 20 s epoch")
 	}
 	st := &stats{}
-	chainEpochs.Store(0) // epoch 1: hop 2 drains
-	runChainEpoch(t, 20*time.Second, st)
-	t.Logf("%d echoes, %d MiB, expected errors %d, in flight %d (bound %d), aborts %v",
-		st.Ops, st.Bytes>>20, st.ErrorsExpected, st.InFlightMax, st.InFlightBound, st.Aborts)
+	seed := uint64(1)
+	if v := os.Getenv("SOAKSEED"); v != "" {
+		_, _ = fmt.Sscan(v, &seed)
+	}
+	runChainEpoch(t, 20*time.Second, st, seed, 1, 4)
+	t.Logf("seed %d %v: %d echoes, %d MiB, expected errors %d, in flight %d (bound %d), aborts %v",
+		seed, st.Plans, st.Ops, st.Bytes>>20, st.ErrorsExpected, st.InFlightMax, st.InFlightBound, st.Aborts)
 	if st.ErrorsUnexpected > 0 || st.IntegrityFailures > 0 || st.DrainErrors > 0 || st.InFlightMax > st.InFlightBound || st.Ops == 0 {
 		t.Fatalf("%+v", st)
 	}

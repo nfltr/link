@@ -1,7 +1,13 @@
 # Soak
 
-`make soak SOAKTIME=24h` runs link for as long as asked, under faults, and
-writes a JSON summary (`SOAKOUT`, default `soak/out/soak.json`). The soak
+`make soak HOURS=24` runs link for as long as asked, under faults whose
+times and kinds come from a seed, and writes a JSON summary (`SOAKOUT`,
+default `soak/out/soak.json`). `SEED=` sets the seed (unset: a random
+one, logged and recorded as the summary's `seed`); the same seed draws the
+same faults again, so `make soak SEED=<seed> EPOCH=<n> HOURS=<h>` replays a
+failure from epoch n (each epoch's plan is in the summary's `plans`;
+`SOAKONLY=<config>` runs one config alone). The sockets' interleaving is
+the host's: a replay repeats the faults, not every byte's timing. The soak
 is a module of its own (`soak/`), so quic-go stays out of link's
 dependencies; GitHub Actions runs it for an hour weekly and keeps the
 summary as an artifact.
@@ -26,13 +32,19 @@ Each pair's path runs at `SOAKRATE` (default 8 MiB/s each way) with
   each echo's SHA-256 and length must come back unchanged.
 - Two stuck sessions: the accepter writes, the opener never reads, for
   the whole epoch; the echoes beside them must keep completing.
-- At 25 % of the epoch the path is cut (TCP: every connection reset;
-  UDP: the flows go silent), from 45 % to 55 % it is throttled to 1 MiB/s,
-  at 65 % the UDP flows are rebound to new source ports (QUIC connection
-  migration).
-- At 85 % the path is black-holed with three idle probe sessions open:
-  each end of each probe must read an error within the dead-peer bound
-  (+2 s for a loaded host); the time is recorded.
+- 2 to 6 faults at points the seed draws in the first 70 % of the epoch,
+  each of a kind it draws: `cut` (TCP: every connection reset; UDP: the
+  flows go silent), `fin` (TCP: both writing halves closed) or `move`
+  (UDP: the flows rebound to new source ports, QUIC connection
+  migration), `reset` (one session reset mid-write: the others must not
+  notice), `stall` (the path holds its bytes, UDP drops them, for up to
+  twice the dead-peer bound), `delay` (1-100 ms each way for 2-20 s) and
+  `throttle` (128 KiB/s to 4 MiB/s for 2-20 s).
+- At a point in 75-90 % of the epoch, one of: `blackhole` (three idle
+  probe sessions opened and accepted, then the path black-holed: each end
+  of each probe must read an error within the dead-peer bound, +2 s for a
+  loaded host; the time is recorded) or `goaway` (B drains while A's
+  workers still open: GOAWAY, then refusals).
 - At the end both Links are drained (10 s deadline), the proxies closed,
   and the process's goroutines, file descriptors and heap sampled.
 
@@ -44,12 +56,15 @@ link through a `peerlinktest.Proxy`, each hop a `peerlink.Forward`
 (`soak/chainsoak`). Per epoch, beside `SOAKWORKERS` echo workers (each
 waiting for the far end's answer, then checked by SHA-256):
 
-- at 25 % the middle link is reset: hop 1 aborts what it joined
-  (`CodeConnLost`, read by the origin as from its peer) and redials;
-- at 50 % a stalled far reader's bytes in flight are measured: at most
-  3 windows + 2 x 256 KiB (3.5 MiB with the default 1 MiB windows), or
-  the run fails;
-- at 70 %, in rotation: hop 2 killed (the origin reads `CodeConnLost`
+(the points and kinds drawn from the seed):
+
+- at 10-40 % the middle link is reset, fined or stalled: hop 1 aborts what
+  it joined (`CodeConnLost`, read by the origin as from its peer) and
+  redials;
+- at 45-60 % a stalled far reader's bytes in flight are measured: at most
+  3 windows + 2 x 256 KiB (3.5 MiB with the chain's fixed 1 MiB windows),
+  or the run fails;
+- at 65-80 %, one of: hop 2 killed (the origin reads `CodeConnLost`
   from hop 1), hop 2 drained (what it joined finishes, new opens are
   refused `CodeDraining`), or the last link black-holed (hop 2 sees it
   dead within the liveness bound and aborts toward the origin); then
@@ -143,6 +158,27 @@ accept).
 - a drain whose `Serve` did not return;
 - leaks: at the end, more than 10 goroutines or 8 file descriptors over
   the sample after the first epoch, or a heap over twice it plus 16 MiB.
+
+## Nightly and the 24 h target
+
+`make soak-nightly` is the CI VMs' idle fill: `SOAKPAR` (3) soaks of
+`SOAKHOURS` (2.5) at once, each with a random seed
+(`scripts/soak-par.sh`); each summary is a `soak-result:` line of the
+job's log, and a failed run's seed and replay command are printed.
+`scripts/soak-record.sh <log>...` keeps those summaries in
+`soak/results/`; `make check-soak` (in `make ci`) reports the clean hours
+on Linux with seeded faults against the 24 h target, and every failed
+run with its replay.
+
+## Findings (seeded soak, 2026-12-06)
+
+- Open: with window growth (FeatureGrow, v0.14), chain-3hop's stalled far
+  reader held up to 5.0 MiB against its 3.5 MiB bound (3 windows +
+  2 x 256 KiB; `cmd/linkhop -bound` states the same): its hops read ahead
+  while their onward sessions had credit, so the windows behind them grew.
+  `SOAKCHAINGROW=1 SOAKSEED=1 go test ./soak -run TestChainSoakShort`
+  fails (at 7d12ebd too); the chain runs fixed windows until the bound or
+  the growth rule for a hop's sessions changes.
 
 ## Results
 

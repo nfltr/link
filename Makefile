@@ -215,17 +215,31 @@ profile-baseline:
 	./scripts/perf.sh baseline "$(OUT)"
 
 # The soak (soak/, a module of its own; SOAK.md): link over TCP and
-# quiclink over UDP, both directions, under faults, for SOAKTIME (default
-# 1h); the JSON summary goes to SOAKOUT.
-SOAKTIME ?= 1h
+# quiclink over UDP, both directions, and a 3-hop chain, under faults whose
+# times and kinds come from SEED (unset: a random one, recorded in the
+# summary), for HOURS (default 1); EPOCH=n starts at epoch n (replays
+# epoch n of SEED first); the JSON summary goes to SOAKOUT.
+SEED ?=
+HOURS ?= 1
+EPOCH ?= 1
 SOAKOUT ?= $(CURDIR)/soak/out/soak.json
-.PHONY: soak check-soak
+.PHONY: soak soak-nightly check-soak
 soak:
-	cd soak && GOWORK=off SOAKTIME=$(SOAKTIME) SOAKOUT=$(SOAKOUT) go test -run TestSoak -timeout 0 -count=1 -v .
+	cd soak && GOWORK=off SOAKSEED=$(SEED) SOAKFIRST=$(EPOCH) SOAKTIME=$(HOURS)h SOAKOUT=$(SOAKOUT) go test -run '^TestSoak$$' -timeout 0 -count=1 -v .
 
-# The soak module builds and vets (its test runs only with SOAKTIME).
+# soak-nightly: the CI VMs' idle fill (the CI fill list, at idle
+# priority, 3 h a job): SOAKPAR soaks of SOAKHOURS at once, each with a
+# random seed; each summary is a "soak-result:" line of the log, which
+# scripts/soak-record.sh keeps in soak/results/ for check-soak.
+SOAKPAR ?= 3
+SOAKHOURS ?= 2.5
+soak-nightly:
+	./scripts/soak-par.sh $(SOAKPAR) $(SOAKHOURS) $(CURDIR)/soak/out/nightly
+
+# The soak module builds and vets, its plans replay from their seeds, and
+# the recorded runs' clean hours are reported (soak/results).
 check-soak:
-	cd soak && GOWORK=off go vet ./...
+	cd soak && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -run '^TestPlanReplay$$' . && GOWORK=off go run ./cmd/soakhours results/*.json
 
 CI_WORKFLOW_FILE := .github/workflows/check.yml
 # ci: what the GitHub workflow runs on a push (CI_WORKFLOW_FILE), run here.
