@@ -159,7 +159,7 @@ new k := min(uint64(len(p)-n), c.w-(c.hi-c.acked)+1)
 
 mutant read-no-wake TraceDirectPath.tla:Read
 dir pathswitch
-run .
+run ^(TestReadSendsTheAckDue)$
 file conn.go
 old \t\tc.cond.Broadcast()                              // an ACK may be due\n
 new 
@@ -180,18 +180,17 @@ new c.rLost = false
 
 mutant ack-due-nonstrict TraceDirectPath.tla:Ack
 dir pathswitch
-run .
+run ^(TestAckOncePerCount)$
 file conn.go
 old rp <= c.rAck
 new rp < c.rAck
 
 mutant abort-reabort TraceDirectPath.tla:Abort
 dir pathswitch
-run .
+run ^(TestAbortOnce)$
 file conn.go
 old if c.gone || c.ab != abNone {
 new if c.gone {
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant open-epoch-not-advanced TraceDirectPath.tla:Open
 dir pathswitch
@@ -216,25 +215,24 @@ new
 
 mutant resume-nxt-not-set TraceDirectPath.tla:Resume
 dir pathswitch
-run .
+run ^(TestResumeResendsFromItsCount)$
 file conn.go
 old \t\tc.nxt = f.n\n
 new 
 
 mutant recv-count-dropped TraceDirectPath.tla:Recv
 dir pathswitch
-run .
+run ^(TestRecvCounts)$
 file conn.go
 old c.rcvd += uint64(len(f.data))
 new _ = f
 
 mutant recvend-count-loose TraceDirectPath.tla:RecvEnd
 dir pathswitch
-run .
+run ^(TestRecvEndCountBelowRcvd)$
 file conn.go
 old if c.rEnd || f.n != c.rcvd {
 new if c.rEnd || f.n > c.rcvd {
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant takeack-bound-loose TraceDirectPath.tla:TakeAck
 dir pathswitch
@@ -259,11 +257,10 @@ new if false && c.client && !ps.fin {
 
 mutant sendend-sWait-ignored TraceDirectPath.tla:SendEnd
 dir pathswitch
-run .
+run ^(TestSendEndWaitsForResume)$
 file conn.go
 old if !c.sWait && c.closed && c.nxt == c.hi {
 new if c.closed && c.nxt == c.hi {
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant send-past-sendable TraceDirectPath.tla:Send
 dir pathswitch
