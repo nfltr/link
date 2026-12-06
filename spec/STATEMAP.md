@@ -26,27 +26,27 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Conn.drained` | field | `Link.tla`: drained |
 | `link.Conn.drainedOnce` | field | none: once guard for close |
 | `link.Conn.endAckIdle` | field | `EndAckLeg.tla`: SIdle |
-| `link.Conn.err` | field | `Link.tla`: err |
+| `link.Conn.err` | field | `Liveness.tla`: dead |
 | `link.Conn.errMu` | field | none: a lock, no protocol state |
 | `link.Conn.features` | field | `Link.tla`: Chain |
 | `link.Conn.goAwayAt` | field | `Link.tla`: sentGA |
 | `link.Conn.goingAway` | field | `Link.tla`: ga |
-| `link.Conn.hop` | field | `HopHold.tla`: heldEver |
+| `link.Conn.hop` | field | none: configuration (Config.Hop), assigned once and never read in package link |
 | `link.Conn.id` | field | none: peer identity from handshake |
 | `link.Conn.inBuf` | field | none: write buffer turn bookkeeping abstracted |
 | `link.Conn.lastData` | field | none: write scheduling fairness heuristic |
-| `link.Conn.lastPing` | field | `Link.tla`: gaPinged |
-| `link.Conn.live` | field | `Liveness.tla`: alive |
-| `link.Conn.maxSessions` | field | `Link.tla`: Count |
+| `link.Conn.lastPing` | field | `Link.tla`: pings, gaPinged |
+| `link.Conn.live` | field | `Liveness.tla`: Iv, To |
+| `link.Conn.maxSessions` | field | `Link.tla`: MaxSess |
 | `link.Conn.mixed` | field | none: write scheduling fairness heuristic |
 | `link.Conn.muteEndAck` | field | `EndAckLeg.tla`: RMute |
 | `link.Conn.nc` | field | none: underlying net conn transport |
 | `link.Conn.peerFeatures` | field | `Link.tla`: Chain |
 | `link.Conn.peerGoAway` | field | `Link.tla`: peerGA |
 | `link.Conn.peerGoAwayOnce` | field | none: once guard for channel close |
-| `link.Conn.peerMaxSessions` | field | `Link.tla`: Count |
+| `link.Conn.peerMaxSessions` | field | `Link.tla`: MaxSess |
 | `link.Conn.pong` | field | `Link.tla`: pong |
-| `link.Conn.pongEnd` | field | none: write buffer coalescing offset |
+| `link.Conn.pongEnd` | field | `Link.tla`: Pong |
 | `link.Conn.rbig` | field | none: read buffer pool |
 | `link.Conn.rbuf` | field | none: read-ahead buffer |
 | `link.Conn.rerr` | field | none: read-ahead error carry |
@@ -59,24 +59,24 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Conn.serving` | field | none: write ticket queue order |
 | `link.Conn.smu` | field | none: a lock, no protocol state |
 | `link.Conn.spare` | field | none: waiter reuse pool |
-| `link.Conn.syncs` | field | `Link.tla`: pings |
+| `link.Conn.syncs` | field | `Join.tla`: d0 |
 | `link.Conn.t0` | field | `Liveness.tla`: now |
 | `link.Conn.ticket` | field | none: write ticket queue order |
 | `link.Conn.turns` | field | none: write scheduling turns |
 | `link.Conn.tx` | field | none: stats counter |
 | `link.Conn.waiters` | field | none: goroutine parking bookkeeping |
 | `link.Conn.wbuf` | field | `Link.tla`: out |
-| `link.Conn.werr` | field | `Link.tla`: err |
+| `link.Conn.werr` | field | none: sticky transport write error, the net conn's failure (abstracted like nc) |
 | `link.Conn.wmu` | field | none: a lock, no protocol state |
 | `link.Conn.writing` | field | none: write in flight flag |
 | `link.Credit.blocked` | field | `CreditGrow.tla`: Block |
-| `link.Credit.budget` | field | `CreditGrow.tla`: Thr |
-| `link.Credit.closed` | field | none: channel waking waiters |
-| `link.Credit.cut` | field | `Link.tla`: cut |
+| `link.Credit.budget` | field | `CreditGrow.tla`: G |
+| `link.Credit.closed` | field | `Link.tla`: closed |
+| `link.Credit.cut` | field | none: observer bookkeeping (cutSessions already reported SessionClose) |
 | `link.Credit.flush` | field | none: flush hook callback |
 | `link.Credit.grant` | field | `Link.tla`: SendWindow |
 | `link.Credit.grown` | field | `CreditGrow.tla`: grown |
-| `link.Credit.grows` | field | `CreditGrow.tla`: Thr |
+| `link.Credit.grows` | field | gap: FeatureGrow negotiation is not modelled (CreditGrow.tla assumes it on, Link.tla off) |
 | `link.Credit.growths` | field | none: stats counter |
 | `link.Credit.gt` | field | none: trace hook |
 | `link.Credit.mu` | field | none: a lock, no protocol state |
@@ -85,33 +85,33 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Credit.opened` | field | `Link.tla`: Count |
 | `link.Credit.openedN` | field | none: stats counter |
 | `link.Credit.peerWindow` | field | `Link.tla`: Win |
-| `link.Credit.queued` | field | `Link.tla`: dlv |
+| `link.Credit.queued` | field | none: stats counter (the sum of Link.tla dlv, read only by Stats) |
 | `link.Credit.sessions` | field | `Link.tla`: cr |
 | `link.Credit.tr` | field | none: trace hook |
 | `link.Credit.waitNanos` | field | none: stats counter |
 | `link.Credit.waits` | field | none: stats counter |
-| `link.Credit.winMax` | field | `CreditGrow.tla`: Thr |
+| `link.Credit.winMax` | field | `CreditGrow.tla`: Max |
 | `link.Credit.window` | field | `Link.tla`: Win |
-| `link.Mux.acks` | field | `EndAckLeg.tla`: sw |
+| `link.Mux.acks` | field | `EndAckLeg.tla`: ret |
 | `link.Mux.c` | field | none: owning connection pointer |
-| `link.Mux.cutEnded` | field | `Link.tla`: CutEnded |
-| `link.Mux.cutting` | field | `Link.tla`: CutBegin |
+| `link.Mux.cutEnded` | field | `Link.tla`: cut, CutEnd |
+| `link.Mux.cutting` | field | `Link.tla`: cut |
 | `link.Mux.done` | field | `Link.tla`: down |
 | `link.Mux.ids` | field | `Link.tla`: Owner |
-| `link.Mux.leaving` | field | `Link.tla`: GoAway |
+| `link.Mux.leaving` | field | `Link.tla`: sentGA, LeaveWhenDrained |
 | `link.Mux.left` | field | `Link.tla`: Leave |
 | `link.Mux.mu` | field | none: a lock, no protocol state |
-| `link.Mux.refusals` | field | `Link.tla`: Refusing |
+| `link.Mux.refusals` | field | `Link.tla`: RefusalDue |
 | `link.Mux.refused` | field | none: channel for refusal goroutine end |
-| `link.Mux.refusing` | field | `Link.tla`: Refusing |
+| `link.Mux.refusing` | field | `Link.tla`: RefusalDue |
 | `link.Mux.sess` | field | `Link.tla`: ss |
 | `link.Mux.shut` | field | `Link.tla`: wshut |
-| `link.Mux.used` | field | `Pool.tla`: sess |
+| `link.Mux.used` | field | none: feeds only the redial backoff (Pool.refused), which Pool.tla abstracts (README L4) |
 | `link.Pool.cancel` | field | none: context cancel func |
 | `link.Pool.cfg` | field | none: configuration, fixed at start |
 | `link.Pool.changed` | field | `Pool.tla`: Changed |
 | `link.Pool.conns` | field | `Pool.tla`: cs |
-| `link.Pool.ctx` | field | none: a cancellation context, no protocol state |
+| `link.Pool.ctx` | field | `Pool.tla`: pc |
 | `link.Pool.dials` | field | `Pool.tla`: dials |
 | `link.Pool.drainSnapped` | field | none: test hook |
 | `link.Pool.ended` | field | none: stats counters |
@@ -120,14 +120,14 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Pool.refused` | field | none: a redial backoff delay, which Pool.tla abstracts (README L4) |
 | `link.Pool.tr` | field | none: trace hook |
 | `link.Session.accepter` | field | `Link.tla`: Owner |
-| `link.Session.ack` | field | `EndAckLeg.tla`: sw |
+| `link.Session.ack` | field | `EndAckLeg.tla`: ret |
 | `link.Session.ackMu` | field | none: a lock, no protocol state |
 | `link.Session.acked` | field | `EndAckLeg.tla`: eackSent |
-| `link.Session.ans` | field | `Link.tla`: ss |
+| `link.Session.ans` | field | `Link.tla`: Answered, Refusing |
 | `link.Session.ansOnce` | field | none: once guard |
 | `link.Session.answered` | field | `Link.tla`: Answered |
 | `link.Session.answers` | field | `Link.tla`: Chain |
-| `link.Session.chain` | field | `Link.tla`: Chain |
+| `link.Session.chain` | field | none: open metadata (trace id, hop count), informational |
 | `link.Session.closed` | field | `Link.tla`: ss |
 | `link.Session.copiers` | field | `SessionRead.tla`: Copiers |
 | `link.Session.cur` | field | `SessionRead.tla`: cur |
@@ -141,10 +141,10 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Session.err` | field | `Link.tla`: ss |
 | `link.Session.finRead` | field | `RelayedClose.tla`: ReadsEof |
 | `link.Session.finSent` | field | `Link.tla`: ss |
-| `link.Session.got` | field | `Link.tla`: sent |
+| `link.Session.got` | field | `RelayedClose.tla`: EmptyClosed |
 | `link.Session.halfClosed` | field | `Link.tla`: CloseWriteMark |
 | `link.Session.header` | field | none: opaque open payload |
-| `link.Session.heldAck` | field | `HopHold.tla`: heldEver |
+| `link.Session.heldAck` | field | `RelayedClose.tla`: JAck |
 | `link.Session.id` | field | `Link.tla`: Sids |
 | `link.Session.m` | field | none: owning mux pointer |
 | `link.Session.once` | field | none: once guard |
@@ -165,42 +165,42 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Session.wdTimer` | field | `SessionWrite.tla`: armed |
 | `link.Session.wrote` | field | `EndAckLeg.tla`: EmptyClosed |
 | `link.Session.wtr` | field | none: trace hook |
-| `link.abortRefuse` | state | `Link.tla`: Refuse |
+| `link.abortRefuse` | state | `Link.tla`: Refusing, RefusalDue |
 | `link.abortReset` | state | `Link.tla`: ABT |
-| `link.ackWait.done` | field | `EndAckLeg.tla`: sw |
+| `link.ackWait.done` | field | `EndAckLeg.tla`: ret |
 | `link.ackWait.empty` | field | `EndAckLeg.tla`: EmptyClosed |
-| `link.ackWait.err` | field | `EndAckLeg.tla`: ErrTruth |
+| `link.ackWait.err` | field | `EndAckLeg.tla`: ret |
 | `link.closeFull` | state | `Link.tla`: Full |
 | `link.closeHalf` | state | `Link.tla`: Half |
 | `link.closeReset` | state | `Link.tla`: RST |
-| `link.featureGrow` | state | `CreditGrow.tla`: Thr |
+| `link.featureGrow` | state | `CreditGrow.tla`: SendCap |
 | `link.featureReset` | state | `Link.tla`: RST |
 | `link.finRecv` | state | `Link.tla`: RecvClose |
 | `link.finSent` | state | `Link.tla`: CloseWriteSend |
 | `link.joint.chain` | field | none: chain metadata for observer |
-| `link.joint.cut` | field | `RelayedClose.tla`: Cut |
+| `link.joint.cut` | field | `RelayedClose.tla`: d0 |
 | `link.joint.done` | field | none: completion callback |
-| `link.joint.err` | field | `Join.tla`: crashed |
+| `link.joint.err` | field | `RelayedClose.tla`: cabort |
 | `link.joint.first` | field | none: observer timing |
-| `link.joint.held` | field | `HopHold.tla`: heldEver |
+| `link.joint.held` | field | gap: Forward's wait for the onward answer (direction 0's failure held until it comes) is not modelled |
 | `link.joint.jtr` | field | none: trace hook |
-| `link.joint.left` | field | `Join.tla`: ceof |
+| `link.joint.left` | field | `JoinClose.tla`: d0, d1 |
 | `link.joint.moved` | field | none: stats counter |
 | `link.joint.mu` | field | none: a lock, no protocol state |
 | `link.joint.n` | field | none: stats counter |
 | `link.joint.obs` | field | none: observer callback |
-| `link.joint.over` | field | `Join.tla`: cend |
-| `link.joint.pending` | field | `HopHold.tla`: inRcv |
-| `link.joint.s` | field | `Join.tla`: cw |
-| `link.joint.taking` | field | `RelayedClose.tla`: JAck |
+| `link.joint.over` | field | `JoinClose.tla`: d0, d1 |
+| `link.joint.pending` | field | gap: Forward's wait for the onward answer before direction 1 starts is not modelled |
+| `link.joint.s` | field | none: handles of the two joined sessions |
+| `link.joint.taking` | field | `RelayedClose.tla`: d1 |
 | `link.joint.whole` | field | `JoinClose.tla`: whole |
 | `link.sessionCredit.answered` | field | `Link.tla`: Answered |
 | `link.sessionCredit.bsent` | field | `CreditGrow.tla`: bsent |
 | `link.sessionCredit.by` | field | `Link.tla`: Owner |
-| `link.sessionCredit.consumed` | field | `Link.tla`: cr |
+| `link.sessionCredit.consumed` | field | `CreditGrow.tla`: cons |
 | `link.sessionCredit.epoch` | field | `CreditGrow.tla`: epoch |
 | `link.sessionCredit.fins` | field | `Link.tla`: ss |
-| `link.sessionCredit.granted` | field | `EndAckLeg.tla`: Took |
+| `link.sessionCredit.granted` | field | `EndAckLeg.tla`: Stalled |
 | `link.sessionCredit.gs` | field | none: trace hook |
 | `link.sessionCredit.held` | field | `CreditGrow.tla`: held |
 | `link.sessionCredit.n` | field | `Link.tla`: cr |
@@ -212,9 +212,9 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.sessionCredit.win` | field | `CreditGrow.tla`: win |
 | `link.sessionCredit.wt` | field | none: trace hook |
 | `link.sessionCredit.wtr` | field | none: trace hook |
-| `link.statusBound` | state | `Trace.tla`: Up |
+| `link.statusBound` | state | gap: the hello handshake (admission) is not modelled; the spec starts at Up |
 | `link.statusRefused` | state | gap: the hello handshake (admission) is not modelled; the spec starts at Up |
-| `link.typeAbort` | frame | `Link.tla`: Refuse |
+| `link.typeAbort` | frame | `Link.tla`: ABT, Closing |
 | `link.typeAccept` | frame | `Link.tla`: RecvAccept |
 | `link.typeChainOpen` | frame | `Link.tla`: RecvOpen |
 | `link.typeClose` | frame | `Link.tla`: RecvClose |
@@ -231,16 +231,16 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `pathswitch.Conn.buf` | field | none: send buffer abstracted |
 | `pathswitch.Conn.cfg` | field | none: configuration, fixed at start |
 | `pathswitch.Conn.client` | field | `DirectPath.tla`: decider |
-| `pathswitch.Conn.closed` | field | `DirectPath.tla`: SFin, sFin |
+| `pathswitch.Conn.closed` | field | `DirectPath.tla`: hi, Sendable |
 | `pathswitch.Conn.cond` | field | none: condition variable |
-| `pathswitch.Conn.cur` | field | `DirectPath.tla`: Cur, sEp, rEp |
+| `pathswitch.Conn.cur` | field | `DirectPath.tla`: sEp, rEp |
 | `pathswitch.Conn.detach` | field | none: detach timer |
 | `pathswitch.Conn.done` | field | none: wake channel |
 | `pathswitch.Conn.ep` | field | `DirectPath.tla`: sEp, rEp |
 | `pathswitch.Conn.err` | field | `DirectPath.tla`: sGone, rGone |
 | `pathswitch.Conn.gone` | field | `DirectPath.tla`: sLeft, rLeft |
 | `pathswitch.Conn.grow` | field | `DirectPath.tla`: Limited, NewW |
-| `pathswitch.Conn.heard` | field | `DirectPath.tla`: LingerOut, vanished |
+| `pathswitch.Conn.heard` | field | `DirectPath.tla`: LingerOut |
 | `pathswitch.Conn.hi` | field | `DirectPath.tla`: hi |
 | `pathswitch.Conn.mu` | field | none: a lock, no protocol state |
 | `pathswitch.Conn.nxt` | field | `DirectPath.tla`: nxt |
@@ -249,7 +249,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `pathswitch.Conn.rEOF` | field | `DirectPath.tla`: rEOF |
 | `pathswitch.Conn.rEnd` | field | `DirectPath.tla`: rEnds |
 | `pathswitch.Conn.rEndHere` | field | `DirectPath.tla`: rEndHere |
-| `pathswitch.Conn.rLost` | field | `DirectPath.tla`: rShut, RCloseReset |
+| `pathswitch.Conn.rLost` | field | `DirectPath.tla`: got, EndRead, RCloseReset |
 | `pathswitch.Conn.rShut` | field | `DirectPath.tla`: rShut |
 | `pathswitch.Conn.rbuf` | field | none: receive buffer abstracted |
 | `pathswitch.Conn.rcvd` | field | `DirectPath.tla`: rcvd |
@@ -262,7 +262,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `pathswitch.fAbort` | frame | `DirectPath.tla`: Abort |
 | `pathswitch.fAck` | frame | `DirectPath.tla`: Ack |
 | `pathswitch.fData` | frame | `DirectPath.tla`: Send |
-| `pathswitch.fEnd` | frame | `DirectPath.tla`: Fin |
+| `pathswitch.fEnd` | frame | `DirectPath.tla`: Send, SendEndEarly |
 | `pathswitch.fOpen` | frame | `DirectPath.tla`: Open |
 | `pathswitch.fResume` | frame | `DirectPath.tla`: Resume |
 | `pathswitch.flagAbort` | state | `DirectPath.tla`: Abort |
@@ -273,7 +273,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `pathswitch.pstream.dead` | field | `DirectPath.tla`: st |
 | `pathswitch.pstream.ended` | field | `DirectPath.tla`: st |
 | `pathswitch.pstream.epoch` | field | `DirectPath.tla`: sEp, rEp |
-| `pathswitch.pstream.fin` | field | `DirectPath.tla`: sFin, rFin |
+| `pathswitch.pstream.fin` | field | `DirectPath.tla`: sGot, rGot |
 | `pathswitch.pstream.path` | field | `DirectPath.tla`: st |
 | `pathswitch.pstream.r` | field | none: bufio reader |
 | `pathswitch.pstream.s` | field | `DirectPath.tla`: st |
@@ -283,14 +283,14 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `peerlink.joint.err` | field | none: error report |
 | `peerlink.joint.fin` | field | `Join.tla`: d1 |
 | `peerlink.joint.first` | field | none: stats timestamp |
-| `peerlink.joint.held` | field | `JoinClose.tla`: whole |
+| `peerlink.joint.held` | field | gap: direction 0's failed end held while Forward awaits the onward answer is not modelled |
 | `peerlink.joint.left` | field | `Join.tla`: d0, d1 |
 | `peerlink.joint.moved` | field | none: byte stats |
 | `peerlink.joint.mu` | field | none: a lock, no protocol state |
 | `peerlink.joint.n` | field | none: byte stats |
 | `peerlink.joint.obs` | field | none: observer hook |
 | `peerlink.joint.over` | field | `Join.tla`: d0, d1 |
-| `peerlink.joint.pending` | field | `JoinClose.tla`: whole |
+| `peerlink.joint.pending` | field | gap: Forward's wait for the onward answer (which holds direction 0's failure) is not modelled |
 | `peerlink.joint.syncing` | field | `HopHold.tla`: syncing |
 | `peerlink.joint.tr` | field | none: trace hook |
 | `peerlink.session.Session` | field | none: embedded session |
@@ -305,7 +305,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `quiclink.Session.ansOnce` | field | none: once guard |
 | `quiclink.Session.c` | field | none: conn pointer |
 | `quiclink.Session.chain` | field | none: chain metadata |
-| `quiclink.Session.closed` | field | `EndAckLeg.tla`: ret |
+| `quiclink.Session.closed` | field | none: local flag typing a Write's error as net.ErrClosed |
 | `quiclink.Session.ends` | field | `EndAckLeg.tla`: ret, back |
 | `quiclink.Session.once` | field | none: once guard |
 | `quiclink.Session.over` | field | none: datagram teardown flag |
@@ -313,23 +313,23 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `quiclink.Session.reset` | field | `EndAckLeg.tla`: sreset, rfail |
 | `quiclink.Session.stream` | field | none: quic stream handle |
 | `quiclink.Session.wrote` | field | `EndAckLeg.tla`: sw |
-| `quiclink.conn.active` | field | none: drain session count |
+| `quiclink.conn.active` | field | gap: quiclink's session count gating the close after DONE (waitIdle) is not modelled |
 | `quiclink.conn.chain` | field | none: negotiated option |
 | `quiclink.conn.ctl` | field | none: control stream handle |
 | `quiclink.conn.dOnce` | field | none: once guard |
 | `quiclink.conn.dg` | field | none: datagram receivers |
-| `quiclink.conn.done` | field | `Join.tla`: pclosed |
+| `quiclink.conn.done` | field | gap: quiclink's peer DONE ('D') and the close once idle are not modelled |
 | `quiclink.conn.ec` | field | none: stream id registry |
 | `quiclink.conn.endack` | field | `EndAckLeg.tla`: Kind |
-| `quiclink.conn.gone` | field | `Join.tla`: dr |
+| `quiclink.conn.gone` | field | gap: quiclink's received peer GOAWAY ('G') is not modelled |
 | `quiclink.conn.idle` | field | none: wake channel |
 | `quiclink.conn.n` | field | none: node pointer |
 | `quiclink.conn.peer` | field | none: peer name |
 | `quiclink.conn.q` | field | none: quic conn handle |
 | `quiclink.ctlAbort` | frame | `EndAckLeg.tla`: back, sfail |
-| `quiclink.ctlClean` | frame | `EndAckLeg.tla`: rclosed, EmptyClosed |
+| `quiclink.ctlClean` | frame | `EndAckLeg.tla`: back, RClose |
 | `quiclink.ctlEndAck` | frame | `EndAckLeg.tla`: eackSent, back |
-| `quiclink.ctlReceipt` | frame | `EndAckLeg.tla`: AtReceipt |
+| `quiclink.ctlReceipt` | frame | `HopHold.tla`: rcvd, Recv |
 | `quiclink.endState.ackMu` | field | none: a lock, no protocol state |
 | `quiclink.endState.acked` | field | `EndAckLeg.tla`: eackSent |
 | `quiclink.endState.eOnce` | field | none: once guard |
@@ -339,9 +339,9 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `quiclink.endState.gOnce` | field | none: once guard |
 | `quiclink.endState.grantF` | field | none: grant callback |
 | `quiclink.endState.grants` | field | `EndAckLeg.tla`: SIdle, idled |
-| `quiclink.endState.held` | field | `HopHold.tla`: st, HoldFin |
+| `quiclink.endState.held` | field | `HopHold.tla`: ExitEnd, Release |
 | `quiclink.endState.rOnce` | field | none: once guard |
-| `quiclink.endState.rcv` | field | `EndAckLeg.tla`: AtReceipt |
+| `quiclink.endState.rcv` | field | `HopHold.tla`: rcvd |
 | `quiclink.watchState.last` | field | `QuicWatch.tla`: fresh |
 | `quiclink.watchState.prev` | field | `QuicWatch.tla`: prev |
 | `quiclink.watchState.seen` | field | `QuicWatch.tla`: seen |
