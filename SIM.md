@@ -139,6 +139,7 @@ On seeds 1..40 Trace.tla first rejected 28 traces. Each kind is sorted
 | an Acquire after the connection's end (Down) | the model: the Credit keeps the credit, the frame then fails (Refund) | Trace.tla LateAcquire |
 | an Open, or the cut's ABORT, buffered after the connection closed | the model: the frame goes nowhere (as C9) | Trace.tla stutter, CutSendClosed |
 | the cut's ABORT of an Open's session whose OPEN's check then failed | the model: Mux.add comes before the check, so the cut's snapshot has it | Trace.tla Opening |
+| a Close of a session the peer opened, after the cut aborted it before any answer | the model: the cut takes the answer; the CLOSE follows its ABORT | Trace.tla LateClose (CutAborted) |
 | a CloseWrite after the cut's ABORT and the write side's shut | the model: FinBeforeShut's bound named the abort's code, not the cut's | Trace.tla takes both |
 
 None was a product defect. After them seeds 1..80 were accepted, 80 of 80.

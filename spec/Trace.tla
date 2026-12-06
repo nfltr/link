@@ -56,9 +56,13 @@ LateAcceptSend(p, s) ==
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 \* LateClose: Session.Close, Reset or CloseWrite of a session the peer's
 \* reset or both halves' CLOSEs ended here: its frame goes (Conn.sendClose
-\* looks at nothing), its Forget is LateAbortForget's.
+\* looks at nothing), its Forget is LateAbortForget's. Or of a session
+\* the peer opened that a drain deadline's cut aborted before any answer
+\* (CutAborted: the cut took the answer, Session.fail): its Forget
+\* forgets nothing more, its frame follows the cut's ABORT.
+CutAborted(p, s) == ss[p][s].code = DDL /\ ~cr[p][s].on /\ ss[p][s].closing = 0 /\ ~Answered(p, s)
 LateClose(p, s, code) ==
-    /\ LateAbort(p, s)
+    /\ LateAbort(p, s) \/ CutAborted(p, s)
     /\ SendClose(p, s, code)
     /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
@@ -105,6 +109,7 @@ LinkStep ==
       \* A joint's Abort of a session already gone here (LateAbort).
       \* A Close or Reset of a session already gone here (LateClose).
       [] E.ev = "Forget" /\ E.n \notin {4, DDL} -> IF LateAbort(P, S) THEN LateAbortForget(P, S)
+                                                ELSE IF CutAborted(P, S) THEN UNCHANGED vars
                                                 ELSE Closing(P, S, E.n)
       \* FinBeforeShut at a trace's grain (the mark is not logged): no FIN goes
       \* after this side's write side shut while the peer still reads, but
@@ -112,13 +117,13 @@ LinkStep ==
       \* A CLOSE buffered after the connection's end cut the session (CloseWrite
       \* checked it open just before): the frame goes nowhere (finding C9).
       [] E.ev = "Close" /\ E.n = Half -> IF closed[P] /\ ss[P][S].st # "open" THEN UNCHANGED vars
-                                         ELSE IF LateAbort(P, S) THEN LateClose(P, S, Half)
+                                         ELSE IF LateAbort(P, S) \/ CutAborted(P, S) THEN LateClose(P, S, Half)
                                          ELSE CloseWrite(P, S)
                                          \* (DDL: the cut's ABORT, sent as Mux.cut's code since
                                          \* CodeDrainDeadline; the bound named ABT only, C13)
                                          /\ (wshut[P] => ss[P][S].code \in {ABT, DDL} \/ ss[Peer(P)][S].st # "open")
       [] E.ev = "Close" /\ E.n \notin {Half, 4, DDL} -> IF E.n = ABT /\ LateAbort(P, S) THEN LateAbortSend(P, S)
-                                                      ELSE IF LateAbort(P, S) THEN LateClose(P, S, E.n)
+                                                      ELSE IF LateAbort(P, S) \/ CutAborted(P, S) THEN LateClose(P, S, E.n)
                                                       ELSE ss[P][S].closing = E.n + 1 /\ End(P, S)
       \* Mux.drop: a session whose CLOSE ended both halves leaves the Mux
       \* (Drop); the other drops follow a step that already ended it here.
