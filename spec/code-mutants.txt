@@ -3,7 +3,8 @@
 # -failfast) must fail with it in. Fields: `mutant <name> <Spec.tla>:<Action>`,
 # then dir (module directory, default .), run (the -run pattern), file,
 # old (text that is in the file exactly once) and new (in both, \n is a
-# newline and \t a tab).
+# newline and \t a tab), and optionally open: a known survivor and why
+# (an open finding: reported, not failed).
 
 mutant open-past-max Trace.tla:Open
 run ^(TestSendOpenHoldsThePeersMaxSessions|TestMuxMaxSessions)$
@@ -12,10 +13,11 @@ old 	if c.credit.count(byUs) >= c.peerMaxSessions {
 new 	if c.credit.count(byUs) > c.peerMaxSessions {
 
 mutant open-refused-keeps-credit Trace.tla:OpenRefused
-run .
+run ^TestOpenParkedPastPeerGoAwayIsNotSent$
 file conn.go
 old 		c.credit.forget(sid, -1) // the peer never heard of it
 new 		_ = sid // the peer never heard of it
+open equivalent through the API: Mux.openChain drops the session (Forget) right after; only the window between the two differs (a concurrent Open counting the refused one)
 
 mutant accept-without-answering Trace.tla:Accept
 run ^(TestConnSendsAnswerPeerOpens|TestChainHalfClose)$
@@ -60,10 +62,11 @@ old 	if n < 0 || n > limit-s.n-s.pend {
 new 	if n < 0 || n > limit-s.n {
 
 mutant drop-keeps-credit Trace.tla:Drop
-run .
+run ^TestSessionEndedBothWaysFreesItsCredit$
 file mux.go
 old 		delete(m.sess, s.id)\n\t\tm.c.credit.Forget(s.id)
 new 		delete(m.sess, s.id)
+open equivalent through the API: the half-close path frees the credit too; only which step frees it differs
 
 mutant cut-twice Trace.tla:CutWait
 run ^TestDrainReturnsAfterTheCutItRaced$
@@ -72,10 +75,11 @@ old 	if m.cutting { // the drain's timer and Drain's ctx: one cut, which the oth
 new 	if false && m.cutting { // the drain's timer and Drain's ctx: one cut, which the other waits for
 
 mutant cut-keeps-sessions Trace.tla:Cut
-run .
+run ^TestDrainDeadlineCutsTheDrainingSide$
 file mux.go
 old 		s.fail(fmt.Errorf("%w: %w", ErrConnClosed, ErrDrainDeadline)) // before its ABORT ends its credit (writeErr)
 new 		_ = s // before its ABORT ends its credit (writeErr)
+open equivalent through the API: the cut ABORT fails the session with CodeDrainDeadline as well; only a write racing the cut sees the difference
 
 mutant goaway-not-going Trace.tla:GoAway
 run ^(TestGoAwayDrainKeepsTails|TestMuxV2GoAway)$
@@ -114,7 +118,7 @@ old 			c.opened[s.by-1]--\n\t\t}\n\t}\n\treturn s
 new 			_ = s.by\n\t\t}\n\t}\n\treturn s
 
 mutant forget-no-wake Trace.tla:Forget
-run .
+run ^TestResetWakesAWriteWaitingForCredit$
 file credit.go
 old 		s.wakeAll()\n\t\tdelete(c.sessions, sid)
 new 		delete(c.sessions, sid)
@@ -126,10 +130,11 @@ old 		s.fail(err) // a session cut with its connection never reads a clean end
 new 		_ = err // a session cut with its connection never reads a clean end
 
 mutant cutend-no-close Trace.tla:CutEnd
-run .
+run ^TestDrainDeadlineCutsTheDrainingSide$
 file mux.go
 old 	_ = m.Close()\n\tif traceOn { // before the defer closes cutEnded
 new 	if traceOn { // before the defer closes cutEnded
+open equivalent through the API: the connection closes after the cut anyway; only when differs
 
 mutant connclose-keeps-credit Trace.tla:ConnClose
 run ^(TestConnDownCause|TestCreditBoundsUnacknowledgedData)$

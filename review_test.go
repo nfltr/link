@@ -157,6 +157,9 @@ func TestOpenParkedPastPeerGoAwayIsNotSent(t *testing.T) {
 	if err := <-opened; !errors.Is(err, ErrGoAway) {
 		t.Fatalf("Open parked past the peer's GOAWAY: %v, want ErrGoAway", err)
 	}
+	if n := c.credit.count(byUs); n != 2 { // the refused open's credit is gone (spec/Link.tla OpenRefused)
+		t.Fatalf("%d sessions this side opened count after the refused open, want 2", n)
+	}
 	// The drain ends the connection once the sessions ended (a clean
 	// trace: no close under the leaving side).
 	<-bdone

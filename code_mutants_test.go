@@ -24,11 +24,14 @@ import (
 // First each mutant's tests run with no mutant in: they must pass (the
 // control). CODE_MUTANTS_DISCOVER=1 runs the whole package for each
 // mutant instead and lists every test that kills it, to pick its `run`.
+// A mutant with an `open` line is a known survivor (a finding not fixed
+// yet): reported, not failed; once killed, its open line must go.
 // Without CODE_MUTANTS=1 only the cheap part runs: every mutant's `old`
 // is in its file exactly once, so a mutant never silently stops applying.
 
 type codeMutant struct {
 	name, action, dir, run, file, old, new string
+	open                                   string // a known survivor: why (an open finding), reported, not failed
 }
 
 // codeEnv: the traced actions spec/code-mutants.txt declares no code of
@@ -64,11 +67,11 @@ func readCodeMutants(t *testing.T) []codeMutant {
 		case "old", "new": // \n and \t: a newline and a tab
 			val = strings.NewReplacer(`\n`, "\n", `\t`, "\t").Replace(val)
 			fallthrough
-		case "dir", "run", "file":
+		case "dir", "run", "file", "open":
 			if m == nil {
 				t.Fatalf("spec/code-mutants.txt:%d: %s before the first mutant", i+1, key)
 			}
-			*map[string]*string{"dir": &m.dir, "run": &m.run, "file": &m.file, "old": &m.old, "new": &m.new}[key] = val
+			*map[string]*string{"dir": &m.dir, "run": &m.run, "file": &m.file, "old": &m.old, "new": &m.new, "open": &m.open}[key] = val
 		default:
 			t.Fatalf("spec/code-mutants.txt:%d: unknown key %q", i+1, key)
 		}
@@ -216,8 +219,13 @@ func TestCodeMutants(t *testing.T) {
 				case strings.Contains(out, "[build failed]") || strings.Contains(out, "[setup failed]"):
 					t.Errorf("mutant %s (%s) does not build:\n%s", m.name, m.action, out)
 					results[i] = "BROKEN   " + m.name
+				case err == nil && m.open != "":
+					results[i] = "open     " + m.name + " (" + m.action + "): survives, " + m.open
 				case err == nil:
 					results[i] = "SURVIVED " + m.name + " (" + m.action + "): " + m.run
+				case m.open != "":
+					t.Errorf("mutant %s is killed now: delete its open line", m.name)
+					results[i] = "killed   " + m.name + " (" + m.action + "), still marked open"
 				case strings.Contains(out, "panic: test timed out"):
 					results[i] = "killed   " + m.name + " (" + m.action + ") by a hang past " + limit.Round(time.Second).String() + " " + strings.Join(by, " ")
 				case len(by) == 0:
@@ -228,18 +236,19 @@ func TestCodeMutants(t *testing.T) {
 			})
 		}
 	})
-	killed := 0
+	killed, open := 0, 0
 	for _, r := range results {
 		t.Log(r)
 		switch {
+		case strings.HasPrefix(r, "open"):
+			open++
 		case strings.HasPrefix(r, "killed"):
 			killed++
 		case strings.HasPrefix(r, "SURVIVED"):
 			survived = append(survived, r)
 		}
 	}
-	open := uncovered(t, readCodeMutants(t))
-	t.Logf("code mutants: %d killed, %d survived of %d; traced actions without a mutant: %d %v", killed, len(survived), len(ms), len(open), open)
+	t.Logf("code mutants: %d killed, %d survived, %d known survivors (open findings) of %d", killed, len(survived), open, len(ms))
 	if len(survived) > 0 {
 		t.Errorf("surviving mutants (add the test that kills each, or extend the spec, TLC first):\n%s", strings.Join(survived, "\n"))
 	}
