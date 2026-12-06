@@ -117,7 +117,10 @@ func TestSessionAbortObserved(t *testing.T) {
 	if err := s.AbortWith(&Abort{Code: CodeApp + 7, Msg: "why"}); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, func() bool { return lm.c.Stats().SessionsAborted == 1 })
+	// The receiver counts the ABORT, then reports it: wait for both (its
+	// observer read between the count and its report saw no abort, or the
+	// code without byPeer, under -race on a loaded VM).
+	waitUntil(t, func() bool { return lm.c.Stats().SessionsAborted == 1 && lobs.abortPeer.Load() })
 	if a := dm.c.Stats().SessionsAborted; a != 1 {
 		t.Errorf("sender SessionsAborted %d, want 1", a)
 	}
