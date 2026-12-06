@@ -109,10 +109,18 @@ picked the direct path, a rebind killed it before the fallback's move,
 and the move gave up, leaving the session without a stream. The fallback
 now picks and moves under one hold. TestSimPathsReplay runs 20 seeds
 twice each and fails when a seed's schedule hash (its events, the path at
-each step, what each end read) differs. TestSimRelayed still interleaves
-as Go schedules it: a failing seed there fails on some tries, not all (0
-to 16 of 20 on the defects below), so `REPEAT` sets how many tries a
-replay gets.
+each step, what each end read) differs. TestSimRelayed runs each seed the
+same way too: a bubble on one P, the driver waiting after each step until
+A, J and C settled, C's read pauses on a channel, not a sleep. Before
+that its goroutines interleaved as Go scheduled them, and a failing seed
+failed on some tries, not all (0 to 16 of 20 on the defects below).
+TestSimRelayedReplay runs 20 seeds twice each and fails when a seed's
+schedule hash (what C read and its error after each step, the run's
+outcome) differs; the earlier harness failed it 3 of 3 times. On 7a2b6fc
+(the reset-after-FIN defect below) the bubbled harness fails 13 of 200
+seeds, and each of 4 of them failed 20 of 20 tries with one hash.
+TestSimChainBound still interleaves as Go schedules it, so `REPEAT` sets
+how many tries a replay of it gets.
 
 ## Defects it finds
 
