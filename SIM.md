@@ -75,11 +75,21 @@ A failure prints its seed and the `make sim` line that runs it again.
 first.
 
 A seed fixes the schedule: the network's steps, the faults, the calls and
-the holds. The goroutines on either end still interleave as Go schedules
-them, so a failing seed fails on some tries, not all. On the defects
-below, a failing seed failed again on 0 to 16 of 20 tries; `REPEAT` sets how
-many tries a replay gets. Exact replay would need every goroutine of a run serialized
-under the driver.
+the holds. TestSimMux also fixes the interleaving: each run is a
+`testing/synctest` bubble on one P. After each step the driver waits until
+every goroutine of the run is blocked, then moves the bubble's clock 10µs,
+so Drain's deadlines and keepAlive's timers fire at the same step on every
+try. A sim point holds its goroutine on a channel the driver closes at the
+chosen step. On 1928587 each of the 7 seeds that failed in 3000 failed
+again on 20 of 20 tries. The rest is Go's runtime: `Mux.cut` and
+`Mux.close` visit the sessions in map order, which Go randomizes. A run
+that cuts or closes with two sessions open can end differently between
+tries: of 300 seeds, 3 to 5 runs did, each passing both times, with a
+different outcome hash (TestSimMux logs the hash of its runs). With those two loops sorted by id, two passes of 1M
+steps logged the same hash. TestSimRelayed and TestSimPaths still
+interleave as Go schedules them: a failing seed there fails on some tries,
+not all (0 to 16 of 20 on the defects below), so `REPEAT` sets how many
+tries a replay gets.
 
 ## Defects it finds
 

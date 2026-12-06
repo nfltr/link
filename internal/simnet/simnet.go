@@ -13,9 +13,9 @@
 // duplicates bytes, as TCP does not; those faults belong to a datagram
 // path (pathswitch), not here.
 //
-// The fault schedule is a function of the seed; the goroutines on either
-// end still run as Go schedules them, so a run replays its schedule
-// exactly and its interleaving as closely as Go allows.
+// The fault schedule is a function of the seed. An end blocks only on
+// channels, so a run inside a testing/synctest bubble can settle every
+// goroutine after each step (Settle) and replay its interleaving too.
 package simnet
 
 import (
@@ -52,6 +52,9 @@ type Net struct {
 	held  [2]int // steps direction i is held
 	ended bool   // a fault ended the connection
 	Log   []string
+	// Settle, when set, runs after each of Until's steps (synctest.Wait
+	// in a bubble); without it Until yields to the scheduler.
+	Settle func()
 }
 
 type dir struct {
@@ -102,7 +105,11 @@ func (n *Net) Until(fs ...func() error) []error {
 			left--
 		default:
 			n.Step()
-			runtime.Gosched()
+			if n.Settle != nil {
+				n.Settle()
+			} else {
+				runtime.Gosched()
+			}
 		}
 	}
 	return errs
