@@ -11,3 +11,4 @@
 . TestSendOpenAfterCreditOpen drives a Conn's unexported sendOpenFrame after a hand-made Credit.Open and Acquire; no caller of the link's API opens that way, and Trace.tla models Mux.Open's order
 . TestMuxDropsDataOfASessionWithoutCredit makes the listener forget a session's credit by hand, with no CLOSE behind it, and sends data on the dialer's unexported sendDataFrame with no credit taken: a state no two Conns reach, so its trace is no behaviour of Link.tla
 . TestSessionResetToAnOldPeer sets one side's peerFeatures to a v0.2 peer's after the handshake (the other side still bound as v2): two sides no real connection has; Link.tla has no feature negotiation to check it against
+./peerlink TestSimChainBoundWitness needs windows that grow past the fixed-window bound; a traced run's fixed-window recorders make each side announce no FeatureGrow (traceFixedWindows), so no seed can pass it and the witness fails by construction
