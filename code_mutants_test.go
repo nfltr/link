@@ -196,7 +196,11 @@ func TestCodeMutants(t *testing.T) {
 	// goTest runs the -run pattern's tests in dir, with the overlay ov ("":
 	// none); without -failfast in discovery, every test of the package.
 	goTest := func(dir, run, ov string, timeout time.Duration) (string, error) {
-		args := []string{"test", "-count=1", "-timeout=" + timeout.String()}
+		count := "-count=1"
+		if ov != "" && !discover {
+			count = "-count=3" // a race a mutant opens is caught on some runs only
+		}
+		args := []string{"test", count, "-timeout=" + timeout.String()}
 		if ov != "" {
 			args = append(args, "-overlay="+ov)
 		}
@@ -217,7 +221,7 @@ func TestCodeMutants(t *testing.T) {
 		return string(out), err
 	}
 	// The control: each pattern's tests pass without a mutant, or every
-	// kill would be false; a mutant's tests get three times as long, and
+	// kill would be false; a mutant's tests (run three times) get nine times as long, and
 	// a minute more, before a hang counts as its kill.
 	key := func(m codeMutant) string { return m.dir } // a mutant's control: its package's
 	runs := map[string][]string{}                     // each package's control runs every pattern of its mutants
@@ -274,7 +278,7 @@ func TestCodeMutants(t *testing.T) {
 				if err := os.WriteFile(ov, j, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				limit := 3*base[key(m)] + time.Minute
+				limit := 9*base[key(m)] + time.Minute
 				out, err := goTest(m.dir, m.run, ov, limit)
 				failed := regexp.MustCompile(`(?m)^--- FAIL: (\S+)`).FindAllStringSubmatch(out, -1)
 				var by []string

@@ -73,6 +73,7 @@ run ^TestDrainReturnsAfterTheCutItRaced$
 file mux.go
 old 	if m.cutting { // the drain's timer and Drain's ctx: one cut, which the other waits for
 new 	if false && m.cutting { // the drain's timer and Drain's ctx: one cut, which the other waits for
+open killed in discovery, but its test does not fail it on every run (a Linux make ci, 2026-12-06): no test kills it for certain
 
 mutant cut-keeps-sessions Trace.tla:Cut
 run ^TestDrainDeadlineCutsTheDrainingSide$
