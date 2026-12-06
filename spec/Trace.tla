@@ -85,6 +85,10 @@ LateAcquire(p, s, n) ==
     /\ pend' = [pend EXCEPT ![p][s] = n]
     /\ UNCHANGED <<out, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
+\* LateRefusal: Mux.refuse of a session the peer opened whose whole CLOSE
+\* (or reset) the receive loop read first, ending it here: its Forget
+\* and ABORT go as LateAbort's, to a peer that dropped the session (C16).
+LateRefusal(p, s) == Owner[s] # p /\ LateAbort(p, s)
 \* Opening: an Open's session in Mux.sess before its OPEN's check (Mux.add
 \* comes first): a drain deadline's cut takes it in its snapshot, the check
 \* then fails (this side's GOAWAY went first), and the cut's ABORT goes for
@@ -153,9 +157,12 @@ LinkStep ==
       \* A drain's refusal (RecvOpen marked it): its forget is End's here.
       [] E.ev = "Forget" /\ E.n = 4 -> IF (closed[P] /\ Owner[S] # P /\ ss[P][S].st # "open" /\ ss[P][S].closing = 0)
                                           \/ RefusalDue(P, S)
-                                       THEN UNCHANGED vars ELSE RefuseMark(P, S)
+                                       THEN UNCHANGED vars
+                                       ELSE IF LateRefusal(P, S) THEN LateAbortForget(P, S) ELSE RefuseMark(P, S)
       [] E.ev = "Close" /\ E.n = 4 -> IF closed[P] /\ Owner[S] # P /\ ss[P][S].st # "open" /\ ss[P][S].closing = 0
-                                      THEN UNCHANGED vars ELSE ss[P][S].closing = ABT + 1 /\ End(P, S)
+                                      THEN UNCHANGED vars
+                                      ELSE IF LateRefusal(P, S) THEN LateAbortSend(P, S)
+                                      ELSE ss[P][S].closing = ABT + 1 /\ End(P, S)
       \* A joint's Abort of a session already gone here (LateAbort).
       \* A Close or Reset of a session already gone here (LateClose).
       [] E.ev = "Forget" /\ E.n \notin {4, DDL} -> IF LateAbort(P, S) THEN LateAbortForget(P, S)
