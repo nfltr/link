@@ -6,7 +6,7 @@
 # newline and \t a tab).
 
 mutant open-past-max Trace.tla:Open
-run .
+run ^(TestSendOpenHoldsThePeersMaxSessions|TestMuxMaxSessions)$
 file conn.go
 old 	if c.credit.count(byUs) >= c.peerMaxSessions {
 new 	if c.credit.count(byUs) > c.peerMaxSessions {
@@ -18,7 +18,7 @@ old 		c.credit.forget(sid, -1) // the peer never heard of it
 new 		_ = sid // the peer never heard of it
 
 mutant accept-without-answering Trace.tla:Accept
-run .
+run ^(TestConnSendsAnswerPeerOpens|TestChainHalfClose)$
 file conn.go
 old 	if !c.chain() || !c.credit.answering(sid) {
 new 	if !c.chain() {
@@ -30,31 +30,31 @@ old 		if c.credit.inUse(sid) {
 new 		if false && c.credit.inUse(sid) {
 
 mutant acquire-takes-short Trace.tla:Acquire
-run .
+run ^(TestCreditBoundsUnacknowledgedData|TestConcurrentAcquiresShareAGrant)$
 file credit.go
 old 		if s.n >= n {
 new 		if s.n >= n-1 {
 
 mutant refund-no-pend Trace.tla:Refund
-run .
+run ^TestCreditFollowsTheModel$
 file credit.go
 old 		s.n += n\n\t\ts.pend -= n
 new 		s.n += n
 
 mutant read-grant-early Trace.tla:Read
-run .
+run ^TestCreditBoundsUnacknowledgedData$
 file credit.go
 old 	if r+s.owed < s.win/4 {
 new 	if r+s.owed < s.win/64 {
 
 mutant senddata-unanswered Trace.tla:SendData
-run .
+run ^TestWriteAfterRefuseSendsNoData$
 file credit.go
 old 	ok := s != nil && (!chain || s.by != byPeer || s.answered)
 new 	ok := s != nil
 
 mutant window-past-limit Trace.tla:Window
-run .
+run ^TestGrantCountsCreditInAWrite$
 file credit.go
 old 	if n < 0 || n > limit-s.n-s.pend {
 new 	if n < 0 || n > limit-s.n {
@@ -66,7 +66,7 @@ old 		delete(m.sess, s.id)\n\t\tm.c.credit.Forget(s.id)
 new 		delete(m.sess, s.id)
 
 mutant cut-twice Trace.tla:CutWait
-run .
+run ^TestDrainReturnsAfterTheCutItRaced$
 file mux.go
 old 	if m.cutting { // the drain's timer and Drain's ctx: one cut, which the other waits for
 new 	if false && m.cutting { // the drain's timer and Drain's ctx: one cut, which the other waits for
@@ -78,37 +78,37 @@ old 		s.fail(fmt.Errorf("%w: %w", ErrConnClosed, ErrDrainDeadline)) // before it
 new 		_ = s // before its ABORT ends its credit (writeErr)
 
 mutant goaway-not-going Trace.tla:GoAway
-run .
+run ^(TestGoAwayDrainKeepsTails|TestMuxV2GoAway)$
 file conn.go
 old 	c.goingAway.Store(true)\n\tb := binary
 new 	b := binary
 
 mutant recv-goaway-not-going Trace.tla:Recv
-run .
+run ^(TestMuxV2GoAway|TestOpenParkedPastPeerGoAwayIsNotSent)$
 file conn.go
 old 		c.goingAway.Store(true)\n\t\tif traceOn {\n\t\t\ttraceEv(c.credit.tr, traceEvent{ev: "Recv", t: "goaway"})
 new 		if traceOn {\n\t\t\ttraceEv(c.credit.tr, traceEvent{ev: "Recv", t: "goaway"})
 
 mutant pong-no-drained Trace.tla:Recv
-run .
+run ^(TestPingBeforeGoAwayIsNotTheBarrier|TestGoAwayDrainKeepsTails)$
 file conn.go
 old 			if at := c.goAwayAt.Load(); at > 0 && int64(sent) > at {
 new 			if at := c.goAwayAt.Load(); at > 0 && int64(sent) > at+1<<62 {
 
 mutant leave-skips-flush Trace.tla:Leave
-run .
+run ^(TestDrainDeadlineAbortsReachABusyPeer|TestDrainDeadlineAbortsAHeldSession)$
 file conn.go
 old 	for (c.writing || c.wbuf != nil) && c.werr == nil {
 new 	for c.writing && c.werr == nil {
 
 mutant close-keeps-credit Trace.tla:Close
-run .
+run ^TestSessionAPIPairs$
 file conn.go
 old 		c.credit.forget(sid, int(code))
 new 		_ = code
 
 mutant forget-keeps-count Trace.tla:Forget
-run .
+run ^(TestMuxMaxSessions|TestCloseWriteEndingBothHalvesFreesItsSessionAtOnce)$
 file credit.go
 old 			c.opened[s.by-1]--\n\t\t}\n\t}\n\treturn s
 new 			_ = s.by\n\t\t}\n\t}\n\treturn s
@@ -120,7 +120,7 @@ old 		s.wakeAll()\n\t\tdelete(c.sessions, sid)
 new 		delete(c.sessions, sid)
 
 mutant down-keeps-sessions-open Trace.tla:Down
-run .
+run ^(TestSessionCutWithItsConnection|TestSessionConnClosed)$
 file mux.go
 old 		s.fail(err) // a session cut with its connection never reads a clean end
 new 		_ = err // a session cut with its connection never reads a clean end
@@ -132,13 +132,13 @@ old 	_ = m.Close()\n\tif traceOn { // before the defer closes cutEnded
 new 	if traceOn { // before the defer closes cutEnded
 
 mutant connclose-keeps-credit Trace.tla:ConnClose
-run .
+run ^(TestConnDownCause|TestCreditBoundsUnacknowledgedData)$
 file conn.go
 old 	c.credit.Close()\n\terr := c.nc.Close()
 new 	err := c.nc.Close()
 
 mutant wait-no-recheck Trace.tla:SendWait
-run .
+run ^TestOpenParkedPastPeerGoAwayIsNotSent$
 file conn.go
 old 	if recheck != nil && (waited || typ == typeData) {
 new 	if recheck != nil && typ == typeData {

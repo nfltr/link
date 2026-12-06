@@ -134,6 +134,9 @@ func TestCodeMutants(t *testing.T) {
 		ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return !re.MatchString(m.name) })
 	}
 	discover := os.Getenv("CODE_MUTANTS_DISCOVER") != ""
+	if discover { // the mutants whose tests are not picked yet
+		ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return m.run != "." })
+	}
 	work := t.TempDir()
 	// goTest runs the -run pattern's tests in dir, with the overlay ov ("":
 	// none); without -failfast in discovery, every test of the package.
