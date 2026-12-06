@@ -36,3 +36,19 @@ func TestResetWakesAWriteWaitingForCredit(t *testing.T) {
 		t.Fatal("a write waiting for credit still waits after the peer's reset")
 	}
 }
+
+// TestSessionCreditStartsAtEachSidesWindow: a session's credit starts at
+// the peer's window (what this side may send) and its receive window at
+// this side's own, with the two windows different (spec/Link.tla Win,
+// spec/CreditGrow.tla Open; mutants wait-open-own-window and
+// grow-open-peer-window: every other test has equal windows).
+func TestSessionCreditStartsAtEachSidesWindow(t *testing.T) {
+	c := NewCredit(MinWindow, 3*MinWindow, func(string, int) {})
+	c.Open("s")
+	c.mu.Lock()
+	s := c.sessions["s"]
+	c.mu.Unlock()
+	if s.n != 3*MinWindow || s.win != MinWindow {
+		t.Fatalf("credit %d, receive window %d; want the peer's %d and its own %d", s.n, s.win, 3*MinWindow, MinWindow)
+	}
+}

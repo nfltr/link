@@ -353,11 +353,10 @@ new _ = s // its growth back
 
 mutant grow-open-peer-window TraceCreditGrow.tla:Open
 dir .
-run .
+run ^TestSessionCreditStartsAtEachSidesWindow$
 file credit.go
 old win: c.window}
 new win: c.peerWindow}
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant grow-read-grant-no-owed TraceCreditGrow.tla:Read
 dir .
@@ -404,11 +403,10 @@ new \ts.bsent = false
 
 mutant wait-open-own-window TraceCreditWaiters.tla:Open
 dir .
-run .
+run ^TestSessionCreditStartsAtEachSidesWindow$
 file credit.go
 old &sessionCredit{n: c.peerWindow,
 new &sessionCredit{n: c.window,
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant live-dead-no-look TraceLive.tla:Dead
 dir .
@@ -434,11 +432,10 @@ open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-append-past-limit TraceSessionRead.tla:Append
 dir internal/bytequeue
-run .
+run ^TestQueueAppend$
 file bytequeue.go
 old q.queued() == 0 || q.size >= q.limit
 new q.queued() == 0 || q.size > q.limit
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-begin-drops-rest TraceSessionRead.tla:Begin
 dir .
