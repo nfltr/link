@@ -13,11 +13,10 @@ old 	if c.credit.count(byUs) >= c.peerMaxSessions {
 new 	if c.credit.count(byUs) > c.peerMaxSessions {
 
 mutant open-refused-keeps-credit Trace.tla:OpenRefused
-run ^TestOpenParkedPastPeerGoAwayIsNotSent$
+run ^TestOpenRefusedForgetsItsCredit$
 file conn.go
 old 		c.credit.forget(sid, -1) // the peer never heard of it
 new 		_ = sid // the peer never heard of it
-open equivalent through the API: Mux.openChain drops the session (Forget) right after; only the window between the two differs (a concurrent Open counting the refused one)
 
 mutant accept-without-answering Trace.tla:Accept
 run ^(TestConnSendsAnswerPeerOpens|TestChainHalfClose)$
@@ -62,25 +61,22 @@ old 	if n < 0 || n > limit-s.n-s.pend {
 new 	if n < 0 || n > limit-s.n {
 
 mutant drop-keeps-credit Trace.tla:Drop
-run ^TestSessionEndedBothWaysFreesItsCredit$
+run ^TestOpenFailingToFlushDropsItsCredit$
 file mux.go
 old 		delete(m.sess, s.id)\n\t\tm.c.credit.Forget(s.id)
 new 		delete(m.sess, s.id)
-open equivalent through the API: the half-close path frees the credit too; only which step frees it differs
 
 mutant cut-twice Trace.tla:CutWait
-run ^TestDrainReturnsAfterTheCutItRaced$
+run ^TestSecondCutWaitsForTheFirst$
 file mux.go
 old 	if m.cutting { // the drain's timer and Drain's ctx: one cut, which the other waits for
 new 	if false && m.cutting { // the drain's timer and Drain's ctx: one cut, which the other waits for
-open killed in discovery, but its test does not fail it on every run (a Linux make ci, 2026-12-06): no test kills it for certain
 
 mutant cut-keeps-sessions Trace.tla:Cut
-run ^TestDrainDeadlineCutsTheDrainingSide$
+run ^TestCutFailsSessionsBeforeTheirAbort$
 file mux.go
 old 		m.sess[id].fail(fmt.Errorf("%w: %w", ErrConnClosed, ErrDrainDeadline)) // before its ABORT ends its credit (writeErr)
 new 		_ = id // before its ABORT ends its credit (writeErr)
-open equivalent through the API: the cut ABORT fails the session with CodeDrainDeadline as well; only a write racing the cut sees the difference
 
 mutant goaway-not-going Trace.tla:GoAway
 run ^(TestGoAwayDrainKeepsTails|TestMuxV2GoAway)$
@@ -107,11 +103,10 @@ old 	for (c.writing || c.wbuf != nil) && c.werr == nil {
 new 	for c.writing && c.werr == nil {
 
 mutant close-keeps-credit Trace.tla:Close
-run ^TestSessionAPIPairs$
+run ^TestCloseForgetsItsCreditAtOnce$
 file conn.go
 old 		c.credit.forget(sid, int(code))
 new 		_ = code
-open killed in discovery, but its tests do not fail it on every run (a Linux make ci, 2026-12-06): no test kills it for certain
 
 mutant forget-keeps-count Trace.tla:Forget
 run ^(TestMuxMaxSessions|TestCloseWriteEndingBothHalvesFreesItsSessionAtOnce)$
@@ -132,11 +127,10 @@ old 		s.fail(err) // a session cut with its connection never reads a clean end
 new 		_ = err // a session cut with its connection never reads a clean end
 
 mutant cutend-no-close Trace.tla:CutEnd
-run ^TestDrainDeadlineCutsTheDrainingSide$
+run ^TestDrainAtItsDeadlineClosesTheConnection$
 file mux.go
 old 	_ = m.Close()\n\tif traceOn { // before the defer closes cutEnded
 new 	if traceOn { // before the defer closes cutEnded
-open equivalent through the API: the connection closes after the cut anyway; only when differs
 
 mutant connclose-keeps-credit Trace.tla:ConnClose
 run ^(TestConnDownCause|TestCreditBoundsUnacknowledgedData)$
@@ -300,19 +294,17 @@ new typ == typeData && c.werr == nil
 
 mutant ping-before-goaway-time Trace.tla:Ping
 dir .
-run .
+run ^TestPingAfterGoAwayIsTimedPastIt$
 file conn.go
 old t = max(t, at+1)
 new _ = at
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant pong-coalesce-any Trace.tla:Pong
 dir .
-run .
+run ^TestPongCoalescesOnlyAsTheLastFrame$
 file conn.go
 old len(*c.wbuf) == c.pongEnd {
 new c.pongEnd > 0 {
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant up-peer-window-own Trace.tla:Up
 dir .
@@ -421,11 +413,10 @@ new t.Reset(max(due-now, iv))
 
 mutant live-starts-pinged TraceLive.tla:Live
 dir .
-run .
+run ^TestLiveStartsWithNoPingWaiting$
 file conn.go
 old pingAt, looked := time.Duration(-1), false
 new pingAt, looked := time.Duration(0), false
-open no test of its package kills it (discovery 2026-12-06): a missing test
 
 mutant read-append-past-limit TraceSessionRead.tla:Append
 dir internal/bytequeue
