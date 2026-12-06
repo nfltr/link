@@ -78,6 +78,9 @@ func TestReadWriteToCountsTheTail(t *testing.T) {
 // pool once written. GOMAXPROCS 1 and no GC: the pool hands back what was
 // put in it.
 func TestReadWriteToReleasesTheTail(t *testing.T) {
+	if raceEnabled {
+		t.Skip("sync.Pool drops items at random under -race")
+	}
 	s, p := openPair(t, v2cfg, v2cfg)
 	readTail(t, s, p, bytes.Repeat([]byte("y"), 8000), 10)
 	s.rmu.Lock()
