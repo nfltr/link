@@ -122,8 +122,21 @@ RefundMore(p, s, n) ==
     /\ cr' = IF cr[p][s].on THEN [cr EXCEPT ![p][s].n = @ + n] ELSE cr
     /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
+\* A further Write waiting for its turn (frameWaitLocked's turns: its
+\* session's frame, an earlier Write's, already in the buffer while
+\* others wait for room): it becomes Link's one in flight, its credit
+\* moved from more to pend, then SendCheck's wait (C17).
+WaitMore(p, s) ==
+    /\ pend[p][s] = 0 /\ wt[p][s] = "no" /\ DataOK(p, s)
+    /\ \E i \in DOMAIN more[p][s] :
+        /\ pend' = [pend EXCEPT ![p][s] = more[p][s][i]]
+        /\ more' = [more EXCEPT ![p][s] = Remove(@, i)]
+    /\ wt' = [wt EXCEPT ![p][s] = "data"]
+    /\ UNCHANGED <<out, cr, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, cut>>
 MoreStep ==
     CASE E.ev = "Acquire" -> AcquireMore(P, S, E.n) /\ cr'[P][S].n = E.credit
+      [] E.ev = "SendWait" -> WaitMore(P, S)
       [] E.ev = "SendData" -> SendMore(P, S, E.n)
       [] E.ev = "Refund" -> RefundMore(P, S, E.n) /\ (E.credit >= 0 => cr'[P][S].n = E.credit)
       [] OTHER -> FALSE
