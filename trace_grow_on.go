@@ -85,7 +85,11 @@ func traceGrowUp(c *Conn) {
 	if c.dialer {
 		side, peer = "d", "l"
 	}
-	base := filepath.Join(dir, tracePair(c.nc.LocalAddr(), c.nc.RemoteAddr(), c.dialer)+".grow-")
+	name, ok := traceConnName(c.nc, c.dialer)
+	if !ok {
+		return // a test's recorded bytes (traceUp)
+	}
+	base := filepath.Join(dir, name+".grow-")
 	cr := c.credit
 	cr.mu.Lock()
 	defer cr.mu.Unlock()

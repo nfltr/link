@@ -24,7 +24,8 @@ type pipe struct {
 	fin     bool
 	broken  bool
 	stalled bool
-	slow    time.Duration // each read takes at most 1 KiB, then waits this long: a slow path
+	slow    time.Duration // each read takes at most 1 KiB (chunk, if set), then waits this long: a slow path
+	chunk   int
 }
 
 func newPipe() *pipe { p := &pipe{}; p.cond = sync.NewCond(&p.mu); return p }
@@ -42,7 +43,11 @@ func (p *pipe) read(b []byte) (int, error) {
 		return 0, io.EOF
 	}
 	if p.slow > 0 {
-		b = b[:min(len(b), 1<<10)]
+		c := 1 << 10
+		if p.chunk > 0 {
+			c = p.chunk
+		}
+		b = b[:min(len(b), c)]
 		time.Sleep(p.slow)
 	}
 	n := copy(b, p.buf)
@@ -123,12 +128,7 @@ func newHarness(t *testing.T, w int, auto bool) *harness {
 	h.c = Client(cl, "relay", cfg)
 	tracePair(t.Name(), h.c, h.s)
 	t.Cleanup(func() {
-		var none traceState // the trace ends with the test, before its cleanup
-		for _, c := range []*Conn{h.c, h.s} {
-			c.mu.Lock()
-			c.tr = none
-			c.mu.Unlock()
-		}
+		traceEnd(h.c) // the trace ends with the test, before its cleanup
 		h.c.Abort()
 		h.s.Abort()
 		h.c.Close()
@@ -192,6 +192,7 @@ func (h *harness) accept(sv *memStream, p string) {
 		return
 	}
 	if h.refuse {
+		h.s.trace("Attach", "server", o.Epoch, o.rcvd, "refused") // the server's answer: its end is gone (lose)
 		Refuse(o)
 		return
 	}
@@ -203,6 +204,16 @@ func (h *harness) accept(sv *memStream, p string) {
 		h.t.Errorf("OPEN %d: token %x", o.Epoch, o.Token)
 	}
 	_ = h.s.Attach(o, p)
+}
+
+// lose: the server loses the session (its process restarted): its
+// acceptor refuses the client's streams (Refuse) from now on (spec
+// TraceDirectPath.tla Lost: its end's reset).
+func (h *harness) lose() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	traceEnv(h.c, "Lost", "")
+	h.refuse = true
 }
 
 // directUp: a candidate of the peer's, verified (spec Offer, Verify).

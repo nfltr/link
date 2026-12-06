@@ -12,12 +12,20 @@
 EXTENDS TraceLog, CreditWaiters, TLC
 
 Lines(ev) == {i \in DOMAIN Log : Log[i].ev = ev}
-TraceWaiters == {Log[i].w : i \in Lines("Check")}
+TraceWaitersV == {Log[i].w : i \in Lines("Check")}
 \* each waiter's n: the first Check of it (a later one with another n
 \* rejects the trace below)
-TraceNeed == [w \in TraceWaiters |-> Log[CHOOSE i \in Lines("Check") : Log[i].w = w].n]
-TraceW == Log[1].n
+TraceNeedV == [w \in TraceWaitersV |-> Log[CHOOSE i \in Lines("Check") : Log[i].w = w].n]
+TraceWV == Log[1].n
 ASSUME Log[1].ev = "Open"
+
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceNeed == TraceNeedV
+TraceW == TraceWV
+TraceWaiters == TraceWaitersV
 
 VARIABLE l
 traceVars == <<vars, l>>

@@ -13,19 +13,40 @@ EXTENDS TraceLog, Pool, Sequences, TLC
 
 Lines(ev) == {i \in DOMAIN Log : Log[i].ev = ev}
 TraceConns == {Log[i].c : i \in {j \in Lines("Dial") : Log[j].c > 0}}
-TraceIds == TraceConns \cup {Cardinality(TraceConns) + 1}
-TraceOpens == {Log[i].o : i \in Lines("Start")}
-TraceMin == Log[1].n
-TraceMax == Log[1].c
-TraceCap == LET caps == {Log[i].n : i \in {j \in Lines("Dial") : Log[j].c > 0}}
+TraceIdsV == TraceConns \cup {Cardinality(TraceConns) + 1}
+TraceOpensV == {Log[i].o : i \in Lines("Start")}
+TraceMinV == Log[1].n
+TraceMaxV == Log[1].c
+TraceCapV == LET caps == {Log[i].n : i \in {j \in Lines("Dial") : Log[j].c > 0}}
             IN IF caps = {} THEN 1 ELSE CHOOSE x \in caps : \A y \in caps : y <= x
-TraceEnv == Len(Log) + 2 * Cardinality(TraceIds)
+TraceEnvV == Len(Log) + 2 * Cardinality(TraceIdsV)
+
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceCap == TraceCapV
+TraceEnv == TraceEnvV
+TraceIds == TraceIdsV
+TraceMax == TraceMaxV
+TraceMin == TraceMinV
+TraceOpens == TraceOpensV
 
 VARIABLE l
 
 E == Log[l]
 
-Env == MaintainWake \/ \E o \in TraceOpens : OpenWake(o)
+\* A wake (p.changed seen) only right before the woken one's next logged
+\* step: maintain's check (MaintainWait, MaintainDial), an Open's Pick.
+\* Every other order is no other behaviour: a wake changes only the woken
+\* one's own state (mt; op[o].st), which no other's step looks at, and
+\* once enabled it stays so (mtw, opw[o] are reset by the woken one's own
+\* steps only; Closed stays). Taken at any time, the interleavings of 64
+\* Opens' wakes went past 300 s on a 325-line trace (LINKTRACE2).
+Env ==
+    /\ l <= Len(Log)
+    /\ \/ E.ev \in {"MaintainWait", "MaintainDial"} /\ MaintainWake
+       \/ E.ev = "Pick" /\ OpenWake(E.o)
 
 \* c closed: CloseConn, after the path died (PathDies) unless it was going
 \* away with no session; already closed by Close (CloseSnap): nothing.

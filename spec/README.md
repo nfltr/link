@@ -188,6 +188,33 @@ and `make spec-invariants` checks every invariant on the full ones:
   `reopen-known`, `release-early`: the review's F1, F2, F3, F5 and F6
   ("Review findings").
 
+## The code against the specs: state map, code mutants, every test traced (2026-12-06)
+
+- **State map** (`make check-spec-map`, in make ci): `STATEMAP.md` has a
+  row for every frame type, state constant and field of the structs that
+  hold a session's, path's or stream's state (link, pathswitch, peerlink,
+  quiclink): the spec's action or variable for it, `none:` and why it is
+  not protocol state, or `gap:` and what the spec lacks (five, listed
+  there). `TestSpecStateMap` fails on a new one without a row.
+- **Code mutants** (`make spec-mutants`, after the TLA+ mutants):
+  `code-mutants.txt` changes one condition in the code of each traced
+  action (`Trace*.tla`); the tests it names must fail with it in, after
+  a control run passes without it. Actions no code of this repository
+  takes (the test harness's and the network's, quic-go's) are `env`
+  lines; `TestCodeMutantsApply` fails on a traced action with neither. A
+  known survivor is an `open` line (a finding: why it survives).
+- **Every test traced** (`make spec-traces`, `scripts/spec.sh traces-all`):
+  each test of link, peerlink, pathswitch and quiclink runs with every
+  recorder on (then again with `LINKTRACE_GROW` alone: the others fix
+  the windows), several tests at once, each in a directory of its own;
+  identical traces are checked once, and of a test's distinct traces per
+  model the `TRACE_ALL_MAX` (1) longest by TLC, `TLC_JOBS` at once,
+  each killed and failing the run past `TRACE_ALL_TLC_TIMEOUT` (300 s).
+  The summary counts the distinct traces not checked and names the tests
+  that wrote none. `untraced.txt` names the tests that cannot run traced
+  and why (allocation and layout tests of the default build). quiclink's
+  ACK traces (`-tags quicacktrace`) are `traces`' only.
+
 ## The session interface (LinkSession.tla, 2026-11-02)
 
 `LinkSession.tla` is what a layer above link may assume of its sessions
@@ -398,13 +425,16 @@ Trace recorder (`-tags linktrace`,
 `LINKTRACE_RELAYED=<dir>`, `trace_relayed_on.go`): a test marks the
 four sessions of one relayed path (`traceRelayed`: A, J's in and out,
 C; the hop rig of `endack_test.go`), and each of RelayedClose's steps
-one of them takes is a line of `<dir>/relayedclose-<test>.ndjson`
+one of them takes is a line of `<dir>/relayedclose-<test>-<n>.ndjson` (one
+file per marked path)
 under the process-wide trace lock (all three parties in one process: a
 frame's send logged before its write, its receipt after its read, so
 the order is causal; no vector clocks). Logged: `AClose`, `ARecv`,
 `ADown`, `AIdle`, `AReset` (one of the three resets, by `ret`),
 `JRecv`, `D1End`, `JAck`, `JIdle`, `JSyncFail`, `D0CFail`, `CRecv`,
-`JAck` also for C's clean whole close,
+`JAck` also for C's clean whole close (logged as J answers A, just
+before A reads that answer: J answers only once A's end came in, and a
+`JAck` at the CLOSE's read, before A's FIN, would answer "close"),
 `JDown` (J's Mux ends a live session from A with its connection,
 `Mux.close`), `D0Fail` (`join.go`: `held` 1 when its abort of C waits
 for d1, `cutLater`), and the test's `Cut`, `CCut`, `CMute`, `CClose`, `Exit`,
@@ -412,7 +442,8 @@ for d1, `cutLater`), and the test's `Cut`, `CCut`, `CMute`, `CClose`, `Exit`,
 the test makes, are no steps of a crashed process); `ARet` is an observation (what A's
 ENDACK wait returned must be the model's `ret`: `CloseTruth` on the
 code's own result). The bytes are not logged: `TraceRelayedClose.tla`
-lets TLC take them (K = 1). `make spec-traces` checks the traces of
+lets TLC take them (K = 1, or 0 when `AClose`'s `w` says A wrote no
+byte). `make spec-traces` checks the traces of
 `TestEndAckWaitsForTheFarEnd`, `...FailsWhenTheFarEndIsCut`,
 `...FailsWhenItsConnectionIsCut` (`ADown`, the gap the first box run
 named), `...GivesUpWithoutProgress`, `...ResetEndsTheWait`,
@@ -426,7 +457,10 @@ module's steps the same both ways. Fixtures (`make spec-mutants`):
 `relayedclose-ok`, `relayedclose-ok-idle-abort-in-flight`,
 `relayedclose-ok-close-first`, `relayedclose-ok-exit`,
 `relayedclose-ok-abort-after-fin`, `relayedclose-ok-held`,
-`relayedclose-ok-relay-gone` accepted;
+`relayedclose-ok-relay-gone`, `relayedclose-ok-empty-close-race` (C's
+whole close racing an empty stream's end: its 'E') accepted;
+`relayedclose-close-race-acks-bytes` (the same 'E' for a stream that
+carried a byte),
 `relayedclose-relay-read-ack`, `relayedclose-close-before-ack`,
 `relayedclose-reset-keeps-wait`, `relayedclose-close-acks`,
 `relayedclose-abort-at-write-fail` (the mutants of those names; the
@@ -510,10 +544,13 @@ logged no step of this path.
 joint (`join.go`) records, with `-tags linktrace` and
 `LINKTRACE_JOIN=<dir>`, its steps of this model to
 `<dir>/joinclose-<n>.ndjson` (`trace_join_on.go`): `D1Copy` (a write onto
-A, ok or failed), `D1End` (direction 1's clean end, logged under the
+A, ok or failed because the joint closed A; a write that failed otherwise,
+A's peer's reset or its connection's cut, is no step of this model, which
+has no failure: the trace ends there), `D1End` (direction 1's clean end, logged under the
 joint's lock where `over` is set, which is where its fin or close is
 decided: `whole` cannot change after it) and `D0Fail` (the failed write
-onto B, in `closeNow`: A closed now, or left to direction 1).
+onto B, in `closeNow`: now 1 when direction 1 ended, A closed now or by
+it already; 0 left to direction 1).
 `TraceJoinClose.tla` lets TLC take the peers' and the network's steps
 between two lines, as `TraceJoin.tla` does; direction 0's copies and
 clean end, which the model leaves out, are not logged. In `make
@@ -521,7 +558,9 @@ spec-traces`: `TestJoinWholeCloseDeliversTheTail` and
 `TestChainHalfClose`. Code mutant: `close-at-write-fail` put back
 (`closeNow` closes A at once); the guard failed and the trace was
 rejected at the `D0Fail` (fixture `joinclose-close-at-write-fail`);
-`joinclose-ok` accepted. peerlink's joint of a plain conn (A) and a
+`joinclose-ok` and `joinclose-ok-end-first` (direction 1 closed A, then
+the failed write) accepted, `joinclose-end-first-left-to-it` (a `D0Fail`
+left to a direction 1 that ended already) rejected. peerlink's joint of a plain conn (A) and a
 link session (B) records the same steps (
 `peerlink/trace_on.go`, `<dir>/joinclose-peer-<n>.ndjson`: `D1Copy` per
 write onto A, `D1End` kind close when B's session ended whole, else fin,
@@ -1671,21 +1710,29 @@ sent, which an older peer would misread (`TestEndAckOldPeer*`).
 
 Its recorder: `-tags linktrace` with
 `LINKTRACE_ENDACK=<dir>` makes both ends of each session on an
-`ALPNEndAck` connection write its steps to one file per stream
-(`peerlink/quiclink/trace_on.go`: `SClose`, `SRecv`, `SRet`, `SIdle`,
-`Cut`, `REnd`, `RFail`, `RClose`, and the tests' `RMute`), each logged
+`ALPNEndAck` connection write its steps to one file per stream, named by
+the connection's TLS exporter so a proxy between the ends changes nothing
+(`peerlink/quiclink/trace_on.go`: `SClose`, `SFin` (CloseWrite or Close:
+the FIN, no wait), `SRecv`, `SRet`, `SIdle`, `Cut`, `SGone` (this side's
+own Close or Reset ended its wait), `REnd`, `REndHeld` (a joint's
+`AckEnd`), `RFail`, `RClose`, and the tests' `RMute`), each logged
 before the control message it sends and after the one it read;
-`TraceEndAckLeg.tla` checks the direction of the first `SClose` against
+`TraceEndAckLeg.tla` checks the direction of the first `SClose` or `SFin`
+(without one, the peer of the first receiver line's end) against
 `EndAckLeg.tla` (Kind quic, K = 1: the bytes and the sender's stream
 reset are not logged, TLC takes them between logged steps), with
 `AckTruth`, `ErrTruth` and `IdleTruth` (`make spec-traces`; every event
-is taken by the six `TestEndAck*` far-end tests). A joint's held end is
-HopHold's, not this model's: it logs nothing. Fixtures
+is taken by the six `TestEndAck*` far-end tests). Fixtures
 (`spec/traces/endackleg-*`, `make spec-mutants`): `ok`, `ok-close-first`,
-`ok-mute-idles` accepted; `ack-at-write` (an 'E' before the far end read
-the end), `close-acks` ('E' after the far end's close), `wait-on-stream-reset`
-(the wait failed with its 'E' on the way), `idle-not-mute` (the idle bound
-on a far end that was not mute) and `unknown-step` rejected.
+`ok-mute-idles`, `ok-fin-nowait`, `ok-held`, `ok-no-close`, `ok-gone`,
+`ok-gone-before-answer`, `ok-end-after-close` accepted; `ack-at-write` (an
+'E' before the far end read the end), `close-acks` ('E' after the far
+end's close), `wait-on-stream-reset` (the wait failed with its 'E' on the
+way), `idle-not-mute` (the idle bound on a far end that was not mute),
+`end-without-fin` and `held-before-fin` (an end read with no FIN sent),
+`end-unacked` (an end read without the 'E' on a live session),
+`gone-clean` and `gone-after-answer` (S's own end said clean, or came
+after its answer) and `unknown-step` rejected.
 `TestEndAckTraceEventsMapped` keeps the recorder's events and the model's
 steps the same set.
 
@@ -2181,6 +2228,11 @@ property of `Link.tla` (LinkSession 3, Join 7: decided, argued below).
 | C10 | `TracePool.tla`, `TestPool` (3 of 15 runs rejected): a pick saw a connection leaving (the peer's GOAWAY, or Drain's own between its frames and its `GoAway` line) or ended before the watcher, `Serve` or Drain logged it | neither: the trace's order was not the order the Pool acted on | **decided**, the code tightened (as C8): Drain marks its connections leaving under `p.mu` with its `GoAway` line, before the frames; the recorder logs, before each decision under `p.mu`, the ends and GOAWAYs it sees first (their later lines are stutters). 0 of 15 runs rejected after |
 | C11 | `Trace.tla`, `TestReceiveLoopReadsWhileARefusalWaits` (1 of 3 runs rejected): a refusal's `Forget` (code 4) logged after `Down` cut the session: `Mux.refuse`'s goroutine ran after the connection's end | neither: its ABORT goes nowhere, nothing changes | **decided**: as C9, the trace maps a refusal's `Forget` and `Close` (code 4) of a session the peer opened to a stutter when the side is closed and the session cut before its refusal began; no code change. Fixture `link-ok-refuse-after-down` (accepted; rejected before) |
 | C12 | `Trace.tla`, `TestChainRefuse` under load (measured 12 of 30 runs with a rejected trace, two shapes): (a) the opener's `SendData` logged after its `Recv` close 4 (the peer's refusal forgot the credit); (b) the refusing side's `Recv` data with credit -1 between its `Forget` 4 and `Close` 4 | (a) code: `Conn.sendData` checked `sendable` under `wmu` once, but the receive loop's `Credit.Forget` does not take `wmu`, so a frame checked before the refusal was read was buffered and logged after it (the peer dropped it: no credit there, WIRE.md section 5); `sendData` promises no data once the credit ended, as the model says. (b) neither: `Conn.sendAbort` forgets the credit, then buffers the ABORT (`wmu` held, the receive loop not stopped: F7), where `End` does both at once; the data goes to no reader either way | **fixed**: (a) `frameWaitLocked` checks every data frame again just before it is buffered and `Credit.sendable` logs its `SendData` under the credit's lock, so a `Forget` is either before the check (nothing buffered, `Refund`) or after the logged step; the receive loop takes no new lock. (b) `Trace.tla`'s `RecvStep` takes data dropped (credit -1) on a session that is `Refusing` (marked, ABORT not yet buffered): the model queues it for a session nothing reads, which `End` drops. Fixtures `link-data-after-refusal` (a's trace, rejected), `link-ok-data-during-refusal` (b's, accepted; rejected before) and `link-data-dropped-while-open` (b's with the `Forget` after the data: dropped on an open session, rejected). `TestChainRefuse` traced 30 of 30 runs accepted under `taskpolicy -b` |
+| C13 | `Trace.tla` on `TestSimMux`'s traces (`make sim-traces`, 28 of seeds 1..40 rejected): frames and steps for a session already gone here, which the code takes and the model had no step for: an ACCEPT after the peer's whole CLOSE or reset was read; a Close, Reset or CloseWrite (`Forget`, `Close` 0, 1, 2) after the peer's reset or both halves' CLOSEs ended it; an `Acquire` after `Down` (the Credit keeps the session's credit, the frame then fails: `Refund`); an `Open` whose session `Mux.add` took before `Mux.close`, buffered after `Down`; the cut's ABORT buffered after `ConnClose`; the cut's snapshot taking an Open's session before its OPEN's check, which then fails (this side's GOAWAY went first), its ABORT for an id the peer never heard of | neither: each frame goes nowhere or to a peer that forgot the session (a Mux never reuses an id, so none reaches a later session); each step changes nothing the peer reads | **decided**, no code change: `Trace.tla` maps them to `LateAccept`, `LateClose` (C3's `LateAbort` for every code), `LateAcquire`, a stutter for the `Open` after `Down` and `CutSendClosed` (as C9), and `Opening` in the cut's snapshot. The bound after a cut also named `ABT` only, not the cut's own code (`DDL`): a CloseWrite after the cut's ABORT and `Leave`, its FIN going nowhere, was rejected; `FinBeforeShut`'s trace bound now takes both. Fixtures `link-ok-late-accept`, `link-ok-late-close`, `link-ok-late-closewrite`, `link-ok-late-reset`, `link-ok-late-acquire`, `link-ok-open-after-down`, `link-ok-cut-opening`, `link-ok-cut-after-close`, `link-ok-fin-after-cut` (each a sim trace cut to its session, accepted; rejected before) and `link-accept-twice`, `link-close-never-opened`, `link-acquire-after-forget`, `link-open-after-down-reused`, `link-cut-past-sessions` (rejected: each extension's bound). Seeds 1..80 then accepted 80 of 80. 1000 runs on a Linux VM then rejected 1: a Close of a session the peer opened that the cut aborted before any answer (the cut takes it, `Session.fail`), its CLOSE after the ABORT: `LateClose` takes it too (`CutAborted`); fixtures `link-ok-close-after-cut` (accepted; rejected before), `link-close-unanswered` (the same Close with no cut: rejected) |
+| C14 | the recorder, the same traces: (a) an `Open` logged after its side's `Recv` goaway (8 of 40): `sendOpen` checks the GOAWAY, buffers the OPEN and logs it under `wmu`, the receive loop marked and logged the GOAWAY without it; (b) an accepter's `Acquire` or `Forget` with no `Accept` before it: `Credit.answering` marks the answer before its frame, which fails once the connection's writes did (`werr`), and the line was written only for a frame that went | the recorder | **fixed**: (a) in trace builds the receive loop marks and logs the GOAWAY under `wmu`; (b) the answer's line is written whenever it was taken (its frame as one buffered and lost at the close, `CloseAt`). `TestTraceOpenBeforePeersGoAway` and `TestTraceAnswerOnFailedWrites` failed before |
+| C15 | `Trace.tla`, every-test trace check (`make spec-traces`): (a) `TestSessionAPIPairs` (write/write, 7 of 40 runs under load): a second `Acquire` while the first Write's frame is not buffered yet; (b) one-sided traces (`TestDeadPeerWorstCaseIdle`, `TestDeadPeerBusy`, peerlink's `TestConformance`, quiclink's `TestChainMiddleHopFaultsMixed`): a test's relay between the two Conns; (c) four unit tests driving a Conn's unexported frame senders or its state by hand | (a) the model, stricter than the code: `Session.Write` calls at once (documented, "Session API pairs") each take their credit, then buffer their frames in any order; Link has one Write in flight per session. (b) the recorder: each side named its file by its own socket pair. (c) neither: no caller of the API takes those steps | (a) **extended in the trace**: `Trace.tla`'s `more` holds each further Write's credit until its frame (`SendMore`) or refund (`RefundMore`); `TraceConservation` counts it. Fixtures `link-ok-writers-at-once` (accepted; rejected before) and `link-writer-frame-untaken` (a frame of more than any Write took: rejected). (b) **fixed**: a relay calls `linkhook.TraceRelay` and the listener's side writes the dialer's file (`TestTraceFileThroughARelay`, failed before). (c) listed in `spec/untraced.txt` with why |
+| C16 | `Trace.tla`, `TestChainKillMiddleHop` (1 Linux spec-traces run; 6 of 60 local runs under load, `taskpolicy -b`): a refusal's `Forget` (code 4) of a session the peer opened and closed whole at once, logged after the receive loop read that CLOSE (the session ended here) | neither: `Mux.refuse`'s ABORT goes to a peer that dropped the session already, which ignores it (as C13: a Mux never reuses an id) | **decided**, no code change: `Trace.tla` maps the refusal's `Forget` and `Close` 4 of such a session to `LateAbortForget` and `LateAbortSend` (`LateRefusal`: a session the peer opened, gone here). Fixtures `link-ok-refuse-after-close` (accepted; rejected before) and `link-refuse-own-session` (the same steps on the side that opened it: rejected). The 148 distinct traces of the 60 runs then accepted |
+| C17 | `Trace.tla`, quiclink's `TestDirectPairSwitching` (1 Linux spec-traces run, at VM load 56; 0 of 135 local runs): a `SendWait` of a session whose earlier Write's frame was already buffered, its credit the further Write's (`more`, C15) | the model, stricter than the code: `frameWaitLocked`'s turns make a session's next data frame wait while its earlier one is in the buffer and others wait for room; `Trace.tla` mapped a wait only to the one Write in flight (`pend`) | **extended in the trace**: `WaitMore` moves the waiting Write's credit from `more` to `pend`, then `SendCheck`'s wait. Fixtures `link-ok-writer-waits-its-turn` (accepted; rejected before) and `link-writer-waits-without-credit` (a wait no Write's credit is behind: rejected) |
 
 ## Environment assumptions
 
@@ -2315,6 +2367,15 @@ fast preset) and checks every connection's trace with `Trace.tla`, one TLC
 per trace. `TraceLog.tla` holds the parsed file: TLC evaluates an
 extended module's constants first, so the file is read once (defined in
 `Trace.tla` itself, it was read again for each reference, quadratic).
+A constant a checker's .cfg replaces with a definition over the trace
+(`Owner <- TraceOwner`) is evaluated again at each use, so each such
+`Trace*` definition only names a constant definition (`TraceOwnerV`),
+which TLC evaluates once: a trace of 1025 sessions went past 300 s on
+`Owner`'s lookups alone and takes 42 s (LINKTRACE2). A session's reads
+are checked in runs, not bytes (`scripts/read-squash.pl`):
+`SessionRead.tla` gives each byte an id, and a read trace of a few MB
+never finished; every read fixture keeps its verdict and the line it is
+rejected at, and `RTRACE_BYTES=1` checks byte by byte.
 The session reads (`LINKTRACE_READ`, `TraceSessionRead.tla`), credit's
 waiters (`LINKTRACE_WAIT`, `TraceCreditWaiters.tla`) and session writes
 (`LINKTRACE_WRITE`, `TraceSessionWrite.tla`) have recorders of their own,
@@ -2630,7 +2691,7 @@ tests write (the dead-peer tests' take each `FireAt` branch);
 accepted, `live-dead-early` (dead before Timeout after the ping) and
 `live-fire-early` (a fire before its deadline) rejected; and the session
 trace `link-ok` (TestSessionCleanEnd's), `link-ok-refuse-after-down`
-(C11), `link-ok-data-during-refusal` (C12) and `link-ok-pong-burst`
+(C11), `link-ok-data-during-refusal` (C12), the ten `link-ok-*` of C13 and `link-ok-pong-burst`
 (`TestStarvedProcessKeepsALivePeer`'s: pings read in a burst, keepAlive
 answers both, the second pong in place of the first) accepted by Trace.tla, each
 `link-*` beside it rejected: a bug put in per invariant of Link
@@ -3162,9 +3223,16 @@ and `TestCloseReadDropsAndAcknowledges` traced: it is
 `ReadEOF` its `AppEOF`: `TestEndReadAfterMove` is
 traced). Not in the model:
 the ABORT a peer sends back on taking one (it ends the aborter's linger
-early), `Refuse` (no session: the trace has no server end). Fixtures
-`spec/traces/path-*` (`make spec-mutants`): three recorded runs accepted
-(`path-ok-read-after-reset`: R reads its taken bytes after the reset), an
+early). A server that lost the session (the harness's `lose`, logged
+`Lost`: its end's reset, `AbortBy`, whose ABORT dies with its stream)
+answers the client's OPEN through `Refuse`, logged as the server's
+`Attach` (`TestRefusedOpenResetsTheClient`); `Refuse` sends its ABORT
+with the stream's FIN, not a reset that loses it (the code before: the
+client opened stream after stream, `TestRefusedOpenEndsAtTheFirstStream`).
+Fixtures `spec/traces/path-*` (`make spec-mutants`): four recorded runs
+accepted (`path-ok-read-after-reset`: R reads its taken bytes after the
+reset; `path-ok-lost`), a client that resumes on a stream the lost
+server refused (`path-lost-resumes`), an
 END taken twice, data sent before the RESUME, a reset after the direction
 was clean (`path-abort-after-clean`: PIPEMATRIX defect 1, the code before), a Read after the end closed (`path-read-after-close`)
 and the END acknowledged with no read of it (`path-end-acked-unread`:

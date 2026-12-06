@@ -7,17 +7,26 @@
 EXTENDS TraceLog, Link, TLC
 
 \* Link's constants, from the trace.
-TraceSids == {Log[i].sid : i \in DOMAIN Log} \ {""}
+TraceSidsV == {Log[i].sid : i \in DOMAIN Log} \ {""}
 UpOf(p) == Log[CHOOSE i \in DOMAIN Log : Log[i].ev = "Up" /\ Log[i].side = p]
-TraceWin == [p \in Sides |-> UpOf(p).n]
-TraceChain == UpOf("d").held = 1
-TraceOwner == [s \in TraceSids |->
+TraceWinV == [p \in Sides |-> UpOf(p).n]
+TraceChainV == UpOf("d").held = 1
+TraceOwnerV == [s \in TraceSidsV |->
     IF \E i \in DOMAIN Log : Log[i].ev \in {"Open", "OpenWait"} /\ Log[i].sid = s
     THEN Log[CHOOSE i \in DOMAIN Log : Log[i].ev \in {"Open", "OpenWait"} /\ Log[i].sid = s].side
     ELSE "?"]
 
-VARIABLE l
-traceVars == <<vars, l>>
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceChain == TraceChainV
+TraceOwner == TraceOwnerV
+TraceSids == TraceSidsV
+TraceWin == TraceWinV
+
+VARIABLES l, more
+traceVars == <<vars, l, more>>
 
 E == Log[l]
 P == E.side
@@ -40,14 +49,123 @@ RecvStep ==
     \* model queues it for a session nothing reads and End drops (C12).
     /\ E.credit < 0 => ~cr[P][S].on \/ (E.t = "data" /\ Refusing(P, S))
 
+\* Frames for a session already gone here, which the peer drops (Recv of
+\* a session gone there, or never opened there). Trace.tla only, as
+\* LateAbort; the code is right, each is a frame the peer forgot already
+\* (spec/README.md C13). A Mux never reuses an id, so none reaches a later
+\* session of the same id.
+\* LateAccept: Session.answer after the peer's whole CLOSE or reset was read
+\* (the session's Drop): Conn.sendAccept looks at nothing.
+LateAccept(p, s) == Chain /\ Owner[s] # p /\ ss[p][s].st = "gone" /\ ~ss[p][s].acc
+LateAcceptSend(p, s) ==
+    /\ LateAccept(p, s)
+    /\ ss' = [ss EXCEPT ![p][s].acc = TRUE]
+    /\ Send(p, Frame("accept", s, 0))
+    /\ UNCHANGED <<cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt>>
+\* LateClose: Session.Close, Reset or CloseWrite of a session the peer's
+\* reset or both halves' CLOSEs ended here: its frame goes (Conn.sendClose
+\* looks at nothing), its Forget is LateAbortForget's. Or of a session
+\* the peer opened that a drain deadline's cut aborted before any answer
+\* (CutAborted: the cut took the answer, Session.fail): its Forget
+\* forgets nothing more, its frame follows the cut's ABORT.
+CutAborted(p, s) == ss[p][s].code = DDL /\ ~cr[p][s].on /\ ss[p][s].closing = 0 /\ ~Answered(p, s)
+LateClose(p, s, code) ==
+    /\ LateAbort(p, s) \/ CutAborted(p, s)
+    /\ SendClose(p, s, code)
+    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt>>
+\* LateAcquire: a Write after the connection's end cut its session (Down)
+\* takes credit (Session.acquire looks at the session's own close only,
+\* the Credit keeps the session's), then its frame fails (Refund).
+LateAcquire(p, s, n) ==
+    /\ closed[p] /\ ss[p][s].st = "gone" /\ pend[p][s] = 0
+    /\ cr[p][s].on /\ n > 0 /\ cr[p][s].n >= n
+    /\ cr' = [cr EXCEPT ![p][s].n = @ - n]
+    /\ pend' = [pend EXCEPT ![p][s] = n]
+    /\ UNCHANGED <<out, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt>>
+\* LateRefusal: Mux.refuse of a session the peer opened whose whole CLOSE
+\* (or reset) the receive loop read first, ending it here: its Forget
+\* and ABORT go as LateAbort's, to a peer that dropped the session (C16).
+LateRefusal(p, s) == Owner[s] # p /\ LateAbort(p, s)
+\* Opening: an Open's session in Mux.sess before its OPEN's check (Mux.add
+\* comes first): a drain deadline's cut takes it in its snapshot, the check
+\* then fails (this side's GOAWAY went first), and the cut's ABORT goes for
+\* an id the peer never heard of. No Open line names its owner ("?").
+Opening(p) == {s \in Sids : Owner[s] \in {p, "?"} /\ ss[p][s].st = "none" /\ wt[p][s] = "no"}
+
+\* Session.Write calls at once (the Write/Write pair, spec/README.md
+\* "Session API pairs", C14): each takes its credit (Credit.acquire, its
+\* own pend), then buffers its frame, in any order. Link has one Write in
+\* flight per session (pend); a trace holds each further one's credit in
+\* more until its frame (SendMore) or its refund (RefundMore). The code
+\* is right: a session's bytes are charged once and each Write's frame
+\* is whole. A writer waiting for its turn (SendWait) is Link's one.
+Remove(seq, i) == SubSeq(seq, 1, i - 1) \o SubSeq(seq, i + 1, Len(seq))
+AcquireMore(p, s, n) ==
+    /\ pend[p][s] > 0 /\ ss[p][s].st = "open" /\ Answered(p, s)
+    /\ cr[p][s].on /\ n > 0 /\ cr[p][s].n >= n
+    /\ cr' = [cr EXCEPT ![p][s].n = @ - n]
+    /\ more' = [more EXCEPT ![p][s] = Append(@, n)]
+    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
+SendMore(p, s, n) ==
+    /\ \E i \in DOMAIN more[p][s] : more[p][s][i] = n /\ more' = [more EXCEPT ![p][s] = Remove(@, i)]
+    /\ wt[p][s] = "no" /\ DataOK(p, s)
+    /\ Send(p, Frame("data", s, n))
+    /\ sent' = [sent EXCEPT ![p][s] = @ + (IF CanSend(p) THEN n ELSE 0)]
+    /\ UNCHANGED <<cr, ss, pend, gpend, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
+RefundMore(p, s, n) ==
+    /\ \E i \in DOMAIN more[p][s] : more[p][s][i] = n /\ more' = [more EXCEPT ![p][s] = Remove(@, i)]
+    /\ cr' = IF cr[p][s].on THEN [cr EXCEPT ![p][s].n = @ + n] ELSE cr
+    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
+\* A further Write waiting for its turn (frameWaitLocked's turns: its
+\* session's frame, an earlier Write's, already in the buffer while
+\* others wait for room): it becomes Link's one in flight, its credit
+\* moved from more to pend, then SendCheck's wait (C17).
+WaitMore(p, s) ==
+    /\ pend[p][s] = 0 /\ wt[p][s] = "no" /\ DataOK(p, s)
+    /\ \E i \in DOMAIN more[p][s] :
+        /\ pend' = [pend EXCEPT ![p][s] = more[p][s][i]]
+        /\ more' = [more EXCEPT ![p][s] = Remove(@, i)]
+    /\ wt' = [wt EXCEPT ![p][s] = "data"]
+    /\ UNCHANGED <<out, cr, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, cut>>
+MoreStep ==
+    CASE E.ev = "Acquire" -> AcquireMore(P, S, E.n) /\ cr'[P][S].n = E.credit
+      [] E.ev = "SendWait" -> WaitMore(P, S)
+      [] E.ev = "SendData" -> SendMore(P, S, E.n)
+      [] E.ev = "Refund" -> RefundMore(P, S, E.n) /\ (E.credit >= 0 => cr'[P][S].n = E.credit)
+      [] OTHER -> FALSE
+\* Conservation with the credit more holds.
+SumSeq(q) == LET F[i \in 0..Len(q)] == IF i = 0 THEN 0 ELSE F[i - 1] + q[i] IN F[Len(q)]
+\* (The data and window frames picked once per side, as Conservation's:
+\* a sum over the whole queue per session is O(sessions x queue) a state.)
+TraceConservation ==
+    \A p \in Sides :
+        LET q == Peer(p)
+            dp == SelectSeq(out[p], LAMBDA f : f.t = "data")
+            wq == SelectSeq(out[q], LAMBDA f : f.t = "win")
+        IN \A s \in Sids :
+        (cr[p][s].on /\ cr[q][s].on /\ ~closed[p] /\ ~closed[q] /\ ~wshut[p] /\ ~wshut[q]) =>
+            cr[p][s].n + pend[p][s] + SumSeq(more[p][s]) + SumIn(dp, "data", s)
+              + cr[q][s].held + gpend[q][s] + SumIn(wq, "win", s) = Win[q]
+
 LinkStep ==
     CASE E.ev = "Up" -> UNCHANGED vars
       [] E.ev = "OpenWait" -> OpenCheck(P, S)
       \* An OPEN buffered after Conn.Close is logged, then undone (its Flush fails).
-      [] E.ev = "Open" -> IF wt[P][S] = "open" THEN OpenBuffer(P, S) \/ (closed[P] /\ OpenRefused(P, S)) ELSE Open(P, S)
+      \* One whose session Mux.add took before Mux.close (Down) is buffered
+      \* after it: the frame goes nowhere, the session was cut (C13, as C9).
+      [] E.ev = "Open" -> IF wt[P][S] = "open" THEN OpenBuffer(P, S) \/ (closed[P] /\ OpenRefused(P, S))
+                          ELSE IF down[P] /\ ss[P][S].st = "none" THEN UNCHANGED vars
+                          ELSE Open(P, S)
       [] E.ev = "OpenRefused" -> OpenRefused(P, S)
-      [] E.ev = "Accept" -> Accept(P, S)
-      [] E.ev = "Acquire" -> Acquire(P, S, E.n) /\ cr'[P][S].n = E.credit
+      [] E.ev = "Accept" -> IF LateAccept(P, S) THEN LateAcceptSend(P, S) ELSE Accept(P, S)
+      [] E.ev = "Acquire" -> (Acquire(P, S, E.n) \/ LateAcquire(P, S, E.n)) /\ cr'[P][S].n = E.credit
       [] E.ev = "SendWait" -> SendCheck(P, S)
       [] E.ev = "SendData" -> pend[P][S] = E.n /\ IF wt[P][S] = "data" THEN SendBuffer(P, S) ELSE SendData(P, S)
       [] E.ev = "Refund" -> pend[P][S] = E.n /\ Refund(P, S) /\ (E.credit >= 0 => cr'[P][S].n = E.credit)
@@ -57,11 +175,16 @@ LinkStep ==
       \* A drain's refusal (RecvOpen marked it): its forget is End's here.
       [] E.ev = "Forget" /\ E.n = 4 -> IF (closed[P] /\ Owner[S] # P /\ ss[P][S].st # "open" /\ ss[P][S].closing = 0)
                                           \/ RefusalDue(P, S)
-                                       THEN UNCHANGED vars ELSE RefuseMark(P, S)
+                                       THEN UNCHANGED vars
+                                       ELSE IF LateRefusal(P, S) THEN LateAbortForget(P, S) ELSE RefuseMark(P, S)
       [] E.ev = "Close" /\ E.n = 4 -> IF closed[P] /\ Owner[S] # P /\ ss[P][S].st # "open" /\ ss[P][S].closing = 0
-                                      THEN UNCHANGED vars ELSE ss[P][S].closing = ABT + 1 /\ End(P, S)
+                                      THEN UNCHANGED vars
+                                      ELSE IF LateRefusal(P, S) THEN LateAbortSend(P, S)
+                                      ELSE ss[P][S].closing = ABT + 1 /\ End(P, S)
       \* A joint's Abort of a session already gone here (LateAbort).
-      [] E.ev = "Forget" /\ E.n \notin {4, DDL} -> IF E.n = ABT /\ LateAbort(P, S) THEN LateAbortForget(P, S)
+      \* A Close or Reset of a session already gone here (LateClose).
+      [] E.ev = "Forget" /\ E.n \notin {4, DDL} -> IF LateAbort(P, S) THEN LateAbortForget(P, S)
+                                                ELSE IF CutAborted(P, S) THEN UNCHANGED vars
                                                 ELSE Closing(P, S, E.n)
       \* FinBeforeShut at a trace's grain (the mark is not logged): no FIN goes
       \* after this side's write side shut while the peer still reads, but
@@ -69,9 +192,13 @@ LinkStep ==
       \* A CLOSE buffered after the connection's end cut the session (CloseWrite
       \* checked it open just before): the frame goes nowhere (finding C9).
       [] E.ev = "Close" /\ E.n = Half -> IF closed[P] /\ ss[P][S].st # "open" THEN UNCHANGED vars
+                                         ELSE IF LateAbort(P, S) \/ CutAborted(P, S) THEN LateClose(P, S, Half)
                                          ELSE CloseWrite(P, S)
-                                         /\ (wshut[P] => ss[P][S].code = ABT \/ ss[Peer(P)][S].st # "open")
+                                         \* (DDL: the cut's ABORT, sent as Mux.cut's code since
+                                         \* CodeDrainDeadline; the bound named ABT only, C13)
+                                         /\ (wshut[P] => ss[P][S].code \in {ABT, DDL} \/ ss[Peer(P)][S].st # "open")
       [] E.ev = "Close" /\ E.n \notin {Half, 4, DDL} -> IF E.n = ABT /\ LateAbort(P, S) THEN LateAbortSend(P, S)
+                                                      ELSE IF LateAbort(P, S) \/ CutAborted(P, S) THEN LateClose(P, S, E.n)
                                                       ELSE ss[P][S].closing = E.n + 1 /\ End(P, S)
       \* Mux.drop: a session whose CLOSE ended both halves leaves the Mux
       \* (Drop); the other drops follow a step that already ended it here.
@@ -98,22 +225,30 @@ LinkStep ==
 \* sessions in it), the second call (CutWait), each ABORT (Forget and
 \* Close 5), closeFlushed (Leave), cutEnded closed (CutEnd), each call's
 \* return (CutRet).
+\* The cut's ABORT buffered after the connection closed (Conn.Close does
+\* not stop a frame's buffering; its flush fails): it goes nowhere (C13).
+CutSendClosed(p) ==
+    /\ cut[p].st \in {"run", "done"} /\ closed[p]
+    /\ cut' = [cut EXCEPT ![p].w = NoSid]
+    /\ UNCHANGED lvars
 CutReady == cut[P].st = "run" /\ cut[P].q = {} /\ cut[P].w = NoSid /\ ~closed[P]
 CutEv == E.ev \in {"Cut", "CutWait", "CutEnd", "CutRet"} \/ (E.ev \in {"Forget", "Close"} /\ E.n = DDL)
 CutTrace ==
-    CASE E.ev = "Cut" -> \E q \in SUBSET CutCand(P) : Cardinality(q) = E.n /\ CutBegin(P, q)
+    CASE E.ev = "Cut" -> \E q \in SUBSET (CutCand(P) \cup Opening(P)) : Cardinality(q) = E.n /\ CutBegin(P, q)
       [] E.ev = "CutWait" -> CutWait(P)
       [] E.ev = "Forget" -> CutForget(P, S)
-      [] E.ev = "Close" -> cut[P].w = S /\ CutSend(P)
+      [] E.ev = "Close" -> cut[P].w = S /\ (CutSend(P) \/ CutSendClosed(P))
       [] E.ev = "CutEnd" -> CutEnd(P)
       [] E.ev = "CutRet" -> CutReturn(P)
 \* closeFlushed: the cut's once its ABORTs are buffered, or Mux.leave's.
 Step ==
-    IF CutEv THEN CutTrace
-    ELSE IF E.ev = "Leave" /\ CutReady THEN CutFlush(P) \/ (LinkStep /\ UNCHANGED cut)
-    ELSE LinkStep /\ UNCHANGED cut
+    \/ MoreStep
+    \/ /\ UNCHANGED more
+       /\ IF CutEv THEN CutTrace
+          ELSE IF E.ev = "Leave" /\ CutReady THEN CutFlush(P) \/ (LinkStep /\ UNCHANGED cut)
+          ELSE LinkStep /\ UNCHANGED cut
 
-TraceInit == Init /\ l = 1
+TraceInit == Init /\ l = 1 /\ more = [p \in Sides |-> [s \in Sids |-> <<>>]]
 TraceNext == l <= Len(Log) /\ Step /\ l' = l + 1
 TraceSpec == TraceInit /\ [][TraceNext]_traceVars
 

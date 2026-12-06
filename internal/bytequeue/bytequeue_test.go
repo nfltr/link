@@ -183,4 +183,11 @@ func TestQueueAppend(t *testing.T) {
 	if q.Append(nil) {
 		t.Fatal("Append to a closed queue")
 	}
+	// A full queue takes no more by Append than by Push (code mutant
+	// read-append-past-limit).
+	f := New(2)
+	f.Push(make([]byte, 2, 8))
+	if f.Append([]byte("x")) {
+		t.Fatal("Append to a queue at its limit")
+	}
 }

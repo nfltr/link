@@ -42,7 +42,14 @@ func TestThroughputReorderedPath(t *testing.T) {
 	clean := startPath(t, gate, 10*time.Millisecond, 0, 0, 0)
 	reordered := startPath(t, gate, 10*time.Millisecond, 100, 2*time.Millisecond, 0)
 	close(gate)
-	r := rates(2*time.Second, 4*time.Second, reordered, clean) // slow start: a few round trips, more on a loaded CI runner
+	warm, d := 2*time.Second, 4*time.Second // slow start: a few round trips, more on a loaded CI runner
+	if quiclink.TraceOnForTest {
+		// Traced (-tags linktrace), each read is an autowin trace line:
+		// 6 s of both paths wrote 339383 lines, which TLC did not check
+		// in 300 s. The bug cuts the window within the first round trips.
+		warm, d = time.Second, time.Second
+	}
+	r := rates(warm, d, reordered, clean)
 	t.Logf("%.1f MB/s at 20 ms RTT, every 100th datagram 2 ms late; %.1f MB/s without, at the same time", r[0], r[1])
 	if r[0] < r[1]/4 {
 		t.Fatalf("%.2f MB/s, want at least a quarter of the clean path's %.2f", r[0], r[1])

@@ -787,12 +787,17 @@ SumIn(seq, t, s) == SumFrom(seq, 1, t, s)
 \* while both sides still write (a frame after a write side's shut goes
 \* nowhere: the drain's cut shuts it under a session it did not abort,
 \* CutAbortsAll).
+\* (The sums over each side's data and window frames only, picked once per
+\* side: a trace's thousand sessions queue as many OPENs.)
 Conservation ==
-    \A p \in Sides, s \in Sids :
-        LET q == Peer(p) IN
+    \A p \in Sides :
+        LET q == Peer(p)
+            dp == SelectSeq(out[p], LAMBDA f : f.t = "data")
+            wq == SelectSeq(out[q], LAMBDA f : f.t = "win")
+        IN \A s \in Sids :
         (cr[p][s].on /\ cr[q][s].on /\ ~closed[p] /\ ~closed[q] /\ ~wshut[p] /\ ~wshut[q]) =>
-            cr[p][s].n + pend[p][s] + SumIn(out[p], "data", s)
-              + cr[q][s].held + gpend[q][s] + SumIn(out[q], "win", s) = Win[q]
+            cr[p][s].n + pend[p][s] + SumIn(dp, "data", s)
+              + cr[q][s].held + gpend[q][s] + SumIn(wq, "win", s) = Win[q]
 
 TypeOK ==
     /\ \A p \in Sides, s \in Sids : ss[p][s].st \in {"none", "open", "gone"}

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // Trace mode (go test -tags linktrace, LINKTRACE=<dir>): a session's two
@@ -36,7 +37,10 @@ import (
 // holder), Verify, Refuse, Die (x: the path), Revive.
 type traceState = *traceFile
 
-type traceFile struct{ f *os.File }
+type traceFile struct {
+	f     *os.File
+	ended bool // traceEnd: no line more (under traceMu)
+}
 
 var traceMu sync.Mutex
 
@@ -69,11 +73,39 @@ type traceLine struct {
 	X  string `json:"x"`
 }
 
+// traceEnd ends the trace of c's session at both ends at once (under
+// traceMu): ended one end at a time, a frame the other end took between
+// the two was traced without the step that sent it (TestTraceEndsAtOnce).
+// traceMaxData: a traced test's smaller DATA frames (traceSmallFrames;
+// 0: maxFrame). Only this build has it.
+var traceMaxData atomic.Uint64
+
+// dataMax: the largest DATA payload a Conn sends.
+func dataMax() uint64 {
+	if n := traceMaxData.Load(); n > 0 {
+		return min(n, maxFrame)
+	}
+	return maxFrame
+}
+
+func traceEnd(c *Conn) {
+	c.mu.Lock()
+	t := c.tr
+	c.mu.Unlock()
+	if t != nil {
+		traceMu.Lock()
+		t.ended = true
+		traceMu.Unlock()
+	}
+}
+
 func (t *traceFile) write(l traceLine) {
 	b, _ := json.Marshal(l)
 	traceMu.Lock()
 	defer traceMu.Unlock()
-	_, _ = t.f.Write(append(b, '\n'))
+	if !t.ended {
+		_, _ = t.f.Write(append(b, '\n'))
+	}
 }
 
 func (c *Conn) trace(ev, by string, e, n uint64, x string) {

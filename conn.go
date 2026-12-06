@@ -455,9 +455,12 @@ func (c *Conn) sendAccept(sid string, hops uint8) error {
 	}
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
-	c.credit.answering(sid)
+	answered := c.credit.answering(sid)
 	err := c.frameLocked(typeAccept, sid, []byte{hops}, nil)
-	if traceOn && err == nil {
+	// A frame fails only once the connection's writes did (werr), every
+	// later one with it: the answer is taken all the same, its frame as
+	// one buffered and lost at the close (spec/Link.tla CloseAt).
+	if traceOn && (err == nil || answered) {
 		traceEv(c.credit.tr, traceEvent{ev: "Accept", sid: sid})
 	}
 	return err
@@ -471,7 +474,7 @@ func (c *Conn) acceptLocked(sid string, wd *writeDeadline) error {
 		return nil
 	}
 	err := c.frameLocked(typeAccept, sid, []byte{0}, wd)
-	if traceOn && err == nil {
+	if traceOn { // answered, whether or not its frame went: as sendAccept
 		traceEv(c.credit.tr, traceEvent{ev: "Accept", sid: sid})
 	}
 	return err
@@ -1395,9 +1398,17 @@ func (c *Conn) recv() (rframe, bool, error) {
 		if err := c.readFull(b); err != nil {
 			return rframe{}, false, err
 		}
-		c.goingAway.Store(true)
 		if traceOn {
+			// The mark and its line under wmu, as sendOpen checks the
+			// mark, buffers its OPEN and logs it: the trace orders them
+			// as the wire does (the receive loop logged it without wmu,
+			// so an OPEN buffered first could be logged after it).
+			c.wmu.Lock()
+			c.goingAway.Store(true)
 			traceEv(c.credit.tr, traceEvent{ev: "Recv", t: "goaway"})
+			c.wmu.Unlock()
+		} else {
+			c.goingAway.Store(true)
 		}
 		c.peerGoAwayOnce.Do(func() {
 			close(c.peerGoAway)

@@ -14,6 +14,7 @@ const traceOn = false
 type traceState struct{}
 
 func traceStart(*joint)                                           {}
+func traceWholeClose(*joint)                                      {}
 func traceJoin(*joint, string, int)                               {}
 func traceCopy(*joint) bool                                       { return false }
 func traceClient(*joint, net.Conn) bool                           { return false }

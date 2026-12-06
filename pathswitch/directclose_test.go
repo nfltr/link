@@ -205,8 +205,8 @@ func TestAbortAfterCleanKeepsTheTail(t *testing.T) {
 // Abort after its own direction ended resets the client's direction, but
 // the client still reads every byte of the server's it took, then EOF.
 func TestResetKeepsACleanDirection(t *testing.T) {
-	h := newHarness(t, 1<<20, false)
-	want := payload(256<<10, 7)
+	h := newHarness(t, tracedSize(1<<20), false)
+	want := payload(tracedSize(256<<10), 7)
 	if _, err := h.s.Write(want); err != nil {
 		t.Fatal(err)
 	}
@@ -257,9 +257,9 @@ func TestWaitAckedBoundHoldsOnAnIdleConn(t *testing.T) {
 // nothing held it to its own bound (relay TestNF1DirectModelBindings:
 // 600 s in a Close).
 func TestWaitAckedLivePeerWithoutProgress(t *testing.T) {
-	h := newHarness(t, 64<<10, false)
+	h := newHarness(t, tracedSize(64<<10), false)
 	h.c.cfg.Detach = 300 * time.Millisecond
-	go func() { _, _ = h.c.Write(payload(256<<10, 6)) }() // past the peer's window: it takes no more
+	go func() { _, _ = h.c.Write(payload(tracedSize(256<<10), 6)) }() // past the peer's window: it takes no more
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() { // the peer keeps answering, a frame every 100 ms
@@ -276,7 +276,7 @@ func TestWaitAckedLivePeerWithoutProgress(t *testing.T) {
 	}()
 	time.Sleep(200 * time.Millisecond) // the window fills
 	start := time.Now()
-	if h.c.WaitAcked(256<<10, 30*time.Second) {
+	if h.c.WaitAcked(uint64(tracedSize(256<<10)), 30*time.Second) {
 		t.Fatal("acknowledged past the peer's window: it read nothing")
 	}
 	if d := time.Since(start); d > 3*time.Second {
@@ -295,13 +295,26 @@ func TestCloseSlowTailNotReset(t *testing.T) {
 	// (timer slack). Detach stays well above it and well below the tail:
 	// with 5 ms sleeps and Detach 300 ms a frame outlasted Detach under
 	// load and the Close reset (r97 link make ci).
-	h := newHarness(t, 256<<10, false)
+	//
+	// Traced (-tags linktrace), the same shape at a 512th of the bytes:
+	// spec/DirectPath.tla is one step per byte, and the full tail's trace
+	// (922k lines) never finished TLC's 300 s, the recorder's per-byte
+	// lock slowing the run past Detach besides. 512 bytes in 32-byte frames,
+	// each read 2 bytes at a time: 16 frames of 16 reads, as untraced.
+	size, chunk := 256<<10, 1<<10
+	if traced {
+		size, chunk = 512, 2
+	}
+	h := newHarness(t, size, false)
+	if traced {
+		traceSmallFrames(t, 32)
+	}
 	h.c.cfg.Detach = time.Second
-	h.str[0].sv.r.set(func(p *pipe) { p.slow = 10 * time.Millisecond }) // 256 KiB take at least 2.6 s
-	if err := h.s.CloseWrite(); err != nil {                            // the peer sends nothing
+	h.str[0].sv.r.set(func(p *pipe) { p.slow, p.chunk = 10*time.Millisecond, chunk }) // the tail takes at least 2.6 s
+	if err := h.s.CloseWrite(); err != nil {                                          // the peer sends nothing
 		t.Fatal(err)
 	}
-	tail := payload(256<<10, 7)
+	tail := payload(size, 7)
 	if _, err := h.c.Write(tail); err != nil {
 		t.Fatal(err)
 	}
@@ -328,9 +341,9 @@ func TestCloseSlowTailNotReset(t *testing.T) {
 // DirectPath.tla, link spec/EndAckLeg.tla WaitEnds, mutant
 // liveness-counts-as-progress).
 func TestCloseLivePeerWithoutProgress(t *testing.T) {
-	h := newHarness(t, 64<<10, false)
+	h := newHarness(t, tracedSize(64<<10), false)
 	h.c.cfg.Detach = 300 * time.Millisecond
-	if _, err := h.c.Write(payload(64<<10, 8)); err != nil { // the window: the peer reads none, acknowledges none
+	if _, err := h.c.Write(payload(tracedSize(64<<10), 8)); err != nil { // the window: the peer reads none, acknowledges none
 		t.Fatal(err)
 	}
 	stop := make(chan struct{})

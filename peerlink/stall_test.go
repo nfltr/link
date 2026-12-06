@@ -10,9 +10,11 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nfltr/link"
@@ -169,4 +171,66 @@ func TestStuckPeerDoesNotStallOthers(t *testing.T) {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.Fatal("test ran out of time")
 	}
+}
+
+// pipeListener hands Serve the connections a test puts in conns.
+type pipeListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case nc := <-l.conns:
+		return nc, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *pipeListener) Close() error   { l.once.Do(func() { close(l.closed) }); return nil }
+func (l *pipeListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+
+// starvedConn is an accepted connection on a process that does not run
+// for starve (spec/README.md "Starvation"): its first Read comes that
+// late, the dialer's hello waiting for it all along.
+type starvedConn struct {
+	net.Conn
+	starve time.Duration
+	once   sync.Once
+}
+
+func (c *starvedConn) Read(b []byte) (int, error) {
+	c.once.Do(func() { time.Sleep(c.starve) })
+	return c.Conn.Read(b)
+}
+
+// TestServeHandshakeSurvivesStarvation: a listener whose process did not
+// run past its handshake bound, the dialer's hello waiting unread, reads
+// the hello and completes the handshake: time the process did not run is
+// not a silent dialer (on a loaded CI host the dialer read EOF: "reading
+// the listener's reply: EOF"). A dialer that stays silent is still
+// closed (TestServeClosesAStalledHandshake).
+func TestServeHandshakeSurvivesStarvation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		live := link.LivenessFast
+		ln := &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+		n := mustNew(t, peerlink.Config{Listener: ln, Link: link.Config{Liveness: live, Auth: link.NameAuth("b")}})
+		served := make(chan error, 1)
+		go func() { served <- n.Serve(echoAccept) }()
+		dialer, listener := net.Pipe()
+		ln.conns <- &starvedConn{Conn: listener, starve: n.DeadAfter() + time.Millisecond}
+		c, err := link.Client(context.Background(), dialer, link.Config{Liveness: live, Auth: link.NameAuth("a")})
+		if err != nil {
+			t.Errorf("the dialer's handshake with a listener starved past %v: %v", n.DeadAfter(), err)
+		} else {
+			_ = c.Close()
+		}
+		_ = dialer.Close()
+		drainNow(n)
+		if err := <-served; err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	})
 }

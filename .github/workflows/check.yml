@@ -39,6 +39,9 @@ jobs:
         with:
           path: ~/.cache/link-tla
           key: link-tla-${{ hashFiles('scripts/fetch-tla.sh') }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
       - run: make spec-mutants
   spec-invariants:
     if: github.event_name != 'schedule'
@@ -82,6 +85,29 @@ jobs:
           go-version-file: go.mod
       - run: make test-race
       - run: make test-linkdebug
+  # The seeded simulator (SIM.md): 1M steps of each scenario, then 40
+  # TestSimMux runs' traces checked against spec/Trace.tla.
+  sim:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/link-tla
+          key: link-tla-${{ hashFiles('scripts/fetch-tla.sh') }}
+      - run: make sim-ci
+      - run: make sim-traces-ci
   # The cheap checks (each under a minute) fail the run while the others
   # still run.
   static:
@@ -97,6 +123,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make check-spec-drift
+      - run: make check-spec-map
       - run: make check-grepq
       - run: make check-api
       - run: make check-soak

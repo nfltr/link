@@ -8,6 +8,6 @@ package link
 // waitTrace is a session credit's wait trace (trace_wait_on.go); no size here.
 type waitTrace struct{}
 
-func traceWaitUp(*sessionCredit, int)                   {}
+func traceWaitUp(*sessionCredit, int, bool)             {}
 func traceWaiter() int                                  { return 0 }
 func (*sessionCredit) traceWait(string, int, int, bool) {}
