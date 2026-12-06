@@ -188,6 +188,29 @@ and `make spec-invariants` checks every invariant on the full ones:
   `reopen-known`, `release-early`: the review's F1, F2, F3, F5 and F6
   ("Review findings").
 
+## The code against the specs: state map, code mutants, every test traced (2026-12-06)
+
+- **State map** (`make check-spec-map`, in make ci): `STATEMAP.md` has a
+  row for every frame type, state constant and field of the structs that
+  hold a session's, path's or stream's state (link, pathswitch, peerlink,
+  quiclink): the spec's action or variable for it, `none:` and why it is
+  not protocol state, or `gap:` and what the spec lacks (five, listed
+  there). `TestSpecStateMap` fails on a new one without a row.
+- **Code mutants** (`make spec-mutants`, after the TLA+ mutants):
+  `code-mutants.txt` changes one condition in the code of each traced
+  action (`Trace*.tla`); the tests it names must fail with it in, after
+  a control run passes without it. Actions no code of this repository
+  takes (the test harness's and the network's, quic-go's) are `env`
+  lines; `TestCodeMutantsApply` fails on a traced action with neither. A
+  known survivor is an `open` line (a finding: why it survives).
+- **Every test traced** (`make spec-traces`, `scripts/spec.sh traces-all`):
+  each test of link, peerlink and pathswitch runs alone with every
+  recorder on (then again with `LINKTRACE_GROW` alone: the others fix
+  the windows), and of its distinct traces per model the
+  `TRACE_ALL_MAX` (25) longest are checked by TLC. `untraced.txt` names
+  the tests that cannot run traced and why (allocation and layout tests
+  of the default build). quiclink's tests are not in it yet.
+
 ## The session interface (LinkSession.tla, 2026-11-02)
 
 `LinkSession.tla` is what a layer above link may assume of its sessions
