@@ -910,7 +910,7 @@ func (s *Session) WriteTo(w io.Writer) (int64, error) {
 		total += int64(n)
 		releaseData(cur)
 		if traceOn {
-			s.traceRead("WWrite", true, n, false)
+			s.traceRead("WWrite", true, len(rest), false) // handed, whatever w took
 			s.traceRead("WRel", true, 0, false)
 		}
 		if err != nil {
@@ -924,10 +924,16 @@ func (s *Session) WriteTo(w io.Writer) (int64, error) {
 		if bufs, ok = s.q.PopBatch(bufs[:0], writeBuf); !ok {
 			return total, s.endErr()
 		}
+		taken := 0 // the trace's WWrite: the bytes handed to w, whatever it took
+		if traceOn {
+			for _, b := range bufs {
+				taken += len(b)
+			}
+		}
 		n, err := bw.write(w, bufs)
 		total += n
 		if traceOn {
-			s.traceRead("WWrite", true, int(n), false)
+			s.traceRead("WWrite", true, taken, false)
 			s.traceRead("WRel", true, 0, false)
 		}
 		if err != nil {
