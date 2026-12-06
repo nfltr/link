@@ -21,6 +21,8 @@ type UDPProxy struct {
 	target *net.UDPAddr
 	hole   atomic.Bool
 	rate   atomic.Int64 // bytes per second each way; 0: unthrottled
+	until  atomic.Int64 // Stall: datagrams are dropped until then (unix ns)
+	delay  atomic.Int64 // Delay: added to every datagram (ns)
 
 	mu    sync.Mutex
 	flows map[string]*udpFlow // by source address
@@ -83,6 +85,13 @@ func (p *UDPProxy) Cut() {
 // waits in a small queue (64 KiB each way) and beyond it is dropped, as at
 // a router.
 func (p *UDPProxy) Throttle(bytesPerSecond int) { p.rate.Store(int64(bytesPerSecond)) }
+
+// Stall drops every datagram, either way, for d from now: a path silent
+// that long that then comes back (BlackHole for a while).
+func (p *UDPProxy) Stall(d time.Duration) { p.until.Store(time.Now().Add(d).UnixNano()) }
+
+// Delay adds d to every datagram, either way, until set to 0.
+func (p *UDPProxy) Delay(d time.Duration) { p.delay.Store(int64(d)) }
 
 // Rebind gives every flow a new socket toward the target, as a NAT
 // rebinding its port or a dialer whose address changed would: the target
@@ -161,6 +170,16 @@ type udpLimiter struct {
 }
 
 func (l *udpLimiter) send(p *UDPProxy, b []byte, write func([]byte)) {
+	if time.Now().UnixNano() < p.until.Load() {
+		return // stalled: dropped
+	}
+	if d := time.Duration(p.delay.Load()); d > 0 {
+		inner := write
+		write = func(b []byte) {
+			pkt := append([]byte(nil), b...)
+			time.AfterFunc(d, func() { inner(pkt) })
+		}
+	}
 	r := p.rate.Load()
 	if r == 0 {
 		write(b)
