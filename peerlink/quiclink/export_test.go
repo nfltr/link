@@ -58,6 +58,9 @@ func DatagramsDroppedForTest(n *Node) uint64 { return n.dgDropped.Load() }
 // SetEndAckIdleForTest sets n's CloseWriteSync idle bound.
 func SetEndAckIdleForTest(n *Node, d time.Duration) { n.endAckIdle = d }
 
+// TraceOnForTest is whether this build traces (-tags linktrace).
+const TraceOnForTest = traceOn
+
 // TraceMuteForTest records that s's side reads nothing from now on
 // (spec/EndAckLeg.tla RMute; -tags linktrace).
 func TraceMuteForTest(s *Session) {
