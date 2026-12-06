@@ -31,6 +31,36 @@ func TestTraceFileNamesTheConnection(t *testing.T) {
 	}
 }
 
+// TestTraceFileNamesEachPipe: a net.Pipe's two ends, one of them wrapped
+// by a test's net.Conn, write one file, and two pipes write two; before,
+// every pipe's ends named the file by the addresses "pipe" and "pipe",
+// one pipe-pipe file held every pipe connection of a test, and
+// spec-traces rejected it (ExampleForward, the Pool's tests).
+func TestTraceFileNamesEachPipe(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LINKTRACE", dir)
+	t.Setenv("LINKTRACE_FILE", "")
+	path := func(nc net.Conn, dialer bool) string {
+		c := &Conn{nc: nc, dialer: dialer, credit: &Credit{}}
+		traceUp(c)
+		if c.credit.tr == nil {
+			t.Fatalf("%T not traced", nc)
+		}
+		return c.credit.tr.path
+	}
+	a1, b1 := net.Pipe()
+	a2, b2 := net.Pipe()
+	defer func() { _, _, _, _ = a1.Close(), b1.Close(), a2.Close(), b2.Close() }()
+	d1, l1 := path(a1, true), path(bufConn{Conn: b1}, false)
+	d2, l2 := path(a2, true), path(b2, false)
+	if d1 != l1 || d2 != l2 {
+		t.Fatalf("one pipe's ends name %q and %q, %q and %q", d1, l1, d2, l2)
+	}
+	if d1 == d2 {
+		t.Fatalf("two pipes both name %q", d1)
+	}
+}
+
 // TestTraceUpWithoutAddresses: a connection over a net.Conn with no
 // addresses (a test's recorded bytes) is not traced in LINKTRACE's
 // or LINKTRACE_GROW directory, whose file names are the two addresses;

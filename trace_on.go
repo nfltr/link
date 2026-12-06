@@ -8,9 +8,11 @@ package link
 import (
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -103,11 +105,11 @@ func traceUp(c *Conn) {
 		side = "d"
 	}
 	if path == "" {
-		l, r := connAddrs(c.nc)
-		if l == nil || r == nil {
+		name, ok := traceConnName(c.nc, c.dialer)
+		if !ok {
 			return // a test's recorded bytes: no peer, and no addresses to name the file by
 		}
-		path = filepath.Join(dir, tracePair(l, r, c.dialer)+".ndjson")
+		path = filepath.Join(dir, name+".ndjson")
 	}
 	c.credit.tr = &traceConn{side: side, path: path}
 	chain := 0
@@ -116,6 +118,76 @@ func traceUp(c *Conn) {
 	}
 	traceEv(c.credit.tr, traceEvent{ev: "Up", n: c.credit.window, credit: c.credit.peerWindow, held: chain})
 }
+
+// traceConnName names a connection's trace file, the same for its two
+// sides: a net.Pipe's by tracePipeName, any other's by tracePair; false
+// for a net.Conn with no addresses.
+func traceConnName(nc net.Conn, dialer bool) (string, bool) {
+	if name, ok := tracePipeName(nc); ok {
+		return name, true
+	}
+	l, r := connAddrs(nc)
+	if l == nil || r == nil {
+		return "", false
+	}
+	return tracePair(l, r, dialer), true
+}
+
+var (
+	tracePipeMu    sync.Mutex
+	tracePipeNames = map[[2]uintptr]tracePipe{}
+)
+
+type tracePipe struct {
+	name string
+	nc   net.Conn // keeps the pipe's channels, the key, from being reused
+}
+
+// tracePipeName names a net.Pipe end's connection pipe-<n>, n counting
+// the process's pipes: every pipe's two ends say "pipe" for both
+// addresses, and one pipe-pipe file holding every pipe connection of a
+// test is a trace none took (spec-traces 2026-12-06: 39 rejections). Its
+// key is the pipe's two channels, the same set seen from either end: an
+// end reads from the channel its peer writes to. nc may wrap the pipe
+// (a test's net.Conn embedding it).
+func tracePipeName(nc net.Conn) (string, bool) {
+	v := reflect.ValueOf(nc)
+	for v.Type() != tracePipeType {
+		switch v.Kind() {
+		case reflect.Interface, reflect.Pointer:
+			if v.IsNil() {
+				return "", false
+			}
+			v = v.Elem()
+		case reflect.Struct:
+			f, ok := v.Type().FieldByName("Conn") // an embedded net.Conn
+			if !ok || f.Type != reflect.TypeFor[net.Conn]() {
+				return "", false
+			}
+			v = v.FieldByIndex(f.Index)
+		default:
+			return "", false
+		}
+	}
+	a, b := v.FieldByName("rdRx").Pointer(), v.FieldByName("wrTx").Pointer()
+	if a > b {
+		a, b = b, a
+	}
+	tracePipeMu.Lock()
+	defer tracePipeMu.Unlock()
+	p, ok := tracePipeNames[[2]uintptr{a, b}]
+	if !ok {
+		p = tracePipe{name: fmt.Sprintf("pipe-%d", len(tracePipeNames)+1), nc: nc}
+		tracePipeNames[[2]uintptr{a, b}] = p
+	}
+	return p.name, true
+}
+
+var tracePipeType = func() reflect.Type {
+	a, b := net.Pipe()
+	_, _ = a.Close(), b.Close()
+	return reflect.TypeOf(a).Elem()
+}()
 
 // tracePair names a connection's trace file, the same for its two sides:
 // the dialer's address, then the listener's. Not the dialer's address
