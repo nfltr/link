@@ -119,8 +119,14 @@ schedule hash (what C read and its error after each step, the run's
 outcome) differs; the earlier harness failed it 3 of 3 times. On 7a2b6fc
 (the reset-after-FIN defect below) the bubbled harness fails 13 of 200
 seeds, and each of 4 of them failed 20 of 20 tries with one hash.
-TestSimChainBound still interleaves as Go schedules it, so `REPEAT` sets
-how many tries a replay of it gets.
+TestSimChainBound runs each seed the same way: a bubble on one P, the
+driver waiting after each step until the origin, the hops and the
+handshakes settled. Before that it yielded with runtime.Gosched, and a
+seed's run differed between tries: the witness's first failing seed was
+6, 8 or 21. TestSimChainBoundReplay runs 20 seeds twice each and fails
+when a seed's schedule hash (what the origin wrote after each step, the
+faults, the run's outcome) differs; the earlier harness failed it 3 of 3
+times. 1M steps now take about 3 s, not 12 s.
 
 ## Defects it finds
 

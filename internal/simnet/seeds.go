@@ -39,7 +39,7 @@ func Seeds(t *testing.T, def int, f func(seed uint64, steps int) error) {
 	for done < total && (budget == 0 || time.Since(start) < budget) {
 		if err := f(seed, per); err != nil {
 			if os.Getenv("LINKSIM_ALL") == "" {
-				t.Fatalf("%s seed %d: %v\nreplay: make sim RUN=%s SEED=%d STEPS=%d (REPEAT=n: n tries; TestSimChainBound's interleaving is Go's)", t.Name(), seed, err, t.Name(), seed, per)
+				t.Fatalf("%s seed %d: %v\nreplay: make sim RUN=%s SEED=%d STEPS=%d", t.Name(), seed, err, t.Name(), seed, per)
 			}
 			failed++
 			t.Errorf("%s seed %d: %.300v", t.Name(), seed, err)
