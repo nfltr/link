@@ -1,0 +1,7 @@
+{"credit":1048576,"ev":"Up","grant":0,"held":1,"n":1048576,"sid":"","side":"l","t":""}
+{"credit":1048576,"ev":"Up","grant":0,"held":1,"n":1048576,"sid":"","side":"d","t":""}
+{"credit":0,"ev":"ConnClose","grant":0,"held":0,"n":0,"sid":"","side":"d","t":""}
+{"credit":0,"ev":"Down","grant":0,"held":0,"n":0,"sid":"","side":"d","t":""}
+{"credit":0,"ev":"ConnClose","grant":0,"held":0,"n":0,"sid":"","side":"l","t":""}
+{"credit":0,"ev":"Down","grant":0,"held":0,"n":0,"sid":"","side":"l","t":""}
+{"credit":0,"ev":"Open","grant":0,"held":0,"n":0,"sid":"0d","side":"d","t":""}

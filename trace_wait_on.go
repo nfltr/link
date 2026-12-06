@@ -26,10 +26,12 @@ type waitTrace struct{ path string }
 
 var waitSeq, waiterSeq atomic.Int64
 
-// traceWaitUp starts s's wait trace when LINKTRACE_WAIT names a directory.
-func traceWaitUp(s *sessionCredit, window int) {
+// traceWaitUp starts s's wait trace when LINKTRACE_WAIT names a
+// directory, unless the window grows: CreditWaiters.tla's is fixed, a
+// growing one is CreditGrow.tla's (LINKTRACE_GROW).
+func traceWaitUp(s *sessionCredit, window int, grows bool) {
 	dir := os.Getenv("LINKTRACE_WAIT")
-	if dir == "" {
+	if dir == "" || grows {
 		return
 	}
 	s.wt.path = filepath.Join(dir, fmt.Sprintf("wait-%d.ndjson", waitSeq.Add(1)))

@@ -37,6 +37,15 @@ var (
 	TraceHopHold func(test string, g, r net.Conn, far ...net.Conn) func()
 	TraceHopRead func(c net.Conn)
 
+	// TraceRelay, set by package link under -tags linktrace (nil
+	// otherwise), tells link's recorder that a test relays the TCP
+	// connection in (the one it accepted or was handed, the dialer's
+	// end beyond it) to out (the one it dialed, the listener's end
+	// beyond it): a Conn on either side names its trace file by the
+	// dialer's pair, so the two sides write one file. A test's relay
+	// calls it before it relays a byte.
+	TraceRelay func(in, out net.Conn)
+
 	// Joint, set by a test, sees a peerlink joint's steps
 	// (spec/HopHold.tla sync-no-hold's guards): "sync" (src: the conn
 	// whose end it passes on) in joint.sync's goroutine before its

@@ -177,8 +177,12 @@ func TestServerTakesAHelloWithoutFeatures(t *testing.T) {
 	if c.peerFeatures != 0 {
 		t.Fatalf("features %x", c.peerFeatures)
 	}
+	want := features
+	if traceFixedWindows() { // a fixed-window recorder runs: no FeatureGrow (Config.announce)
+		want &^= featureGrow
+	}
 	rep, err := readReplyV2(a)
-	if err != nil || rep.features != features {
+	if err != nil || rep.features != want {
 		t.Fatalf("reply %+v, %v", rep, err)
 	}
 	if !bytes.HasPrefix(old, []byte(Magic)) {

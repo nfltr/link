@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nfltr/link/internal/chainbound"
 )
 
 // The in-process N-hop rig: origin -> hop 1 -> ... -> hop n-1 -> far end,
@@ -488,8 +490,8 @@ func TestChainBlackHole(t *testing.T) {
 }
 
 // TestChainStalledFarReader: a far end that reads nothing stalls only
-// its session: the origin's writes stop within sum(windows) + (n-1) x
-// 256 KiB, and another session through the same hops keeps moving.
+// its session: the origin's writes stop within sum(windows, as grown) +
+// (n-1) x 256 KiB and within chainbound.InFlight, and another session through the same hops keeps moving.
 func TestChainStalledFarReader(t *testing.T) {
 	t.Parallel() // waits on timers and peers, not the CPU: overlaps the others
 	for n := 1; n <= 4; n++ {
@@ -532,6 +534,11 @@ func TestChainStalledFarReader(t *testing.T) {
 			t.Logf("in flight: %d bytes (bound %d)", last, bound)
 			if last > bound || last < int64(n*testWindow)/2 {
 				t.Fatalf("in flight %d, bound %d", last, bound)
+			}
+			// And within the bound README.md states before any growth is
+			// known (chainbound.InFlight).
+			if b := chainbound.InFlight(n, testWindow, DefaultWindowMax); last > b {
+				t.Fatalf("in flight %d, chainbound.InFlight %d", last, b)
 			}
 			e := r.open("echo")
 			roundTrip(t, e, 1<<20)

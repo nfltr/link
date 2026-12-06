@@ -623,10 +623,12 @@ func ReadOpen(s Stream) (Open, error) {
 
 // Refuse answers an OPEN for no session the caller knows with ABORT: the
 // client's session is reset (its peer lost it) and an aborting client
-// stops lingering.
+// stops lingering. The ABORT goes with the stream's FIN, not a Reset,
+// which loses what is in flight: the client, seeing only a dead stream,
+// would open another (TestRefusedOpenEndsAtTheFirstStream).
 func Refuse(o Open) {
 	_, _ = o.s.Write([]byte{fAbort})
-	_ = o.s.Reset()
+	_ = o.s.CloseWrite()
 }
 
 // Attach takes the client's new stream (server only; spec TakeOpen, and
@@ -1000,7 +1002,7 @@ func (c *Conn) frame(ps *pstream, b []byte) ([]byte, bool) {
 		c.trace("SendEnd", c.end(c.client), ps.epoch, 0, "")
 		return appendCount(b, fEnd, c.hi), true
 	}
-	k := min(c.hi-c.nxt, maxFrame)
+	k := min(c.hi-c.nxt, dataMax())
 	off := c.nxt - c.acked
 	p1, p2 := c.buf.peek(int(off), int(k)) // #nosec G115 -- off+k <= hi-acked <= W, an int
 	b = append(appendData(b, p1, len(p1)+len(p2)), p2...)

@@ -13,13 +13,21 @@
 EXTENDS TraceLog, SessionWrite, TLC, Sequences
 
 Lines(ev) == {i \in DOMAIN Log : Log[i].ev = ev}
-TraceWriters == {Log[i].w : i \in Lines("Take")}
-TraceSets == Cardinality(Lines("Set"))
-TraceWindow == Log[1].cr
+TraceWritersV == {Log[i].w : i \in Lines("Take")}
+TraceSetsV == Cardinality(Lines("Set"))
+TraceWindowV == Log[1].cr
 \* a writer's n: its first Check (a later one with another n rejects the
 \* trace below); only writers that reach Credit.acquire have one
 TraceNeed(w) == Log[CHOOSE i \in Lines("Check") : Log[i].w = w].n
 ASSUME Log[1].ev = "Open"
+
+\* The constants a .cfg replaces with these (Owner <- TraceOwner): TLC
+\* evaluates such a definition at each use, but a module's constant
+\* definitions once; each only names its value (*V), so a step reads it
+\* instead of going over the trace again.
+TraceSets == TraceSetsV
+TraceWindow == TraceWindowV
+TraceWriters == TraceWritersV
 
 VARIABLE l
 traceVars == <<vars, l>>

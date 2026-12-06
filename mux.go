@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -140,6 +142,12 @@ func (m *Mux) openChain(header []byte, c Chain) (*Session, error) {
 		return nil, err
 	}
 	err = m.c.sendOpen(sid, header, c)
+	if errors.Is(err, net.ErrClosed) && m.c.isGoingAway() {
+		// The OPEN parked for its turn, past the peer's GOAWAY, and the
+		// connection's end woke it: it was never buffered, so as above
+		// (TestOpenParkedPastPeerGoAwayThenClosedFailsGoAway).
+		err = ErrGoAway
+	}
 	if err == nil {
 		err = m.c.flush()
 	}
@@ -474,7 +482,8 @@ func (m *Mux) close() {
 		traceEv(m.c.credit.tr, traceEvent{ev: "Down"})
 	}
 	err := m.connErr()
-	for _, s := range sess {
+	for _, id := range slices.Sorted(maps.Keys(sess)) { // as cut's
+		s := sess[id]
 		if traceOn && s.err.Load() == nil { // spec/TraceRelayedClose.tla
 			traceRC(m, s.id, "Jin", "JDown")
 		}
@@ -558,10 +567,9 @@ func (m *Mux) cut() {
 	m.cutting = true
 	m.cutEnded = make(chan struct{})
 	defer close(m.cutEnded)
-	ids := make([]string, 0, len(m.sess))
-	for id, s := range m.sess {
-		ids = append(ids, id)
-		s.fail(fmt.Errorf("%w: %w", ErrConnClosed, ErrDrainDeadline)) // before its ABORT ends its credit (writeErr)
+	ids := slices.Sorted(maps.Keys(m.sess)) // in id order, not the map's: a sim seed replays (SIM.md)
+	for _, id := range ids {
+		m.sess[id].fail(fmt.Errorf("%w: %w", ErrConnClosed, ErrDrainDeadline)) // before its ABORT ends its credit (writeErr)
 	}
 	if traceOn {
 		traceEv(m.c.credit.tr, traceEvent{ev: "Cut", n: len(ids)})
@@ -902,7 +910,7 @@ func (s *Session) WriteTo(w io.Writer) (int64, error) {
 		total += int64(n)
 		releaseData(cur)
 		if traceOn {
-			s.traceRead("WWrite", true, n, false)
+			s.traceRead("WWrite", true, len(rest), false) // handed, whatever w took
 			s.traceRead("WRel", true, 0, false)
 		}
 		if err != nil {
@@ -916,10 +924,16 @@ func (s *Session) WriteTo(w io.Writer) (int64, error) {
 		if bufs, ok = s.q.PopBatch(bufs[:0], writeBuf); !ok {
 			return total, s.endErr()
 		}
+		taken := 0 // the trace's WWrite: the bytes handed to w, whatever it took
+		if traceOn {
+			for _, b := range bufs {
+				taken += len(b)
+			}
+		}
 		n, err := bw.write(w, bufs)
 		total += n
 		if traceOn {
-			s.traceRead("WWrite", true, int(n), false)
+			s.traceRead("WWrite", true, taken, false)
 			s.traceRead("WRel", true, 0, false)
 		}
 		if err != nil {
@@ -1344,6 +1358,12 @@ func (s *Session) closeWrite(sync bool) (<-chan struct{}, error) {
 			// (TestCloseWriteSyncRacingCloseReturns: the 30 s idle bound before)
 			s.m.ackDone(s.id, io.ErrClosedPipe)
 		}
+	}
+	if s.err.Load() != nil {
+		// failed (a Reset racing this one, its RESET not yet written; the
+		// peer's abort): no FIN, which the peer could read as a clean end
+		// before the RESET (spec/RelayedClose.tla AClose after rst)
+		return nil, nil
 	}
 	var synced <-chan struct{}
 	var err error

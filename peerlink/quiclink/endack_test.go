@@ -403,14 +403,14 @@ func wait(t *testing.T, ch chan error, what string) error {
 // spec/TraceEndAckLeg.tla, and each of its steps has a hook point.
 func TestEndAckTraceEventsMapped(t *testing.T) {
 	code := map[string]bool{}
-	lit := regexp.MustCompile(`traceEA\(s, "([A-Za-z]+)"|failEnd\("([A-Za-z]+)"\)`)
+	lit := regexp.MustCompile(`traceEA\(s, "([A-Za-z]+)"|failEnd\("([A-Za-z]+)"\)|ackWith\("([A-Za-z]+)"`)
 	for _, f := range []string{"endack.go", "quiclink.go", "chain.go", "export_test.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, m := range lit.FindAllStringSubmatch(string(b), -1) {
-			code[m[1]+m[2]] = true
+			code[m[1]+m[2]+m[3]] = true
 		}
 	}
 	b, err := os.ReadFile("../../spec/TraceEndAckLeg.tla")
@@ -433,5 +433,36 @@ func TestEndAckTraceEventsMapped(t *testing.T) {
 		if !code[e] {
 			t.Errorf("spec/TraceEndAckLeg.tla maps %q, but no hook point of the code writes it", e)
 		}
+	}
+}
+
+// TestEndAckOwnResetEndsTheWait (TraceEndAckLeg.tla:SGone): this side's
+// own Reset while its CloseWriteSync waits for a far end that holds the
+// end ends the wait at once with an error, not at the idle bound.
+func TestEndAckOwnResetEndsTheWait(t *testing.T) {
+	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
+	s, r := openSent(t, a, acc, "x")
+	r.HoldEndAck() // the far end's 'E' never comes
+	done := closeSync(s)
+	if _, err := io.ReadAll(r); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Reset()
+	if err := waitErr(t, done, 5*time.Second, "TraceEndAckLeg.tla:SGone"); err == nil {
+		t.Fatal("TraceEndAckLeg.tla:SGone: CloseWriteSync nil after this side's own Reset")
+	}
+}
+
+// TestCloseWriteSendsTheFin (TraceEndAckLeg.tla:SFin): CloseWrite, no
+// wait, still sends the FIN: the far end reads every byte, then io.EOF.
+func TestCloseWriteSendsTheFin(t *testing.T) {
+	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
+	s, r := openSent(t, a, acc, "x")
+	if err := s.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if b, err := io.ReadAll(r); err != nil || string(b) != "x" {
+		t.Fatalf("TraceEndAckLeg.tla:SFin: read %q, %v after CloseWrite, want \"x\", io.EOF", b, err)
 	}
 }

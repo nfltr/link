@@ -235,6 +235,15 @@ func closedChan() chan struct{} {
 
 var errDialRefused = errors.New("dial: connection refused")
 
+// untracePool ends p's trace (-tags linktrace, spec/TracePool.tla): for a
+// test that drives the Pool's internals by hand, steps no Pool takes.
+func untracePool(p *Pool) {
+	p.mu.Lock()
+	var none poolTraceState
+	p.tr = none
+	p.mu.Unlock()
+}
+
 // TestPoolOpenWaitsOnTheChangeItsPickSaw (finding H1, spec/Pool.tla
 // mutant wait-takes-late): pick decides to wait while a dial holds Max's
 // room; that dial ends before Open waits. Open waits on the p.changed pick
@@ -245,6 +254,7 @@ func TestPoolOpenWaitsOnTheChangeItsPickSaw(t *testing.T) {
 		var dials atomic.Int32
 		p := mustPool(t, PoolConfig{Link: v2cfg, Max: 1, Dial: scriptDial(&dials, func(int32) error { return nil })})
 		defer p.Close() //nolint:errcheck
+		untracePool(p)  // a dial reserved by hand, pick and dial called alone
 		p.mu.Lock()
 		p.dials++ // a dial in flight holds Max's room
 		p.mu.Unlock()
@@ -551,4 +561,28 @@ func TestPoolOpenWaitsForADialBesideAFullConnection(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPoolMaintainDialsNothingAfterClose (spec/Pool.tla MaintainCheck:
+// Closed, maintain stops): Close while maintain waits out the backoff of
+// a refusing peer; maintain's re-check after it must see the Pool closed,
+// not reserve and call Dial (the traced TestPoolBacksOffRefusingPeer: a
+// MaintainDial after CloseEnd).
+func TestPoolMaintainDialsNothingAfterClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var dials atomic.Int32
+		p := mustPool(t, PoolConfig{Link: v2cfg, Min: 1, Backoff: func(int) time.Duration { return time.Second },
+			Dial: func(context.Context) (net.Conn, error) {
+				dials.Add(1)
+				return peerDial(true) // the peer closes at once: refused
+			}})
+		synctest.Wait() // the first connection refused: maintain waits out its backoff
+		_ = p.Close()
+		n := dials.Load()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if d := dials.Load(); d != n {
+			t.Fatalf("Pool.tla MaintainCheck: %d dials after Close", d-n)
+		}
+	})
 }

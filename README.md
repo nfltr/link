@@ -231,10 +231,22 @@ negotiates them with ALPN `peerlink-chain`). Every hop's `Observer`
 gets `Hop` events (opened, answered with its latency, ended with bytes
 each way) carrying the origin's trace id.
 
-Bytes in flight per session and direction are bounded by the windows
-of the links plus one 256 KiB write batch per hop (3.5 MiB over three
-links with the default 1 MiB windows), so a stuck far reader stalls only
-its own session. Hops are transports: a hop sees the header, the bytes
+Bytes in flight per session and direction, for a far reader that reads
+nothing, are bounded by the links' windows as they may grow plus one
+256 KiB write batch per hop: 7.5 MiB over three links at the defaults
+(`Window` 1 MiB, `WindowMax` 16 MiB), so a stuck far reader stalls only
+its own session. From the far end back, with c what a link's reader took
+(0 at the far reader): its window W doubles (up to `WindowMax`) only while
+c > S - w/2 (S the sizes it has had, summed; w the current one: a whole
+window received since it last grew, less than half unread); it then holds
+at most w unread, and the hop before it took at most c + w + 256 KiB. At the
+defaults the far link stays at 1 MiB, the middle one reaches at most
+2 MiB, the first at most 4 MiB: 7 MiB + 2 x 256 KiB (`internal/chainbound`
+computes it for any links, `Window` and `WindowMax`). With fixed windows
+(`WindowMax` = `Window`) it is links x W + hops x 256 KiB (3.5 MiB). Up to
+v0.14.5 this said 3.5 MiB at the defaults, which window growth (v0.14.0)
+broke (CHANGELOG). Guards: `TestChainBoundDefaults`, `TestSimChainBound`,
+`TestChainStalledFarReader`, the soak's chain-3hop. Hops are transports: a hop sees the header, the bytes
 and the answers and can forge them; encrypt end to end inside the
 session (TLS with a pinned certificate) where that matters
 ([SECURITY.md](SECURITY.md)). The design is
@@ -255,7 +267,7 @@ spread between runs is wide). A joined session at rest held
 0 goroutines and about 7.0 KiB of heap for its three
 sessions and joint (origin, one Forward hop, far end; `TestChainIdleCost`
 logs both for 200 sessions and fails above one goroutine per 20). In-flight bytes for a stalled far reader stay within the
-links' windows plus 256 KiB per hop (`TestChainStalledFarReader`).
+links' windows as grown plus 256 KiB per hop (`TestChainStalledFarReader`).
 
 ## Performance
 

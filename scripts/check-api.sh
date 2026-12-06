@@ -13,7 +13,10 @@ APIDIFF=golang.org/x/exp/cmd/apidiff@v0.0.0-20260908205506-85c1c2202aba
 dir=$1 prefix=$2 name=$3
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-base=$(git describe --tags --abbrev=0 --match "${prefix}v[0-9]*" HEAD^ 2>/dev/null || true)
+# The newest release merged into HEAD^, by version: git describe takes the
+# nearest tag, an older release on a merge of two lines (it took v0.14.4
+# for v0.14.5 on a round's merges).
+base=$(git tag --merged HEAD^ --list "${prefix}v[0-9]*" --sort=-v:refname 2>/dev/null | head -n 1)
 if [ -z "$base" ]; then
 	echo "check-api: $name: no release tag ${prefix}v* before HEAD (a shallow clone? fetch the tags)" >&2
 	exit 1

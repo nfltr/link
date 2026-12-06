@@ -602,13 +602,15 @@ func TestDrainReturnsAfterTheCutItRaced(t *testing.T) {
 		t.Fatal(err)
 	}
 	gc.armed.Store(true) // the first cut's ABORT waits here
-	first := make(chan struct{})
-	go func() { lm.cut(); close(first) }()
+	go lm.cut()
 	<-gc.entered
 	time.AfterFunc(200*time.Millisecond, func() { close(gc.release) })
 	lm.cut()
+	// The first cut's ABORT was let go before this one returned. Not
+	// "the first cut returned": its goroutine notes that after the cut's
+	// end wakes this one, so under -race this one could look first.
 	select {
-	case <-first:
+	case <-gc.release:
 	default:
 		t.Fatal("the second cut returned while the first was still sending its ABORTs")
 	}

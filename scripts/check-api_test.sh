@@ -50,4 +50,20 @@ for flags in --no-tags '--depth 1'; do
 	grep -q 'no release tag\|changed since v0.1.0' "$t/out" ||
 		fail "clone $flags: want 'no release tag' (or a real comparison), got: $(cat "$t/out")"
 done
+# A merge of two release lines (a round's merge commits): the base is the
+# newest release merged, v0.2.0, though v0.1.1 is fewer commits away (git
+# describe took link v0.14.4 for v0.14.5 on such merges and failed make ci).
+git -C "$o" checkout -q -b next v0.1.0
+printf 'package m\n\nfunc C() {}\n' >"$o/c.go"
+git -C "$o" add c.go && git -C "$o" commit -qm 'add C' && git -C "$o" tag v0.2.0
+git -C "$o" checkout -q -
+for i in 1 2 3; do git -C "$o" commit -q --allow-empty -m "main $i"; done
+git -C "$o" tag v0.1.1
+git -C "$o" merge -q --no-ff -m 'merge next' next
+printf 'func D() {}\n' >>"$o/m.go"
+git -C "$o" commit -qam 'add D'
+[ "$(git -C "$o" describe --tags --abbrev=0 HEAD^)" = v0.1.1 ] || fail "fixture: git describe no longer prefers the nearer v0.1.1"
+run
+[ $rc -ne 0 ] && grep -q 'changed since v0.2.0' "$t/out" ||
+	fail "two release lines merged: want a comparison against v0.2.0, the newest release, got status $rc: $(cat "$t/out")"
 echo "check-api_test: ok"

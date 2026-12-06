@@ -262,8 +262,9 @@ func TestEndAckResetEndsTheWait(t *testing.T) {
 // drain_at_shutdown waited the 30 s idle bound).
 func TestEndAckCloseWriteRacingResetEndsTheWait(t *testing.T) {
 	r := newHopRig(t)
-	r.armed.Store(true) // C takes nothing: no ENDACK can come
-	r.a.endHere(nil)    // Reset's first step; its drop has not run yet
+	r.armed.Store(true)                   // C takes nothing: no ENDACK can come
+	traceRC(r.a.m, r.a.id, "A", "AReset") // -tags linktrace: Reset logs it before its first step
+	r.a.endHere(nil)                      // Reset's first step; its drop has not run yet
 	if err := r.a.CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
@@ -410,6 +411,7 @@ func TestEndAckFarEndCloseBeforeFinFails(t *testing.T) {
 // or A's own half close comes first.
 func TestEndAckFarEndClosedFirstFails(t *testing.T) {
 	r := newHopRig(t)
+	traceRCEnv("CClose") // -tags linktrace: C is the test's far end
 	_ = r.c.Close()
 	time.Sleep(100 * time.Millisecond) // the hop read C's close
 	if _, err := r.a.Write([]byte("tail")); err != nil {
@@ -480,5 +482,24 @@ func TestEndAckCutWhileTheTailCopiesHoldsTheAbort(t *testing.T) {
 	}
 	if len(b) < testWindow || !bytes.Equal(b, tail[:len(b)]) {
 		t.Fatalf("C read %d bytes, then %v: want at least its window of A's bytes, then the failure", len(b), err)
+	}
+}
+
+// TestCloseWriteAfterAFailureSendsNoFin (spec/RelayedClose.tla AClose:
+// after rst A's close sends nothing): a CloseWrite racing a Reset that
+// already failed the session (endHere, its RESET not yet written) sends
+// no FIN: the peer would read a clean end of a stream that failed before
+// the RESET reached it (the traced TestEndAckCloseWriteRacingResetEndsTheWait:
+// J received a FIN after A's reset).
+func TestCloseWriteAfterAFailureSendsNoFin(t *testing.T) {
+	s, p := openPair(t, v2cfg, v2cfg)
+	traceRC(s.m, s.id, "A", "AReset") // -tags linktrace: Reset logs it before its first step
+	s.endHere(nil)                    // Reset's first step; its RESET has not been written
+	if err := s.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	_ = p.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := p.Read(make([]byte, 1)); err == io.EOF {
+		t.Fatal("RelayedClose.tla AClose: the peer read a clean end of a session reset here")
 	}
 }
