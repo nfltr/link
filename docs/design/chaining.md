@@ -237,9 +237,15 @@ most
 
     sum over the n links of W_i  +  (n - 1) x 256 KiB
 
-(W_i the receiver's window on link i; 256 KiB the write batch a Join holds
-between popping and writing). Defaults (1 MiB windows) over 3 links:
-3.5 MiB. A stalled far reader stalls only its session: the origin's
+(W_i the receiver's window on link i, as it may have grown; 256 KiB the
+write batch a Join holds between popping and writing). With fixed 1 MiB
+windows over 3 links: 3.5 MiB. Windows grow (FeatureGrow, v0.14.0) while
+a link's reader keeps up, and a hop's reader keeps up while its onward
+link has credit, so for a far reader that never reads the far link stays
+at W, the middle one reaches at most 2W and the first at most 4W: 7.5 MiB
+at the defaults (`Window` 1 MiB, `WindowMax` 16 MiB). The formula, for
+any n and WindowMax, is README.md "Chaining" and `internal/chainbound`
+(`TestSimChainBound`). A stalled far reader stalls only its session: the origin's
 Write waits for credit after those bytes, every other session on every
 link keeps moving (per-session credit composes; there is no
 connection-wide credit to exhaust). Memory per spliced session at one
@@ -571,11 +577,12 @@ it, none a change of direction):
 - **The in-flight bound** holds as designed: a stalled far reader holds
   at most the links' windows plus one 256 KiB batch per hop
   (`TestChainStalledFarReader`, 1-4 links; the chain soak, 3 links, 3.3-3.5
-  MiB of a 3.5 MiB bound).
+  MiB of a 3.5 MiB bound with fixed windows; with growth since v0.14.0 up
+  to 7.0 MiB of 7.5 MiB, section 3).
 - **Benchmarks** are recorded in the README ("Chaining").
 - **Soak**: the `chain-3hop` config and `soak/cmd/linkhop` (the same
   roles as processes, for a run across pods) are in the soak module
-  (SOAK.md, "Chains").
+  (SOAK.md, "Chaining").
 
 ### Measured (Apple M5, 10 CPUs, a shared host under load; TCP loopback, in process)
 
@@ -592,4 +599,4 @@ spread between runs is wide). A joined session at rest holds
 0 goroutines and about 7.0 KiB of heap for its three
 sessions and joint (origin, one Forward hop, far end; `TestChainIdleCost`,
 200 sessions). In-flight bytes for a stalled far reader stay within the
-links' windows plus 256 KiB per hop (`TestChainStalledFarReader`).
+links' windows as grown plus 256 KiB per hop (`TestChainStalledFarReader`).

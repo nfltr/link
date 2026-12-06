@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nfltr/link"
+	"github.com/nfltr/link/internal/chainbound"
 	"github.com/nfltr/link/peerlink"
 	"github.com/nfltr/link/peerlink/peerlinktest"
 	"github.com/nfltr/link/soak/chainsoak"
@@ -25,26 +26,14 @@ import (
 // peerlink.Forward (chainsoak, as cmd/linkhop runs it across pods). Per
 // epoch, at the points and of the kinds its seed draws (chainPlan): echo
 // workers; the middle link cut, fined or stalled (hop 1 redials); a
-// stalled far reader's bytes in flight measured against 3 windows +
-// 2 x 256 KiB; then hop 2 killed, hop 2 drained (its joined sessions
+// stalled far reader's bytes in flight measured against
+// chainbound.InFlight (7.5 MiB with growing windows); then hop 2 killed, hop 2 drained (its joined sessions
 // finish, new opens are refused CodeDraining), or the last link
 // black-holed; then every Node drains.
 
 // chainNode is a Node listening on loopback (and dialling next's proxy).
-// chainWindowMax: the chain's windows stay at link.DefaultWindow, the
-// in-flight bound's (3 windows + 2 x 256 KiB). With growth (FeatureGrow,
-// v0.14; SOAKCHAINGROW=1) a stalled far reader held up to 5.0 MiB of that
-// 3.5 MiB bound (TestChainSoakShort, SOAKSEED=1 or 5, at 7d12ebd): the hops
-// read ahead while their onward sessions had credit, so the origin's and
-// hop 1's windows grew. An open finding (SOAK.md "Findings"): the bound or
-// the growth rule for a hop's sessions has to change, a design decision.
-func chainWindowMax() int {
-	if os.Getenv("SOAKCHAINGROW") != "" {
-		return 0 // DefaultWindowMax: windows grow
-	}
-	return link.DefaultWindow
-}
-
+// Its windows grow (link's defaults): the soak checks the bound that
+// growth allows (chainbound.InFlight, README.md "Chaining").
 type chainNode struct {
 	n  *peerlink.Node
 	px *peerlinktest.Proxy // the proxy in front of its listener
@@ -57,7 +46,7 @@ func newChainNode(t *testing.T, name string, next *chainNode) *chainNode {
 	}
 	t.Cleanup(func() { _ = ln.Close() })
 	c := &chainNode{px: peerlinktest.NewProxy(t, ln.Addr().String())}
-	cfg := peerlink.Config{Listener: ln, Link: link.Config{Liveness: link.LivenessFast, WindowMax: chainWindowMax(), Auth: nameAuth(name)}}
+	cfg := peerlink.Config{Listener: ln, Link: link.Config{Liveness: link.LivenessFast, Auth: nameAuth(name)}}
 	if next != nil {
 		cfg.Link.Hop = true // a hop: ENDACK once the onward peer's came (spec/RelayedClose.tla)
 		cfg.Dial = func(ctx context.Context, _ string) (net.Conn, error) {
@@ -74,7 +63,7 @@ func runChainEpoch(t *testing.T, d time.Duration, st *stats, seed uint64, e, i i
 	echo := newChainNode(t, "echo", nil)
 	hop2 := newChainNode(t, "hop2", echo)
 	hop1 := newChainNode(t, "hop1", hop2)
-	origin := mustPeer(t, peerlink.Config{Link: link.Config{Liveness: link.LivenessFast, WindowMax: chainWindowMax(), Auth: nameAuth("origin")},
+	origin := mustPeer(t, peerlink.Config{Link: link.Config{Liveness: link.LivenessFast, Auth: nameAuth("origin")},
 		Dial: func(ctx context.Context, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "tcp", hop1.px.Addr())
@@ -89,7 +78,7 @@ func runChainEpoch(t *testing.T, d time.Duration, st *stats, seed uint64, e, i i
 	st.planned(e, faultPlan)
 	st.mu.Lock()
 	st.DeadAfterBound = deadAfter.Seconds()
-	st.InFlightBound = 3*link.DefaultWindow + 2*256<<10
+	st.InFlightBound = chainbound.InFlight(3, link.DefaultWindow, link.DefaultWindowMax) // 7.5 MiB
 	st.mu.Unlock()
 
 	start := time.Now()

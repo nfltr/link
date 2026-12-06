@@ -159,6 +159,10 @@ type summary struct {
 	Samples   []sample          `json:"samples"`
 	Failures  []string          `json:"failures"`
 	Pass      bool              `json:"pass"`
+	// ChainWindows is "grow" since chain-3hop's windows grow again
+	// (link's defaults); a run without it ran fixed windows and does not
+	// count toward the 24 h (soakhours).
+	ChainWindows string `json:"chain_windows,omitempty"`
 }
 
 func TestSoak(t *testing.T) {
@@ -183,7 +187,7 @@ func TestSoak(t *testing.T) {
 		{"chain-3hop", nil, runChainEpoch},
 	}
 	sum := &summary{Start: time.Now(), Seed: seed, First: first, Epoch: epoch.Seconds(), GoVersion: runtime.Version(),
-		OS: runtime.GOOS + "/" + runtime.GOARCH, CPUs: runtime.NumCPU(), Configs: map[string]*stats{}}
+		OS: runtime.GOOS + "/" + runtime.GOARCH, CPUs: runtime.NumCPU(), Configs: map[string]*stats{}, ChainWindows: "grow"}
 	for _, c := range configs {
 		sum.Configs[c.name] = &stats{}
 	}

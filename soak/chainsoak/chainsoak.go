@@ -108,7 +108,8 @@ func closeWrite(s peerlink.Session) error {
 
 // InFlight opens a Stuck session to peer on l and writes into it until
 // its writes stall for settle: what the path holds for a stalled far
-// reader (at most the sum of its links' windows plus 256 KiB per hop).
+// reader (at most its links' windows as grown plus 256 KiB per hop:
+// link's internal/chainbound.InFlight).
 // The session is closed when it returns.
 func InFlight(ctx context.Context, l peerlink.Link, peer string, settle time.Duration) (int64, error) {
 	s, err := l.Open(ctx, peer, []byte(Stuck))

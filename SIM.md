@@ -35,6 +35,13 @@ chosen by the seed:
   at a relay J to a client C's session (`peerlink.Join`, A's session
   wrapped or native), over two connections. A writes, closes its write
   side and may reset. Faults hit A's connection.
+- `TestSimChainBound` (`peerlink/sim_bound_test.go`): a chain of 2 or 3
+  links, each hop a `peerlink.Join`, whose far end never reads while the
+  origin writes all it can; the seed picks the window (128 or 256 KiB),
+  whether it grows (to 4 windows or the default 16 MiB) or stays fixed,
+  the steps and the stalls. `TestSimChainBoundWitness` plants the bound
+  stated before window growth (fixed windows) and must see a seed fail
+  it.
 - `TestSimPaths` (`pathswitch/sim_test.go`, over pathswitch's test
   harness): a session moving two payloads both ways over a relayed and a
   direct path. After each chunk the client writes, the seed may pick one
@@ -63,6 +70,7 @@ The run then checks these invariants:
 | C never sees a clean whole close after A's reset or the cut of A's connection | spec/RelayedClose.tla ResetIsAbort |
 | every call returns once both Muxes closed | |
 | each path end reads the other's whole payload, then its end, and the run ends | spec/DirectPath.tla |
+| a chain's origin writes at most `chainbound.InFlight` toward a far reader that reads nothing, at every step and at the quiet end (the run logs the seed nearest it) | README.md "Chaining", spec/CreditGrow.tla NoGrowthAhead |
 
 ## Running it
 

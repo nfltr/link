@@ -14,7 +14,7 @@ summary as an artifact.
 
 ## What it runs
 
-Four pairs at once (and the chain-3hop path, "Chains" below), each in epochs (`SOAKEPOCH`, default 5 min) on a
+Four pairs at once (and the chain-3hop path, "Chaining" below), each in epochs (`SOAKEPOCH`, default 5 min) on a
 fresh pair:
 
 | pair | transport | direction |
@@ -62,8 +62,9 @@ waiting for the far end's answer, then checked by SHA-256):
   it joined (`CodeConnLost`, read by the origin as from its peer) and
   redials;
 - at 45-60 % a stalled far reader's bytes in flight are measured: at most
-  3 windows + 2 x 256 KiB (3.5 MiB with the chain's fixed 1 MiB windows),
-  or the run fails;
+  what the links' windows may grow to plus 2 x 256 KiB (7.5 MiB at the
+  default windows; README.md "Chaining", `internal/chainbound`), or the run
+  fails;
 - at 65-80 %, one of: hop 2 killed (the origin reads `CodeConnLost`
   from hop 1), hop 2 drained (what it joined finishes, new opens are
   refused `CodeDraining`), or the last link black-holed (hop 2 sees it
@@ -86,7 +87,7 @@ such as a cluster's pod network):
     linkhop -role echo   -listen :7000
     linkhop -role hop    -listen :7000 -next echo:7000
     linkhop -role hop    -listen :7000 -next hop-2:7000
-    linkhop -role origin -next hop-1:7000 -hops 2 -duration 1h -bound 3670016 -out chain.json
+    linkhop -role origin -next hop-1:7000 -hops 2 -duration 1h -bound 7864320 -out chain.json
 
 The origin runs `-workers` echo loops of mixed sizes and measures a
 stalled far reader's in-flight bytes every `-inflight`; its JSON summary
@@ -172,13 +173,16 @@ run with its replay.
 
 ## Findings (seeded soak, 2026-12-06)
 
-- Open: with window growth (FeatureGrow, v0.14), chain-3hop's stalled far
-  reader held up to 5.0 MiB against its 3.5 MiB bound (3 windows +
-  2 x 256 KiB; `cmd/linkhop -bound` states the same): its hops read ahead
-  while their onward sessions had credit, so the windows behind them grew.
-  `SOAKCHAINGROW=1 SOAKSEED=1 go test ./soak -run TestChainSoakShort`
-  fails (at 7d12ebd too); the chain runs fixed windows until the bound or
-  the growth rule for a hop's sessions changes.
+- Fixed (the bound restated; a defect, CHANGELOG): with window growth
+  (FeatureGrow, v0.14), chain-3hop's stalled far reader held up to 5.0 MiB
+  against its stated 3.5 MiB bound (3 windows + 2 x 256 KiB): its hops
+  read ahead while their onward sessions had credit, so the windows behind
+  them grew. The growth rule allows at most 7.5 MiB at the default windows
+  (README.md "Chaining"); the soak checks that bound and runs growing windows
+  again (`SOAKSEED=1 go test ./soak -run TestChainSoakShort`: 7.0 MiB).
+  The runs recorded while the chain ran fixed windows do not count toward
+  the 24 h: `make check-soak` counts only summaries with `chain_windows`
+  "grow".
 
 ## Results
 

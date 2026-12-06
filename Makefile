@@ -41,7 +41,7 @@ test-race:
 	go test -count=1 -race ./...
 
 # sim: the seeded simulator (SIM.md): RUN (TestSim: every scenario;
-# TestSimMux, TestSimRelayed, TestSimPaths) from seed SEED for STEPS steps in all, 1000
+# TestSimMux, TestSimRelayed, TestSimChainBound, TestSimPaths) from seed SEED for STEPS steps in all, 1000
 # per seed; REPEAT tries the same seeds again (TestSimMux replays its
 # interleaving too; the others' goroutines interleave as Go schedules them).
 # sim-ci, make ci's share: 1M steps of each scenario from a first seed that

@@ -91,7 +91,7 @@ func main() {
 	metricsAddr := flag.String("metrics", "", "serve Prometheus text on this address's /metrics (empty: none)")
 	flag.DurationVar(&o.duration, "duration", time.Hour, "origin: how long to run")
 	flag.DurationVar(&o.inflight, "inflight", time.Minute, "origin: how often to measure a stalled far reader's in-flight bytes (0: never)")
-	flag.Int64Var(&o.bound, "bound", 0, "origin: the in-flight bound in bytes (0: unchecked), e.g. links x 1 MiB + hops x 256 KiB")
+	flag.Int64Var(&o.bound, "bound", 0, "origin: the in-flight bound in bytes (0: unchecked), e.g. 7864320 for 3 links at the default windows (README.md \"Chaining\")")
 	flag.DurationVar(&o.drain, "drain", 30*time.Second, "hop, echo: the drain's deadline after SIGTERM")
 	out := flag.String("out", "", "origin: the JSON summary's path (default stdout)")
 	flag.Parse()
