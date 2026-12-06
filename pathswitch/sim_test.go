@@ -60,7 +60,12 @@ func TestSimPaths(t *testing.T) {
 // TestSimPathsReplay: two runs of each of 20 seeds from LINKSIM_SEED
 // log the same schedule hash (the events, the path and the bytes each end
 // retained at each step, what each end read): no wall clock or Go scheduling leaks into a run.
+// Not under -race, whose runtime shuffles the run queue on purpose
+// (TestSimPaths still runs there).
 func TestSimPathsReplay(t *testing.T) {
+	if raceEnabled {
+		t.Skip("-race shuffles the scheduler's run queue: a seed's interleaving is not its own")
+	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	first := uint64(1)
 	if v, err := strconv.ParseUint(os.Getenv("LINKSIM_SEED"), 10, 64); err == nil {
