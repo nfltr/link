@@ -25,6 +25,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -159,7 +160,7 @@ func (n *Net) faultLocked() {
 		}
 	case k == 1 && n.f.Reset:
 		i := n.rng.IntN(2) // end i resets: its peer reads what arrived, then the reset
-		n.Log = append(n.Log, "reset from "+string(rune('0'+i)))
+		n.Log = append(n.Log, "reset from "+strconv.Itoa(i))
 		n.ended = true
 		n.d[i].flight = nil
 		n.d[i].err = ErrCut

@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-func env(name string, def uint64) uint64 {
-	if v, err := strconv.ParseUint(os.Getenv(name), 10, 64); err == nil {
+func env(name string, def int) int {
+	if v, err := strconv.Atoi(os.Getenv(name)); err == nil && v >= 0 {
 		return v
 	}
 	return def
@@ -22,9 +22,12 @@ func env(name string, def uint64) uint64 {
 // (default def, a quarter under -short) or LINKSIM_SECONDS ran, and logs
 // the seed range covered. A failing seed fails t with its replay
 // command; with LINKSIM_ALL every failing seed is reported.
-func Seeds(t *testing.T, def uint64, f func(seed uint64, steps int) error) {
+func Seeds(t *testing.T, def int, f func(seed uint64, steps int) error) {
 	t.Helper()
-	first := env("LINKSIM_SEED", 1)
+	first, err := strconv.ParseUint(os.Getenv("LINKSIM_SEED"), 10, 64)
+	if err != nil {
+		first = 1
+	}
 	total := env("LINKSIM_STEPS", def)
 	if testing.Short() && os.Getenv("LINKSIM_STEPS") == "" {
 		total = def / 4
@@ -32,9 +35,9 @@ func Seeds(t *testing.T, def uint64, f func(seed uint64, steps int) error) {
 	per := env("LINKSIM_RUN", 1000)
 	budget := time.Duration(env("LINKSIM_SECONDS", 0)) * time.Second
 	start := time.Now()
-	seed, done, failed := first, uint64(0), 0
+	seed, done, failed := first, 0, 0
 	for done < total && (budget == 0 || time.Since(start) < budget) {
-		if err := f(seed, int(per)); err != nil {
+		if err := f(seed, per); err != nil {
 			if os.Getenv("LINKSIM_ALL") == "" {
 				t.Fatalf("%s seed %d: %v\nreplay: make sim RUN=%s SEED=%d STEPS=%d (REPEAT=n: n tries, the goroutines' interleaving is Go's)", t.Name(), seed, err, t.Name(), seed, per)
 			}

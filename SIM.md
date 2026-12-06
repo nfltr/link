@@ -35,6 +35,14 @@ chosen by the seed:
   at a relay J to a client C's session (`peerlink.Join`, A's session
   wrapped or native), over two connections. A writes, closes its write
   side and may reset. Faults hit A's connection.
+- `TestSimPaths` (`pathswitch/sim_test.go`, over pathswitch's test
+  harness): a session moving two payloads both ways over a relayed and a
+  direct path. After each chunk the client writes, the seed may pick one
+  network event: the direct path verified or refused, a move, a path's
+  death, a stall it recovers from, the agent's rebind and repunch, or the
+  client's own network change with its re-check or expiry. An event is
+  taken only where spec/DirectPath.tla allows it, so the run's trace can be
+  checked.
 
 `link.SimPoints` (`sim_points_test.go`) holds a goroutine at each race
 window that a test hook marks (`testHookOpenChecked`,
@@ -54,10 +62,11 @@ The run then checks these invariants:
 | an Open the peer's drain refuses fails ErrGoAway, unless a cut or this side's close ended it | spec/Link.tla, Drain's doc |
 | C never sees a clean whole close after A's reset or the cut of A's connection | spec/RelayedClose.tla ResetIsAbort |
 | every call returns once both Muxes closed | |
+| each path end reads the other's whole payload, then its end, and the run ends | spec/DirectPath.tla |
 
 ## Running it
 
-    make sim                          # 1M steps of each scenario from seed 1
+    make sim                          # 1M steps of TestSimMux and TestSimRelayed, 1000 TestSimPaths seeds, from seed 1
     make sim RUN=TestSimMux SEED=290 STEPS=1000 REPEAT=20
     make sim-ci                       # make ci's job: 1M steps each, seeds move daily
 
@@ -83,6 +92,21 @@ copied in unchanged; the first one also needed the test hook its fix added
 | an Open racing the peer's drain failed net.ErrClosed, not ErrGoAway (3d38eb7) | 1928587 (v0.14.4) | 14 of 2000 | 0 of 1000 |
 | a reset after the FIN reached the other end as a clean whole close (a90eef5) | 7a2b6fc | 12 of 200 | 0 of 1000 |
 
+It also found one new defect. On a Linux VM, `make sim-nightly` (10M steps
+of each scenario) failed TestSimMux at seed 20793006290 with no network
+fault: an Open got "use of closed network connection" while the peer
+drained. 3d38eb7 covered an Open that found the Mux closed, but not one
+parked for its turn and then woken by the connection's end. dd96f65 fixes
+that case; TestOpenParkedPastPeerGoAwayThenClosedFailsGoAway failed before
+it. TestSimRelayed's 10M steps in that run were clean.
+
+The simulator does not yet reproduce two other defects of the same kind:
+
+- a relay client's dial that did not redial on GOAWAY. That code is the
+  relay client's, not link's.
+- a rejected pathswitch trace in TestWaitAckedThenMove. TestSimPaths
+  covers moves, but its traces have not hit that rejection yet.
+
 ## Traces
 
 `make sim-traces` records TestSimMux's runs with `-tags linktrace`. It
@@ -107,3 +131,9 @@ The others (a Close, Forget or Accept after the session's Drop, an
 Acquire before the Accept is logged) are not yet sorted into recorder
 order or product. Until each is, a sim trace's rejection is a lead to
 follow, not a verdict.
+
+TestSimPaths's traces (`LINKTRACE=<dir>`, `-tags linktrace`, then
+`scripts/spec.sh dtrace <trace> c2a|a2c`) were accepted for 48 of 50 seeds.
+The other two are an Open on the path already in use. The harness's
+automatic fallback ignores the stream end's epoch, so it moves again after
+a move already happened. DirectPath.tla's decider never does that.
