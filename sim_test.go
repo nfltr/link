@@ -215,8 +215,8 @@ func simMux(seed uint64, steps int, h hash.Hash64) error {
 	r.setStep(math.MaxInt64)
 	sn.Flush()
 	r.mu.Lock()
-	for _, ss := range r.sess {
-		for _, e := range ss.end {
+	for id := range r.next { // in id order, not the map's: the run replays
+		for _, e := range r.sess[id].end {
 			if e != nil {
 				r.unpause(e)
 			}
@@ -236,10 +236,10 @@ func simMux(seed uint64, steps int, h hash.Hash64) error {
 	r.closing[0], r.closing[1] = true, true
 	r.mu.Unlock()
 	r.final.Store(true)
-	_ = r.mux[0].Close()
-	_ = r.mux[1].Close()
-	_ = a.Close()
-	_ = b.Close()
+	for _, c := range []io.Closer{r.mux[0], r.mux[1], a, b} {
+		_ = c.Close()
+		synctest.Wait() // each close's goroutines run out before the next: the trace's end replays too
+	}
 	done := make(chan struct{})
 	go func() { r.wg.Wait(); close(done) }()
 	select {

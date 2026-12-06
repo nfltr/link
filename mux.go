@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -480,7 +482,8 @@ func (m *Mux) close() {
 		traceEv(m.c.credit.tr, traceEvent{ev: "Down"})
 	}
 	err := m.connErr()
-	for _, s := range sess {
+	for _, id := range slices.Sorted(maps.Keys(sess)) { // as cut's
+		s := sess[id]
 		if traceOn && s.err.Load() == nil { // spec/TraceRelayedClose.tla
 			traceRC(m, s.id, "Jin", "JDown")
 		}
@@ -564,10 +567,9 @@ func (m *Mux) cut() {
 	m.cutting = true
 	m.cutEnded = make(chan struct{})
 	defer close(m.cutEnded)
-	ids := make([]string, 0, len(m.sess))
-	for id, s := range m.sess {
-		ids = append(ids, id)
-		s.fail(fmt.Errorf("%w: %w", ErrConnClosed, ErrDrainDeadline)) // before its ABORT ends its credit (writeErr)
+	ids := slices.Sorted(maps.Keys(m.sess)) // in id order, not the map's: a sim seed replays (SIM.md)
+	for _, id := range ids {
+		m.sess[id].fail(fmt.Errorf("%w: %w", ErrConnClosed, ErrDrainDeadline)) // before its ABORT ends its credit (writeErr)
 	}
 	if traceOn {
 		traceEv(m.c.credit.tr, traceEvent{ev: "Cut", n: len(ids)})
