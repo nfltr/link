@@ -6,10 +6,12 @@
 package link
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -18,13 +20,24 @@ import (
 // what a failing writer took: TestReadWriteToEndFreesTheClaim's trace,
 // a WWrite of 0 after a pop of 2, was rejected.
 func TestReadTraceWWriteIsWhatWasHanded(t *testing.T) {
-	dir, err := os.MkdirTemp("", "readtrace") // not t.TempDir: the session's goroutines may still write as it is removed
+	dir := t.TempDir()
+	t.Setenv("LINKTRACE_READ", dir)
+	// The Muxes are closed and their Serves done before dir goes (the
+	// cleanups run last first): a session's last steps, logged as its
+	// Mux ends, opened a file in a removed dir (traces-all, 2026-12-06).
+	got := make(chan *Session, 1)
+	c, sv := v2pair(t, v2cfg, v2cfg)
+	dm, lm := NewMux(c), NewMux(sv)
+	var wg sync.WaitGroup
+	for _, m := range []*Mux{dm, lm} {
+		wg.Go(func() { _ = m.Serve(func(_ []byte, s *Session) { got <- s }) })
+	}
+	t.Cleanup(func() { _, _ = dm.Close(), lm.Close(); wg.Wait() })
+	s, err := dm.Open(context.Background(), []byte("h"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	t.Setenv("LINKTRACE_READ", dir)
-	s, p := openPair(t, v2cfg, v2cfg)
+	p := <-got
 	if _, err := p.Write([]byte("ab")); err != nil {
 		t.Fatal(err)
 	}
