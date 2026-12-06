@@ -26,7 +26,7 @@ import (
 // finds them). Fields:
 //
 //	ev   the action; t: a frame received (fin, abort, eack); ret: AClose's
-//	     wait or err; r: CloseWriteSync's result (ARet: clean or err);
+//	     wait or err, w: "0" when A wrote no byte (the check's K = 0), else "1"; r: CloseWriteSync's result (ARet: clean or err);
 //	     eof: D1End's clean end ("1") or failure ("0"); held: D0Fail's
 //	     abort waits for d1 ("1") or goes now ("0")
 type rcKey struct {
@@ -42,6 +42,7 @@ var rc struct {
 	roles map[rcKey]string // A, Jin, Jout, C
 	rst   map[rcKey]bool   // A's reset was logged (AReset, AIdle)
 	gone  bool             // RelayGone logged: J takes no more steps
+	jack  bool             // C's whole close read at Jout: its JAck goes before A's next ARecv
 }
 
 // traceRelayed marks a relayed path's sessions for test, when
@@ -57,7 +58,7 @@ func traceRelayed(test string, a, jin, jout, c *Session) {
 	rc.path = filepath.Join(dir, fmt.Sprintf("relayedclose-%s-%d.ndjson", strings.ReplaceAll(test, "/", "-"), rcSeq))
 	rc.roles = map[rcKey]string{{a.m, a.id}: "A", {jin.m, jin.id}: "Jin", {jout.m, jout.id}: "Jout", {c.m, c.id}: "C"}
 	rc.rst = map[rcKey]bool{}
-	rc.gone = false
+	rc.gone, rc.jack = false, false
 }
 
 func traceRelayedOff() {
@@ -72,8 +73,11 @@ func traceRC(m *Mux, sid, role, ev string, kv ...string) {
 	rc.mu.Lock()
 	k := rcKey{m, sid}
 	path, e := rc.path, ev
+	jack := false
 	if rc.roles[k] != role || rc.gone && (role == "Jin" || role == "Jout") {
 		e = ""
+	} else if e == "ARecv" && rc.jack {
+		rc.jack, jack = false, true
 	} else if e == "AReset" || e == "AIdle" {
 		if rc.rst[k] { // AIdle's own Reset, or a second one
 			e = ""
@@ -81,6 +85,9 @@ func traceRC(m *Mux, sid, role, ev string, kv ...string) {
 		rc.rst[k] = true
 	}
 	rc.mu.Unlock()
+	if jack {
+		traceRCWrite(path, "JAck", nil)
+	}
 	if e == "" {
 		return
 	}
@@ -129,7 +136,14 @@ func traceRCFrame(m *Mux, f rxFrame) {
 		t = "abort"
 	default:
 		t = "close"
-		traceRC(m, f.SID, "Jout", "JAck") // C closed whole before it took A's end
+		// C closed whole before it took A's end: J takes it (JAck) where
+		// it answers A, which it does only once A's end came in, so it is
+		// logged before A reads that answer (TestRelayedTraceJAckOfACloseAtJsAnswer)
+		rc.mu.Lock()
+		if rc.roles[rcKey{m, f.SID}] == "Jout" && !rc.gone {
+			rc.jack = true
+		}
+		rc.mu.Unlock()
 	}
 	traceRC(m, f.SID, "A", "ARecv", "t", t)
 	traceRC(m, f.SID, "Jin", "JRecv", "t", t)
@@ -143,7 +157,11 @@ func traceRCClose(s *Session) {
 	if s.err.Load() != nil {
 		r = "err"
 	}
-	traceRC(s.m, s.id, "A", "AClose", "ret", r)
+	w := "1" // A wrote a byte (K = 1), or none (K = 0: scripts/spec.sh rctrace)
+	if !s.wrote.Load() {
+		w = "0"
+	}
+	traceRC(s.m, s.id, "A", "AClose", "ret", r, "w", w)
 }
 
 // traceRCRet logs what A's wait for its ENDACK returned (ARet).

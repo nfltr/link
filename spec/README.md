@@ -425,13 +425,16 @@ Trace recorder (`-tags linktrace`,
 `LINKTRACE_RELAYED=<dir>`, `trace_relayed_on.go`): a test marks the
 four sessions of one relayed path (`traceRelayed`: A, J's in and out,
 C; the hop rig of `endack_test.go`), and each of RelayedClose's steps
-one of them takes is a line of `<dir>/relayedclose-<test>.ndjson`
+one of them takes is a line of `<dir>/relayedclose-<test>-<n>.ndjson` (one
+file per marked path)
 under the process-wide trace lock (all three parties in one process: a
 frame's send logged before its write, its receipt after its read, so
 the order is causal; no vector clocks). Logged: `AClose`, `ARecv`,
 `ADown`, `AIdle`, `AReset` (one of the three resets, by `ret`),
 `JRecv`, `D1End`, `JAck`, `JIdle`, `JSyncFail`, `D0CFail`, `CRecv`,
-`JAck` also for C's clean whole close,
+`JAck` also for C's clean whole close (logged as J answers A, just
+before A reads that answer: J answers only once A's end came in, and a
+`JAck` at the CLOSE's read, before A's FIN, would answer "close"),
 `JDown` (J's Mux ends a live session from A with its connection,
 `Mux.close`), `D0Fail` (`join.go`: `held` 1 when its abort of C waits
 for d1, `cutLater`), and the test's `Cut`, `CCut`, `CMute`, `CClose`, `Exit`,
@@ -439,7 +442,8 @@ for d1, `cutLater`), and the test's `Cut`, `CCut`, `CMute`, `CClose`, `Exit`,
 the test makes, are no steps of a crashed process); `ARet` is an observation (what A's
 ENDACK wait returned must be the model's `ret`: `CloseTruth` on the
 code's own result). The bytes are not logged: `TraceRelayedClose.tla`
-lets TLC take them (K = 1). `make spec-traces` checks the traces of
+lets TLC take them (K = 1, or 0 when `AClose`'s `w` says A wrote no
+byte). `make spec-traces` checks the traces of
 `TestEndAckWaitsForTheFarEnd`, `...FailsWhenTheFarEndIsCut`,
 `...FailsWhenItsConnectionIsCut` (`ADown`, the gap the first box run
 named), `...GivesUpWithoutProgress`, `...ResetEndsTheWait`,
@@ -453,7 +457,10 @@ module's steps the same both ways. Fixtures (`make spec-mutants`):
 `relayedclose-ok`, `relayedclose-ok-idle-abort-in-flight`,
 `relayedclose-ok-close-first`, `relayedclose-ok-exit`,
 `relayedclose-ok-abort-after-fin`, `relayedclose-ok-held`,
-`relayedclose-ok-relay-gone` accepted;
+`relayedclose-ok-relay-gone`, `relayedclose-ok-empty-close-race` (C's
+whole close racing an empty stream's end: its 'E') accepted;
+`relayedclose-close-race-acks-bytes` (the same 'E' for a stream that
+carried a byte),
 `relayedclose-relay-read-ack`, `relayedclose-close-before-ack`,
 `relayedclose-reset-keeps-wait`, `relayedclose-close-acks`,
 `relayedclose-abort-at-write-fail` (the mutants of those names; the

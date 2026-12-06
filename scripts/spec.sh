@@ -151,10 +151,12 @@ CFG
 # reaches the trace's end (TraceUnfinished violated).
 rctrace() {
 	cfg=$work/$(basename "$1").cfg
+	k=1 # A's bytes: none when its AClose says it wrote none (w "0")
+	! grep -q '"ev":"AClose".*"w":"0"' "$1" || k=0
 	cat >"$cfg" <<CFG
 CONSTANTS
     TraceFile = "$1"
-    K = 1
+    K = $k
     Mutant = "none"
 INIT TraceInit
 NEXT TraceNext
