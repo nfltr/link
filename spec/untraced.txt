@@ -6,3 +6,4 @@
 . TestCreditOpenMakesNoWakeChannel counts a default build's allocations; the recorder allocates its trace lines
 . TestSteadyStateAllocs counts a default build's allocations; the recorder allocates its trace lines
 . TestWriteToRecyclesReceivedBuffers measures a default build's allocations; the recorder allocates its trace lines
+. TestManyWritersWakeForTheirTurn bounds a default build's goroutine wakes per message (23.4 traced, want at most 20); the recorder's lock and lines add wakes
