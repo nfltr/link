@@ -1359,6 +1359,12 @@ func (s *Session) closeWrite(sync bool) (<-chan struct{}, error) {
 			s.m.ackDone(s.id, io.ErrClosedPipe)
 		}
 	}
+	if s.err.Load() != nil {
+		// failed (a Reset racing this one, its RESET not yet written; the
+		// peer's abort): no FIN, which the peer could read as a clean end
+		// before the RESET (spec/RelayedClose.tla AClose after rst)
+		return nil, nil
+	}
 	var synced <-chan struct{}
 	var err error
 	if sync { // the ping with the CLOSE: pending before the peer can answer it

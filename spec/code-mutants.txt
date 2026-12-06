@@ -945,6 +945,13 @@ file endack.go
 old s.ackWith("RFail", ctlAbort)
 new s.ackWith("RFail", ctlClean, ctlAbort)
 
+mutant rc-fin-after-failure TraceRelayedClose.tla:AClose
+dir .
+run ^TestCloseWriteAfterAFailureSendsNoFin$
+file mux.go
+old if s.err.Load() != nil {\n\t\t// failed (a Reset racing
+new if false {\n\t\t// failed (a Reset racing
+
 mutant eal-sfin-sends-no-fin TraceEndAckLeg.tla:SFin
 dir peerlink/quiclink
 run ^TestCloseWriteSendsTheFin$

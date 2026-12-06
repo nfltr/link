@@ -6,6 +6,7 @@
 package link
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,8 @@ import (
 // a test marks the four sessions of one relayed path (traceRelayed: A the
 // writer, J's sessions in (from A) and out (to C), C the far end); each
 // step of spec/RelayedClose.tla one of them takes is one JSON line in
-// <dir>/relayedclose-<test>.ndjson, written under trace_on.go's
+// <dir>/relayedclose-<test>-<n>.ndjson (n counts the process's marked
+// paths: a test that builds several writes one file each), written under trace_on.go's
 // process-wide lock: a frame's send is logged before its write, its
 // receipt after its read, so the file's order is causal (all three
 // parties run in the test's process). spec/TraceRelayedClose.tla checks
@@ -31,6 +33,8 @@ type rcKey struct {
 	m   *Mux
 	sid string
 }
+
+var rcSeq int // under rc.mu
 
 var rc struct {
 	mu    sync.Mutex
@@ -49,7 +53,8 @@ func traceRelayed(test string, a, jin, jout, c *Session) {
 	}
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
-	rc.path = filepath.Join(dir, "relayedclose-"+strings.ReplaceAll(test, "/", "-")+".ndjson")
+	rcSeq++
+	rc.path = filepath.Join(dir, fmt.Sprintf("relayedclose-%s-%d.ndjson", strings.ReplaceAll(test, "/", "-"), rcSeq))
 	rc.roles = map[rcKey]string{{a.m, a.id}: "A", {jin.m, jin.id}: "Jin", {jout.m, jout.id}: "Jout", {c.m, c.id}: "C"}
 	rc.rst = map[rcKey]bool{}
 	rc.gone = false

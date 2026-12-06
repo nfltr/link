@@ -42,6 +42,7 @@ func TestEndAckEmptyStreamAfterThePeersWholeClose(t *testing.T) {
 func TestEndAckEmptyStreamRelayedCloseRaceIsClean(t *testing.T) {
 	for i := range 20 {
 		r := newHopRig(t)
+		traceRCEnv("CClose") // -tags linktrace: C is the test's far end
 		go func() { _ = r.c.Close() }()
 		if err := r.a.CloseWriteSync(); err != nil {
 			t.Fatalf("run %d: A's CloseWriteSync of an empty stream: %v, want nil", i, err)
