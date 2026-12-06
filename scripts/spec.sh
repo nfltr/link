@@ -368,11 +368,15 @@ CFG
 }
 
 # rtrace FILE: TLC on one session's recorded reads (spec/TraceSessionRead.tla); it fails unless TLC takes every line.
+# Its byte counts in runs (scripts/read-squash.pl: the same verdict; one
+# id per byte, a trace of MBs never finished); RTRACE_BYTES=1: byte by byte.
 rtrace() {
 	cfg=$work/$(basename "$1").cfg
+	sq=$work/$(basename "$1").runs
+	if [ "${RTRACE_BYTES:-}" = 1 ]; then cp "$1" "$sq"; else perl scripts/read-squash.pl "$1" >"$sq"; fi
 	cat >"$cfg" <<CFG
 CONSTANTS
-    TraceFile = "$1"
+    TraceFile = "$sq"
     Readers <- TraceReaders
     Slices <- TraceSlices
     Copier <- TraceCopier
