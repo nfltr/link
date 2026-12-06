@@ -82,6 +82,19 @@ jobs:
           go-version-file: go.mod
       - run: make test-race
       - run: make test-linkdebug
+  # The seeded simulator (SIM.md): 1M steps of each scenario.
+  sim:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: make sim-ci
   # The cheap checks (each under a minute) fail the run while the others
   # still run.
   static:

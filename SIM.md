@@ -1,0 +1,84 @@
+# The seeded simulator
+
+link's rare defects are two rare events crossing in a narrow window: a
+GOAWAY and a connection's end between an Open's check and its add, a
+reset arriving just after a FIN. A test that scripts its fault at a fixed
+point finds the window it was written for. The simulator draws every step
+from a seed instead, so a long run crosses events at points nobody
+scripted, and a failing seed can be run again.
+
+## What a run is
+
+`internal/simnet` is an in-memory stream connection (standard library
+only). Nothing a side writes reaches the other until the driver takes a
+step. From the seed alone, a step does one of these:
+
+- delivers a prefix of one direction's bytes in flight (a delay, a split
+  segment);
+- holds one direction for up to 64 steps (a stalled path);
+- cuts the connection: both ends fail at once, bytes in flight lost;
+- resets it from one end: the other end reads what arrived, then the
+  reset.
+
+A stream never reorders or duplicates bytes (TCP does not), so those two
+faults are not in it. They belong to a datagram path (pathswitch), which
+the simulator does not drive yet.
+
+Between network steps the driver makes the applications' calls, also
+chosen by the seed:
+
+- `TestSimMux` (`sim_test.go`): two Muxes. The calls are Open from either
+  side, Write, CloseWrite, Close, Reset, a reader's pause and resume, and
+  Drain with a deadline. One run in four drains a side while the other
+  opens.
+- `TestSimRelayed` (`peerlink/sim_test.go`): an agent A's session joined
+  at a relay J to a client C's session (`peerlink.Join`, A's session
+  wrapped or native), over two connections. A writes, closes its write
+  side and may reset. Faults hit A's connection.
+
+`link.SimPoints` (`sim_points_test.go`) holds a goroutine at each race
+window that a test hook marks (`testHookOpenChecked`,
+`testHookCloseWriteSent`). The seed picks which goroutines are held and for
+how many of the driver's steps, so the other events of the run cross the
+window there.
+
+## What it checks
+
+At a run's quiet end, every byte is delivered and every reader is resumed.
+The run then checks these invariants:
+
+| invariant | source |
+|---|---|
+| a side reads a prefix of what its peer wrote | spec/LinkSession.tla |
+| io.EOF only after the peer's CloseWrite or Close, with every byte its Writes took | spec/LinkSession.tla, spec/RelayedClose.tla ReadsEof |
+| an Open the peer's drain refuses fails ErrGoAway, unless a cut or this side's close ended it | spec/Link.tla, Drain's doc |
+| C never sees a clean whole close after A's reset or the cut of A's connection | spec/RelayedClose.tla ResetIsAbort |
+| every call returns once both Muxes closed | |
+
+## Running it
+
+    make sim                          # 1M steps of each scenario from seed 1
+    make sim RUN=TestSimMux SEED=290 STEPS=1000 REPEAT=20
+    make sim-ci                       # make ci's job: 1M steps each, seeds move daily
+
+A failure prints its seed and the `make sim` line that runs it again.
+`LINKSIM_ALL=1` reports every failing seed instead of stopping at the
+first.
+
+A seed fixes the schedule: the network's steps, the faults, the calls and
+the holds. The goroutines on either end still interleave as Go schedules
+them, so a failing seed fails on some tries, not all. On the defects
+below, a failing seed failed again on 0 to 16 of 20 tries; `REPEAT` sets how
+many tries a replay gets. Exact replay would need every goroutine of a run serialized
+under the driver.
+
+## Defects it finds
+
+Each defect below was run on the commit before its fix. The sim files were
+copied in unchanged; the first one also needed the test hook its fix added
+(a no-op variable, no behaviour change):
+
+| defect | commit before the fix | failing seeds | after the fix |
+|---|---|---|---|
+| an Open racing the peer's drain failed net.ErrClosed, not ErrGoAway (3d38eb7) | 1928587 (v0.14.4) | 14 of 2000 | 0 of 1000 |
+| a reset after the FIN reached the other end as a clean whole close (a90eef5) | 7a2b6fc | 12 of 200 | 0 of 1000 |
