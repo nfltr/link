@@ -64,6 +64,7 @@ type simRun struct {
 	sess    map[int]*simSess
 	next    int
 	closing [2]bool      // Drain or Close called on side i
+	drainBy [2]time.Time // side i's Drain cuts the connection after this
 	drained [2]bool      // side i's Drain returned
 	final   atomic.Bool  // the run closed both Muxes
 	steps   atomic.Int64 // the steps the driver took
@@ -196,8 +197,12 @@ func simMux(seed uint64, steps int) error {
 		}
 	}
 	r.mu.Unlock()
-	for range 200 {
-		sn.Flush()
+	for quiet, i := 0, 0; quiet < 5 && i < 200; i++ { // until five flushes in a row move nothing
+		if sn.Flush() {
+			quiet = 0
+		} else {
+			quiet++
+		}
 		time.Sleep(50 * time.Microsecond)
 	}
 	r.mu.Lock()
@@ -359,6 +364,9 @@ func (r *simRun) drain(side int) {
 	r.closing[side] = true
 	r.mu.Unlock()
 	d := time.Duration(r.t.IntN(20)) * time.Millisecond
+	r.mu.Lock()
+	r.drainBy[side] = time.Now().Add(d)
+	r.mu.Unlock()
 	r.logf("drain %d within %v", side, d)
 	m := r.mux[side]
 	r.wg.Go(func() {
@@ -391,11 +399,13 @@ func (r *simRun) open(side int) {
 			r.mu.Lock()
 			mine := r.closing[side]
 			peer := r.closing[1-side] || peerClosing
+			cut := !r.drainBy[1-side].IsZero() && time.Now().After(r.drainBy[1-side])
 			r.mu.Unlock()
 			// spec/Link.tla: an Open the peer's drain refuses fails
-			// ErrGoAway (Drain's doc); only a cut or this side's own
-			// close may end it otherwise.
-			if peer && !mine && !r.net.Ended() && !errors.Is(err, link.ErrGoAway) {
+			// ErrGoAway (Drain's doc); only a cut (the network's, or the
+			// drain's at its deadline: an OPEN already written may have
+			// run there) or this side's own close may end it otherwise.
+			if peer && !mine && !cut && !r.net.Ended() && !errors.Is(err, link.ErrGoAway) {
 				r.failf("open %d on side %d while the peer drained: %v, want ErrGoAway", id, side, err)
 			}
 			return

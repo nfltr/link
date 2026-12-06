@@ -136,16 +136,20 @@ func (n *Net) Step() bool {
 	return len(n.d[0].flight)+len(n.d[1].flight) > 0
 }
 
-// Flush delivers everything in flight (a run's quiet end).
-func (n *Net) Flush() {
+// Flush delivers everything in flight (a run's quiet end) and reports
+// whether any bytes were in flight or still unread.
+func (n *Net) Flush() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	busy := false
 	for i := range n.d {
+		busy = busy || len(n.d[i].flight) > 0 || len(n.d[i].avail) > 0
 		n.held[i] = 0
 		n.d[i].avail = append(n.d[i].avail, n.d[i].flight...)
 		n.d[i].flight = nil
 		n.wakeLocked(i)
 	}
+	return busy
 }
 
 func (n *Net) faultLocked() {
