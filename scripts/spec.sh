@@ -97,7 +97,7 @@ INVARIANTS
     NoProtocolError
     CreditBounds
     BufferBound
-    Conservation
+    TraceConservation
     QueueWithinHeld
     FinBeforeShut
 CFG

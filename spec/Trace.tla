@@ -16,8 +16,8 @@ TraceOwner == [s \in TraceSids |->
     THEN Log[CHOOSE i \in DOMAIN Log : Log[i].ev \in {"Open", "OpenWait"} /\ Log[i].sid = s].side
     ELSE "?"]
 
-VARIABLE l
-traceVars == <<vars, l>>
+VARIABLES l, more
+traceVars == <<vars, l, more>>
 
 E == Log[l]
 P == E.side
@@ -81,6 +81,47 @@ LateAcquire(p, s, n) ==
 \* then fails (this side's GOAWAY went first), and the cut's ABORT goes for
 \* an id the peer never heard of. No Open line names its owner ("?").
 Opening(p) == {s \in Sids : Owner[s] \in {p, "?"} /\ ss[p][s].st = "none" /\ wt[p][s] = "no"}
+
+\* Session.Write calls at once (the Write/Write pair, spec/README.md
+\* "Session API pairs", C14): each takes its credit (Credit.acquire, its
+\* own pend), then buffers its frame, in any order. Link has one Write in
+\* flight per session (pend); a trace holds each further one's credit in
+\* more until its frame (SendMore) or its refund (RefundMore). The code
+\* is right: a session's bytes are charged once and each Write's frame
+\* is whole. A writer waiting for its turn (SendWait) is Link's one.
+Remove(seq, i) == SubSeq(seq, 1, i - 1) \o SubSeq(seq, i + 1, Len(seq))
+AcquireMore(p, s, n) ==
+    /\ pend[p][s] > 0 /\ ss[p][s].st = "open" /\ Answered(p, s)
+    /\ cr[p][s].on /\ n > 0 /\ cr[p][s].n >= n
+    /\ cr' = [cr EXCEPT ![p][s].n = @ - n]
+    /\ more' = [more EXCEPT ![p][s] = Append(@, n)]
+    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
+SendMore(p, s, n) ==
+    /\ \E i \in DOMAIN more[p][s] : more[p][s][i] = n /\ more' = [more EXCEPT ![p][s] = Remove(@, i)]
+    /\ wt[p][s] = "no" /\ DataOK(p, s)
+    /\ Send(p, Frame("data", s, n))
+    /\ sent' = [sent EXCEPT ![p][s] = @ + (IF CanSend(p) THEN n ELSE 0)]
+    /\ UNCHANGED <<cr, ss, pend, gpend, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
+RefundMore(p, s, n) ==
+    /\ \E i \in DOMAIN more[p][s] : more[p][s][i] = n /\ more' = [more EXCEPT ![p][s] = Remove(@, i)]
+    /\ cr' = IF cr[p][s].on THEN [cr EXCEPT ![p][s].n = @ + n] ELSE cr
+    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
+MoreStep ==
+    CASE E.ev = "Acquire" -> AcquireMore(P, S, E.n) /\ cr'[P][S].n = E.credit
+      [] E.ev = "SendData" -> SendMore(P, S, E.n)
+      [] E.ev = "Refund" -> RefundMore(P, S, E.n) /\ (E.credit >= 0 => cr'[P][S].n = E.credit)
+      [] OTHER -> FALSE
+\* Conservation with the credit more holds.
+SumSeq(q) == LET F[i \in 0..Len(q)] == IF i = 0 THEN 0 ELSE F[i - 1] + q[i] IN F[Len(q)]
+TraceConservation ==
+    \A p \in Sides, s \in Sids :
+        LET q == Peer(p) IN
+        (cr[p][s].on /\ cr[q][s].on /\ ~closed[p] /\ ~closed[q] /\ ~wshut[p] /\ ~wshut[q]) =>
+            cr[p][s].n + pend[p][s] + SumSeq(more[p][s]) + SumIn(out[p], "data", s)
+              + cr[q][s].held + gpend[q][s] + SumIn(out[q], "win", s) = Win[q]
 
 LinkStep ==
     CASE E.ev = "Up" -> UNCHANGED vars
@@ -167,11 +208,13 @@ CutTrace ==
       [] E.ev = "CutRet" -> CutReturn(P)
 \* closeFlushed: the cut's once its ABORTs are buffered, or Mux.leave's.
 Step ==
-    IF CutEv THEN CutTrace
-    ELSE IF E.ev = "Leave" /\ CutReady THEN CutFlush(P) \/ (LinkStep /\ UNCHANGED cut)
-    ELSE LinkStep /\ UNCHANGED cut
+    \/ MoreStep
+    \/ /\ UNCHANGED more
+       /\ IF CutEv THEN CutTrace
+          ELSE IF E.ev = "Leave" /\ CutReady THEN CutFlush(P) \/ (LinkStep /\ UNCHANGED cut)
+          ELSE LinkStep /\ UNCHANGED cut
 
-TraceInit == Init /\ l = 1
+TraceInit == Init /\ l = 1 /\ more = [p \in Sides |-> [s \in Sids |-> <<>>]]
 TraceNext == l <= Len(Log) /\ Step /\ l' = l + 1
 TraceSpec == TraceInit /\ [][TraceNext]_traceVars
 
