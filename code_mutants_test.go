@@ -5,6 +5,7 @@ package link
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,8 +36,8 @@ type codeMutant struct {
 }
 
 // codeEnv: the traced actions spec/code-mutants.txt declares no code of
-// ours takes (its `env` lines), and why.
-var codeEnv = map[string]string{}
+// ours takes (its `env` lines), and why; set by readCodeMutants.
+var codeEnv map[string]string
 
 func readCodeMutants(t *testing.T) []codeMutant {
 	t.Helper()
@@ -44,9 +45,21 @@ func readCodeMutants(t *testing.T) []codeMutant {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ms, env, err := parseCodeMutants(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	codeEnv = env
+	return ms
+}
+
+// parseCodeMutants reads spec/code-mutants.txt's text: its mutants and
+// its env lines (action: why).
+func parseCodeMutants(text string) ([]codeMutant, map[string]string, error) {
 	var out []codeMutant
+	env := map[string]string{}
 	var m *codeMutant
-	for i, line := range strings.Split(string(b), "\n") {
+	for i, line := range strings.Split(text, "\n") {
 		if strings.HasPrefix(line, "#") || strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -55,9 +68,9 @@ func readCodeMutants(t *testing.T) []codeMutant {
 		case "env": // an action no code of ours takes: the network's, a test harness's
 			a, why, _ := strings.Cut(val, " ")
 			if len(strings.Fields(why)) < 3 {
-				t.Fatalf("spec/code-mutants.txt:%d: env %s needs why no code of ours takes it", i+1, a)
+				return nil, nil, fmt.Errorf("spec/code-mutants.txt:%d: env %s needs why no code of ours takes it", i+1, a)
 			}
-			codeEnv[a] = why
+			env[a] = why
 			m = nil
 			continue
 		case "mutant":
@@ -69,28 +82,48 @@ func readCodeMutants(t *testing.T) []codeMutant {
 			fallthrough
 		case "dir", "run", "file", "open":
 			if m == nil {
-				t.Fatalf("spec/code-mutants.txt:%d: %s before the first mutant", i+1, key)
+				return nil, nil, fmt.Errorf("spec/code-mutants.txt:%d: %s outside a mutant: start one with `mutant <name> <Spec.tla>:<Action>`", i+1, key)
 			}
 			*map[string]*string{"dir": &m.dir, "run": &m.run, "file": &m.file, "old": &m.old, "new": &m.new, "open": &m.open}[key] = val
 		default:
-			t.Fatalf("spec/code-mutants.txt:%d: unknown key %q", i+1, key)
+			return nil, nil, fmt.Errorf("spec/code-mutants.txt:%d: unknown key %q (mutant, dir, run, file, old, new, open, env)", i+1, key)
 		}
 	}
 	names := map[string]bool{}
 	for i := range out {
 		m := &out[i]
 		if m.name == "" || m.action == "" || m.run == "" || m.file == "" || m.old == "" || m.old == m.new {
-			t.Fatalf("spec/code-mutants.txt: mutant %q needs an action, run, file, old and a different new", m.name)
+			return nil, nil, fmt.Errorf("spec/code-mutants.txt: mutant %q needs an action, run, file, old and a different new", m.name)
 		}
 		if names[m.name] {
-			t.Fatalf("spec/code-mutants.txt: two mutants named %q", m.name)
+			return nil, nil, fmt.Errorf("spec/code-mutants.txt: two mutants named %q: rename one", m.name)
 		}
 		names[m.name] = true
 		if m.dir == "" {
 			m.dir = "."
 		}
 	}
-	return out
+	return out, env, nil
+}
+
+// TestCodeMutantsRefuses: each refusal of a bad mutant list names its fix.
+func TestCodeMutantsRefuses(t *testing.T) {
+	ok := "mutant a Trace.tla:Open\nrun .\nfile conn.go\nold x\nnew y\n"
+	for _, c := range []struct{ text, want string }{
+		{"env Trace.tla:Up harness\n", "needs why no code of ours takes it"},
+		{"run .\n", "outside a mutant: start one with"},
+		{"mutant a Trace.tla:Open\nwhat x\n", "unknown key \"what\""},
+		{"mutant a Trace.tla:Open\nrun .\nfile conn.go\nold x\nnew x\n", "needs an action, run, file, old and a different new"},
+		{ok + ok, "two mutants named \"a\": rename one"},
+	} {
+		if _, _, err := parseCodeMutants(c.text); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: %v, want an error with %q", c.text, err, c.want)
+		}
+	}
+	ms, env, err := parseCodeMutants(ok + "env Trace.tla:Up the harness starts it\n")
+	if err != nil || len(ms) != 1 || ms[0].dir != "." || env["Trace.tla:Up"] == "" {
+		t.Errorf("a good list: %+v, %v, %v", ms, env, err)
+	}
 }
 
 // mutantSource returns the file with the mutant in; old must be there once.
