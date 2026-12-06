@@ -128,7 +128,12 @@ func TestCodeMutants(t *testing.T) {
 		}
 		cmd := exec.Command("go", args...) // #nosec G204 -- the checked-in mutant list
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOWORK=off")
+		cmd.Env = []string{"GOWORK=off"}
+		for _, kv := range os.Environ() { // not CODE_MUTANTS: the child would run every mutant again
+			if !strings.HasPrefix(kv, "CODE_MUTANTS") && !strings.HasPrefix(kv, "GOWORK=") {
+				cmd.Env = append(cmd.Env, kv)
+			}
+		}
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}

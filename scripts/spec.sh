@@ -1379,7 +1379,8 @@ traces-all)
 	# with why): each package's test binary, built once with -tags
 	# linktrace, runs one test at a time with every recorder on, in a
 	# directory of its own, and each trace it wrote is checked against its
-	# model (the same checkers as above). Identical traces are checked once.
+	# model (the same checkers as above). Identical traces are checked once,
+	# and of a test's for one model the TRACE_ALL_MAX longest.
 	# A test failing under the tag, or a rejected trace, of a test not in
 	# spec/untraced.txt fails the run. TRACE_ALL_PKGS: the packages
 	# (default: link, peerlink, pathswitch); TRACE_ALL_RUN: a -run filter.
@@ -1402,12 +1403,16 @@ traces-all)
 			untraced "$pkg" "$t" && continue
 			d=$all/$p/$t
 			mkdir -p "$d/c" "$d/r" "$d/w" "$d/j" "$d/rc" "$d/g" "$d/sw" "$d/hh"
+			# Twice: every recorder of fixed windows (Trace.tla's; any of
+			# them turns FeatureGrow off, traceFixedWindows), then
+			# LINKTRACE_GROW alone, the windows growing (CreditGrow.tla).
 			if ! (cd "$dir" && LINKTRACE=$d/c LINKTRACE_READ=$d/r LINKTRACE_WAIT=$d/w LINKTRACE_JOIN=$d/j \
-				LINKTRACE_RELAYED=$d/rc LINKTRACE_GROW=$d/g LINKTRACE_WRITE=$d/sw LINKTRACE_HOPHOLD=$d/hh \
-				"$all/$p.test" -test.run "^$t\$" -test.count=1 -test.timeout=5m >"$d/test.out" 2>&1); then
+				LINKTRACE_RELAYED=$d/rc LINKTRACE_WRITE=$d/sw LINKTRACE_HOPHOLD=$d/hh \
+				"$all/$p.test" -test.run "^$t\$" -test.count=1 -test.timeout=5m >"$d/test.out" 2>&1 &&
+				LINKTRACE_GROW=$d/g "$all/$p.test" -test.run "^$t\$" -test.count=1 -test.timeout=5m >"$d/test-grow.out" 2>&1); then
 				tfail=$((tfail + 1))
 				echo "$pkg $t: FAILS with -tags linktrace (add it to spec/untraced.txt with why, or fix the recorder):"
-				grep -E -- '--- FAIL|panic:|_test.go:[0-9]+' "$d/test.out" | head -5
+				grep -h -E -- '--- FAIL|panic:|_test.go:[0-9]+' "$d"/test*.out | head -5
 				continue
 			fi
 			for f in "$d"/c/*; do
@@ -1431,8 +1436,16 @@ traces-all)
 	while read -r c a f; do
 		echo "$c $a $(cksum <"$f" | tr ' ' _) $f"
 	done <"$all/jobs" | sort -k1,3 >"$all/keyed"
-	awk '$1" "$2" "$3 != k { k = $1" "$2" "$3; print }' "$all/keyed" >"$all/uniq"
-	echo "traces-all: $(wc -l <"$all/jobs" | tr -d ' ') traces of $(ls -d "$all"/*/*/ 2>/dev/null | wc -l | tr -d ' ') tests, $(wc -l <"$all/uniq" | tr -d ' ') distinct; $tfail tests fail traced"
+	awk '$1" "$2" "$3 != k { k = $1" "$2" "$3; print }' "$all/keyed" >"$all/distinct"
+	# Of each test's distinct traces per checker, the TRACE_ALL_MAX (25)
+	# longest: a test of thousands of sessions writes a trace per session,
+	# most of one shape, and TLC takes seconds for each.
+	while read -r c a k f; do
+		t=${f#"$all"/}
+		echo "$(echo "$t" | cut -d/ -f1-2) $c $a $(wc -l <"$f" | tr -d ' ') $k $f"
+	done <"$all/distinct" | sort -k1,1 -k2,3 -k4,4nr |
+		awk -v max="${TRACE_ALL_MAX:-25}" '$1" "$2" "$3 != g { g = $1" "$2" "$3; n = 0 } ++n <= max { print $2, $3, $5, $6 }' >"$all/uniq"
+	echo "traces-all: $(wc -l <"$all/jobs" | tr -d ' ') traces of $(ls -d "$all"/*/*/ 2>/dev/null | wc -l | tr -d ' ') tests, $(wc -l <"$all/distinct" | tr -d ' ') distinct, $(wc -l <"$all/uniq" | tr -d ' ') checked (TRACE_ALL_MAX=${TRACE_ALL_MAX:-25} per test and model); $tfail tests fail traced"
 	m=0
 	mkdir -p "$all/u"
 	while read -r c a k f; do
