@@ -200,51 +200,86 @@ func TestSpecStateMap(t *testing.T) {
 			t.Logf("| `%s` | %s | |", k, code[k])
 		}
 	}
-	rows := readStateMap(t)
-	var gaps []string
+	errs, gaps := stateMapErrors(code, readStateMap(t), func(mod, name string) bool { return specHas(t, mod, name) })
+	for _, e := range errs {
+		t.Error(e)
+	}
+	t.Logf("%d states mapped; open spec gaps (`gap:` rows): %d %v", len(code), len(gaps), gaps)
+}
+
+// stateMapErrors checks the code's states against the table's rows (has:
+// whether a spec module has an identifier); gaps are the gap: rows.
+func stateMapErrors(code map[string]string, rows map[string]stateRow, has func(mod, name string) bool) (errs, gaps []string) {
 	ref := regexp.MustCompile("^`([A-Za-z]+\\.tla)`: (.+)$")
 	for k, kind := range code {
 		r, ok := rows[k]
 		switch {
 		case !ok:
-			t.Errorf("%s (%s) has no row in spec/STATEMAP.md: add `| `%s` | %s | `<Module>.tla`: <action or variable> |`, or `none: <why it is not state>` (make check-spec-map)", k, kind, k, kind)
+			errs = append(errs, fmt.Sprintf("%s (%s) has no row in spec/STATEMAP.md: add `| `%s` | %s | `<Module>.tla`: <action or variable> |`, or `none: <why it is not state>` (make check-spec-map)", k, kind, k, kind))
 			continue
 		case r.kind != kind:
-			t.Errorf("spec/STATEMAP.md: %s is a %s in the code, the row says %s", k, kind, r.kind)
+			errs = append(errs, fmt.Sprintf("spec/STATEMAP.md: %s is a %s in the code, the row says %s", k, kind, r.kind))
 		}
 		if why, ok := strings.CutPrefix(r.spec, "gap:"); ok {
 			if len(strings.Fields(why)) < 3 {
-				t.Errorf("spec/STATEMAP.md: %s: `gap:` needs what the spec lacks", k)
+				errs = append(errs, fmt.Sprintf("spec/STATEMAP.md: %s: `gap:` needs what the spec lacks", k))
 			}
 			gaps = append(gaps, k)
 			continue
 		}
 		if why, ok := strings.CutPrefix(r.spec, "none:"); ok {
 			if kind == "frame" {
-				t.Errorf("spec/STATEMAP.md: frame type %s maps to no spec action: every frame is a step of some spec", k)
+				errs = append(errs, fmt.Sprintf("spec/STATEMAP.md: frame type %s maps to no spec action: every frame is a step of some spec", k))
 			}
 			if len(strings.Fields(why)) < 2 {
-				t.Errorf("spec/STATEMAP.md: %s: `none:` needs the reason it is not state", k)
+				errs = append(errs, fmt.Sprintf("spec/STATEMAP.md: %s: `none:` needs the reason it is not state", k))
 			}
 			continue
 		}
 		m := ref.FindStringSubmatch(r.spec)
 		if m == nil {
-			t.Errorf("spec/STATEMAP.md: %s: %q is neither `<Module>.tla`: <names> nor none: <reason>", k, r.spec)
+			errs = append(errs, fmt.Sprintf("spec/STATEMAP.md: %s: %q is neither `<Module>.tla`: <names> nor none: <reason>", k, r.spec))
 			continue
 		}
 		for _, n := range strings.Split(m[2], ",") {
 			n = strings.Trim(strings.TrimSpace(n), "`")
-			if !specHas(t, m[1], n) {
-				t.Errorf("spec/STATEMAP.md: %s maps to %s, which is no identifier of spec/%s", k, n, m[1])
+			if !has(m[1], n) {
+				errs = append(errs, fmt.Sprintf("spec/STATEMAP.md: %s maps to %s, which is no identifier of spec/%s", k, n, m[1]))
 			}
 		}
 	}
-	sort.Strings(gaps)
-	t.Logf("%d states mapped; open spec gaps (`gap:` rows): %d %v", len(code), len(gaps), gaps)
 	for k := range rows {
 		if _, ok := code[k]; !ok {
-			t.Errorf("spec/STATEMAP.md has a row for %s, which the code no longer has: delete it", k)
+			errs = append(errs, fmt.Sprintf("spec/STATEMAP.md has a row for %s, which the code no longer has: delete it", k))
 		}
+	}
+	sort.Strings(errs)
+	sort.Strings(gaps)
+	return errs, gaps
+}
+
+// TestSpecStateMapRefuses: each refusal names its fix.
+func TestSpecStateMapRefuses(t *testing.T) {
+	has := func(mod, name string) bool { return mod == "Link.tla" && name == "Recv" }
+	for _, c := range []struct {
+		name string
+		code map[string]string
+		rows map[string]stateRow
+		want string
+	}{
+		{"no row", map[string]string{"link.typeX": "frame"}, nil, "add `| `link.typeX` | frame |"},
+		{"gone", nil, map[string]stateRow{"link.old": {"field", "none: a lock here"}}, "which the code no longer has: delete it"},
+		{"frame none", map[string]string{"link.typeX": "frame"}, map[string]stateRow{"link.typeX": {"frame", "none: not modelled"}}, "every frame is a step of some spec"},
+		{"none without why", map[string]string{"link.C.mu": "field"}, map[string]stateRow{"link.C.mu": {"field", "none: lock"}}, "`none:` needs the reason"},
+		{"no such name", map[string]string{"link.typeX": "frame"}, map[string]stateRow{"link.typeX": {"frame", "`Link.tla`: Nope"}}, "Nope, which is no identifier of spec/Link.tla"},
+		{"kind", map[string]string{"link.typeX": "frame"}, map[string]stateRow{"link.typeX": {"field", "`Link.tla`: Recv"}}, "is a frame in the code, the row says field"},
+	} {
+		errs, _ := stateMapErrors(c.code, c.rows, has)
+		if len(errs) != 1 || !strings.Contains(errs[0], c.want) {
+			t.Errorf("%s: %q, want one error with %q", c.name, errs, c.want)
+		}
+	}
+	if errs, gaps := stateMapErrors(map[string]string{"link.typeX": "frame"}, map[string]stateRow{"link.typeX": {"frame", "gap: the spec has no such step"}}, has); len(errs) != 0 || len(gaps) != 1 {
+		t.Errorf("a gap row: errors %q, gaps %q; want none and one", errs, gaps)
 	}
 }
