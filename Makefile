@@ -227,7 +227,7 @@ SOAKOUT ?= $(CURDIR)/soak/out/soak.json
 soak:
 	cd soak && GOWORK=off SOAKSEED=$(SEED) SOAKFIRST=$(EPOCH) SOAKTIME=$(HOURS)h SOAKOUT=$(SOAKOUT) go test -run '^TestSoak$$' -timeout 0 -count=1 -v .
 
-# soak-nightly: the CI VMs' idle fill (the CI fill list, at idle
+# soak-nightly: a Linux runner's idle fill (the CI fill list, at idle
 # priority, 3 h a job): SOAKPAR soaks of SOAKHOURS at once, each with a
 # random seed; each summary is a "soak-result:" line of the log, which
 # scripts/soak-record.sh keeps in soak/results/ for check-soak.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 nfltr
+# SPDX-License-Identifier: Apache-2.0
+#
 # soak-record.sh LOG...: keeps each "soak-result: " line of the logs (a CI
 # run of make soak-nightly or soak-par) as soak/results/<start>-seed<seed>.json,
 # the runs make check-soak counts. Safe to re-run: a run already kept is

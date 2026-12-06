@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 nfltr
+# SPDX-License-Identifier: Apache-2.0
+#
 # soak-par.sh PAR HOURS OUT: PAR soaks (make soak) of HOURS each at once,
 # each with a random seed of its own, summaries and logs in OUT. Prints
 # each summary as one "soak-result: " line (what scripts/soak-record.sh

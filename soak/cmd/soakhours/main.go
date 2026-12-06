@@ -57,7 +57,7 @@ func main() {
 	}
 	fmt.Printf("soakhours: %.2f h clean on Linux with seeded faults (%d runs) of the %.0f h target", clean, runs, target)
 	if clean < target {
-		fmt.Printf(", %.2f h to go (make soak-nightly on the CI VMs, then scripts/soak-record.sh <its log>)", target-clean)
+		fmt.Printf(", %.2f h to go (make soak-nightly on Linux, then scripts/soak-record.sh <its log>)", target-clean)
 	}
 	fmt.Printf("; %.2f h other passing runs (fixed fault points or macOS), %.2f h failed\n", other, failed)
 }

@@ -37,7 +37,7 @@ import (
 // 3.5 MiB bound (TestChainSoakShort, SOAKSEED=1 or 5, at 7d12ebd): the hops
 // read ahead while their onward sessions had credit, so the origin's and
 // hop 1's windows grew. An open finding (SOAK.md "Findings"): the bound or
-// the growth rule for a hop's sessions is the lead's call.
+// the growth rule for a hop's sessions has to change, a design decision.
 func chainWindowMax() int {
 	if os.Getenv("SOAKCHAINGROW") != "" {
 		return 0 // DefaultWindowMax: windows grow

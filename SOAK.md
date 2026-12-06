@@ -161,7 +161,7 @@ accept).
 
 ## Nightly and the 24 h target
 
-`make soak-nightly` is the CI VMs' idle fill: `SOAKPAR` (3) soaks of
+`make soak-nightly` is a Linux runner's idle fill: `SOAKPAR` (3) soaks of
 `SOAKHOURS` (2.5) at once, each with a random seed
 (`scripts/soak-par.sh`); each summary is a `soak-result:` line of the
 job's log, and a failed run's seed and replay command are printed.
