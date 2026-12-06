@@ -7,3 +7,7 @@
 . TestSteadyStateAllocs counts a default build's allocations; the recorder allocates its trace lines
 . TestWriteToRecyclesReceivedBuffers measures a default build's allocations; the recorder allocates its trace lines
 . TestManyWritersWakeForTheirTurn bounds a default build's goroutine wakes per message (23.4 traced, want at most 20); the recorder's lock and lines add wakes
+. TestConnSendsAnswerPeerOpens drives a Conn's unexported frame senders by hand (one Credit.Acquire for two data frames, before any answer); no caller of the link's API sends that way, and Trace.tla models the Session's (Acquire, then its one frame)
+. TestSendOpenAfterCreditOpen drives a Conn's unexported sendOpenFrame after a hand-made Credit.Open and Acquire; no caller of the link's API opens that way, and Trace.tla models Mux.Open's order
+. TestMuxDropsDataOfASessionWithoutCredit makes the listener forget a session's credit by hand, with no CLOSE behind it, and sends data on the dialer's unexported sendDataFrame with no credit taken: a state no two Conns reach, so its trace is no behaviour of Link.tla
+. TestSessionResetToAnOldPeer sets one side's peerFeatures to a v0.2 peer's after the handshake (the other side still bound as v2): two sides no real connection has; Link.tla has no feature negotiation to check it against
