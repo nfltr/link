@@ -450,8 +450,8 @@ func (p *Pool) maintain() {
 		if refused > 0 && attempt == 0 { // the last ones were refused: as a failed dial
 			_ = p.sleep(p.ctx, p.backoff(refused))
 		}
-		p.mu.Lock() // Opens may have dialled meanwhile
-		need = p.statsLocked().Conns+p.dials < p.cfg.Min && p.stayingLocked() < p.cfg.Max
+		p.mu.Lock() // Opens may have dialled meanwhile, Close closed the Pool (spec/Pool.tla MaintainCheck)
+		need = p.ctx.Err() == nil && p.statsLocked().Conns+p.dials < p.cfg.Min && p.stayingLocked() < p.cfg.Max
 		if need {
 			p.dials++
 			if traceOn {

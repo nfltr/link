@@ -552,3 +552,27 @@ func TestPoolOpenWaitsForADialBesideAFullConnection(t *testing.T) {
 		})
 	}
 }
+
+// TestPoolMaintainDialsNothingAfterClose (spec/Pool.tla MaintainCheck:
+// Closed, maintain stops): Close while maintain waits out the backoff of
+// a refusing peer; maintain's re-check after it must see the Pool closed,
+// not reserve and call Dial (the traced TestPoolBacksOffRefusingPeer: a
+// MaintainDial after CloseEnd).
+func TestPoolMaintainDialsNothingAfterClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var dials atomic.Int32
+		p := mustPool(t, PoolConfig{Link: v2cfg, Min: 1, Backoff: func(int) time.Duration { return time.Second },
+			Dial: func(context.Context) (net.Conn, error) {
+				dials.Add(1)
+				return peerDial(true) // the peer closes at once: refused
+			}})
+		synctest.Wait() // the first connection refused: maintain waits out its backoff
+		_ = p.Close()
+		n := dials.Load()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if d := dials.Load(); d != n {
+			t.Fatalf("Pool.tla MaintainCheck: %d dials after Close", d-n)
+		}
+	})
+}

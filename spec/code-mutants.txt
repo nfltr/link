@@ -662,8 +662,15 @@ mutant pool-maintain-dial-ignores-dials TracePool.tla:MaintainDial
 dir .
 run ^(TestPoolMaintainDialCountsAnOpensDial)$
 file pool.go
-old need = p.statsLocked().Conns+p.dials < p.cfg.Min
-new need = p.statsLocked().Conns < p.cfg.Min
+old need = p.ctx.Err() == nil && p.statsLocked().Conns+p.dials < p.cfg.Min
+new need = p.ctx.Err() == nil && p.statsLocked().Conns < p.cfg.Min
+
+mutant pool-maintain-dials-after-close TracePool.tla:MaintainDial
+dir .
+run ^(TestPoolMaintainDialsNothingAfterClose)$
+file pool.go
+old need = p.ctx.Err() == nil && p.statsLocked()
+new need = p.statsLocked()
 
 mutant pool-drain-no-min-one TracePool.tla:DrainStart
 dir .
