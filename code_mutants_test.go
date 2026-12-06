@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -30,6 +31,10 @@ type codeMutant struct {
 	name, action, dir, run, file, old, new string
 }
 
+// codeEnv: the traced actions spec/code-mutants.txt declares no code of
+// ours takes (its `env` lines), and why.
+var codeEnv = map[string]string{}
+
 func readCodeMutants(t *testing.T) []codeMutant {
 	t.Helper()
 	b, err := os.ReadFile("spec/code-mutants.txt")
@@ -44,6 +49,14 @@ func readCodeMutants(t *testing.T) []codeMutant {
 		}
 		key, val, _ := strings.Cut(line, " ")
 		switch key {
+		case "env": // an action no code of ours takes: the network's, a test harness's
+			a, why, _ := strings.Cut(val, " ")
+			if len(strings.Fields(why)) < 3 {
+				t.Fatalf("spec/code-mutants.txt:%d: env %s needs why no code of ours takes it", i+1, a)
+			}
+			codeEnv[a] = why
+			m = nil
+			continue
 		case "mutant":
 			out = append(out, codeMutant{})
 			m = &out[len(out)-1]
@@ -101,6 +114,14 @@ func TestCodeMutantsApply(t *testing.T) {
 			t.Errorf("mutant %s: %s is no action of that spec", m.name, m.action)
 		}
 	}
+	for a := range codeEnv {
+		if !specHas(t, strings.Split(a, ":")[0], strings.Split(a+":", ":")[1]) {
+			t.Errorf("spec/code-mutants.txt: env %s is no action of that spec", a)
+		}
+	}
+	if open := uncovered(t, ms); len(open) > 0 {
+		t.Errorf("%d traced spec actions have no code mutant (add one to spec/code-mutants.txt, or an env line naming why no code of ours takes it): %v", len(open), open)
+	}
 }
 
 func TestCodeMutants(t *testing.T) {
@@ -110,7 +131,7 @@ func TestCodeMutants(t *testing.T) {
 	ms := readCodeMutants(t)
 	if only := os.Getenv("CODE_MUTANTS_ONLY"); only != "" {
 		re := regexp.MustCompile(only)
-		ms = slicesFilter(ms, func(m codeMutant) bool { return re.MatchString(m.name) })
+		ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return !re.MatchString(m.name) })
 	}
 	discover := os.Getenv("CODE_MUTANTS_DISCOVER") != ""
 	work := t.TempDir()
@@ -214,42 +235,38 @@ func TestCodeMutants(t *testing.T) {
 			survived = append(survived, r)
 		}
 	}
-	// The actions no mutant covers yet, of the traced specs.
-	covered := map[string]bool{}
-	for _, m := range readCodeMutants(t) {
-		covered[m.action] = true
-	}
-	var open []string
-	files, _ := filepath.Glob("spec/Trace*.tla")
-	for _, f := range files {
-		b, _ := os.ReadFile(f) // #nosec G304 -- spec/Trace*.tla
-		mod := strings.TrimPrefix(filepath.Base(f), "Trace")
-		if mod == ".tla" {
-			mod = "Trace.tla"
-		}
-		evs := map[string]bool{}
-		for _, e := range regexp.MustCompile(`ev = "([A-Za-z0-9]+)"`).FindAllStringSubmatch(string(b), -1) {
-			evs[e[1]] = true
-		}
-		for e := range evs {
-			if !covered[filepath.Base(f)+":"+e] {
-				open = append(open, filepath.Base(f)+":"+e)
-			}
-		}
-	}
-	sort.Strings(open)
+	open := uncovered(t, ms)
 	t.Logf("code mutants: %d killed, %d survived of %d; traced actions without a mutant: %d %v", killed, len(survived), len(ms), len(open), open)
 	if len(survived) > 0 {
 		t.Errorf("surviving mutants (add the test that kills each, or extend the spec, TLC first):\n%s", strings.Join(survived, "\n"))
 	}
 }
 
-func slicesFilter[T any](s []T, keep func(T) bool) []T {
-	var out []T
-	for _, v := range s {
-		if keep(v) {
-			out = append(out, v)
+// uncovered returns the actions of spec/Trace*.tla (the ones the code
+// logs) that no mutant changes and no env line declares.
+func uncovered(t *testing.T, ms []codeMutant) []string {
+	t.Helper()
+	covered := map[string]bool{}
+	for _, m := range ms {
+		covered[m.action] = true
+	}
+	var open []string
+	files, err := filepath.Glob("spec/Trace*.tla")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f) // #nosec G304 -- spec/Trace*.tla
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range regexp.MustCompile(`ev = "([A-Za-z0-9]+)"`).FindAllStringSubmatch(string(b), -1) {
+			a := filepath.Base(f) + ":" + e[1]
+			if !covered[a] && codeEnv[a] == "" && !slices.Contains(open, a) {
+				open = append(open, a)
+			}
 		}
 	}
-	return out
+	sort.Strings(open)
+	return open
 }

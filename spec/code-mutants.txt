@@ -261,3 +261,738 @@ run .
 file conn.go
 old if c.sWait || c.nxt >= c.sendable() {
 new if c.sWait || c.nxt > c.sendable() {
+
+# DirectPath's steps of the network and of the test harness
+# (pathswitch/harness_test.go logs them): no code of pathswitch takes them.
+env TraceDirectPath.tla:Die a path stream the harness cuts
+env TraceDirectPath.tla:Expire the harness's detach timer firing
+env TraceDirectPath.tla:Init the recorder's first line, no step
+env TraceDirectPath.tla:NetChange the harness reports a network change
+env TraceDirectPath.tla:Offer the harness offers a direct path
+env TraceDirectPath.tla:Rebind the harness rebinds the client's address
+env TraceDirectPath.tla:ReCheck the harness re-checks the direct path
+env TraceDirectPath.tla:RePunch the harness punches the path again
+env TraceDirectPath.tla:Refuse the harness's relay refuses the stream
+env TraceDirectPath.tla:Revive the harness revives a dead path
+env TraceDirectPath.tla:Verify the harness verifies the direct path
+
+# Credit growth, credit waiters, keepAlive, session reads and writes
+mutant cutret-no-wait Trace.tla:CutRet
+dir .
+run .
+file mux.go
+old \t\t<-done //
+new \t\t_ = done //
+
+mutant openwait-opens-skip-turns Trace.tla:OpenWait
+dir .
+run .
+file conn.go
+old typ != typePing && typ != typePong && c.werr == nil
+new typ == typeData && c.werr == nil
+
+mutant ping-before-goaway-time Trace.tla:Ping
+dir .
+run .
+file conn.go
+old t = max(t, at+1)
+new _ = at
+
+mutant pong-coalesce-any Trace.tla:Pong
+dir .
+run .
+file conn.go
+old len(*c.wbuf) == c.pongEnd {
+new c.pongEnd > 0 {
+
+mutant up-peer-window-own Trace.tla:Up
+dir .
+run .
+file conn.go
+old NewCredit(cfg.Window, peerWindow,
+new NewCredit(cfg.Window, cfg.Window,
+
+mutant grow-block-every-time TraceCreditGrow.tla:Block
+dir .
+run .
+file credit.go
+old block := c.grows && !s.bsent
+new block := c.grows
+
+mutant grow-blocked-no-budget TraceCreditGrow.tla:Blocked
+dir .
+run .
+file credit.go
+old g = min(s.win, c.winMax-s.win, c.budget-c.grown)
+new g = min(s.win, c.winMax-s.win)
+
+mutant grow-data-past-max TraceCreditGrow.tla:Data
+dir .
+run .
+file credit.go
+old if n > s.win-s.held {
+new if n > s.win {
+
+mutant grow-drop-keeps-growth TraceCreditGrow.tla:Drop
+dir .
+run .
+file credit.go
+old c.grown -= s.win - c.window // its growth back
+new _ = s // its growth back
+
+mutant grow-open-peer-window TraceCreditGrow.tla:Open
+dir .
+run .
+file credit.go
+old win: c.window}
+new win: c.peerWindow}
+
+mutant grow-read-grant-no-owed TraceCreditGrow.tla:Read
+dir .
+run .
+file credit.go
+old g := r + s.owed
+new g := r
+
+mutant grow-send-pend-kept TraceCreditGrow.tla:Send
+dir .
+run .
+file credit.go
+old \t\ts.pend -= n\n\t\tif traceOn {\n\t\t\ts.traceGrowSent
+new \t\tif traceOn {\n\t\t\ts.traceGrowSent
+
+mutant grow-up-no-budget TraceCreditGrow.tla:Up
+dir .
+run .
+file conn.go
+old = cfg.WindowMax, cfg.WindowBudget
+new = cfg.WindowMax, 0
+
+mutant grow-win-keeps-bsent TraceCreditGrow.tla:Win
+dir .
+run .
+file credit.go
+old \ts.bsent = false\n\ts.granted
+new \ts.granted
+
+mutant wait-check-no-debit TraceCreditWaiters.tla:Check
+dir .
+run .
+file credit.go
+old \t\t\ts.n -= n\n
+new 
+
+mutant wait-grant-not-added TraceCreditWaiters.tla:Grant
+dir .
+run .
+file credit.go
+old \ts.n += n\n\ts.bsent = false
+new \ts.bsent = false
+
+mutant wait-open-own-window TraceCreditWaiters.tla:Open
+dir .
+run .
+file credit.go
+old &sessionCredit{n: c.peerWindow,
+new &sessionCredit{n: c.window,
+
+mutant live-dead-no-look TraceLive.tla:Dead
+dir .
+run .
+file conn.go
+old if looked && now-pingAt >= to {
+new if now-pingAt >= to {
+
+mutant live-fire-ignores-due TraceLive.tla:Fire
+dir .
+run .
+file conn.go
+old t.Reset(due - now)
+new t.Reset(max(due-now, iv))
+
+mutant live-starts-pinged TraceLive.tla:Live
+dir .
+run .
+file conn.go
+old pingAt, looked := time.Duration(-1), false
+new pingAt, looked := time.Duration(0), false
+
+mutant read-append-past-limit TraceSessionRead.tla:Append
+dir internal/bytequeue
+run .
+file bytequeue.go
+old q.queued() == 0 || q.size >= q.limit
+new q.queued() == 0 || q.size > q.limit
+
+mutant read-begin-drops-rest TraceSessionRead.tla:Begin
+dir .
+run .
+file mux.go
+old \tif len(s.rest) == 0 {\n\t\tdata, ok, stopped
+new \tif true {\n\t\tdata, ok, stopped
+
+mutant read-clear-on-zero TraceSessionRead.tla:Clear
+dir .
+run .
+file mux.go
+old s.setDLPast(!t.IsZero() && d <= 0)
+new s.setDLPast(d <= 0)
+
+mutant read-close-no-broadcast TraceSessionRead.tla:Close
+dir internal/bytequeue
+run .
+file bytequeue.go
+old \tq.closed = true\n\tq.mu.Unlock()\n\tq.cond.Broadcast()
+new \tq.closed = true\n\tq.mu.Unlock()
+
+mutant read-copy-releases-early TraceSessionRead.tla:Copy
+dir .
+run .
+file mux.go
+old if s.rest = s.rest[n:]; len(s.rest) == 0 {
+new if s.rest = s.rest[n:]; len(s.rest) <= 1 {
+
+mutant read-end-timeout-as-eof TraceSessionRead.tla:End
+dir .
+run .
+file mux.go
+old if stopped {\n\t\t\t\treturn 0, os.ErrDeadlineExceeded
+new if stopped && false {\n\t\t\t\treturn 0, os.ErrDeadlineExceeded
+
+mutant read-fire-clears TraceSessionRead.tla:Fire
+dir .
+run .
+file mux.go
+old s.setDLPast(true)
+new s.setDLPast(false)
+
+mutant read-pop-size-kept TraceSessionRead.tla:Pop
+dir internal/bytequeue
+run .
+file bytequeue.go
+old \tq.size -= len(b)\n\tq.pops++
+new \tq.pops++
+
+mutant read-pump-never-kicked TraceSessionRead.tla:Pump
+dir .
+run .
+file mux.go
+old \t\treturn\n\t}\n\ts.kick()
+new \t\treturn\n\t}
+
+mutant read-pumprefuse-no-errcopied TraceSessionRead.tla:PumpRefuse
+dir .
+run .
+file mux.go
+old go done(0, errCopied)
+new go done(0, nil)
+
+mutant read-push-past-limit TraceSessionRead.tla:Push
+dir internal/bytequeue
+run .
+file bytequeue.go
+old for q.size >= q.limit && !q.closed {\n\t\tq.cond.Wait()\n\t}\n\tif q.closed {\n\t\treturn false\n\t}\n\tq.pushLocked(b)
+new for q.size > q.limit && !q.closed {\n\t\tq.cond.Wait()\n\t}\n\tif q.closed {\n\t\treturn false\n\t}\n\tq.pushLocked(b)
+
+mutant read-refuse-beside-pump TraceSessionRead.tla:Refuse
+dir .
+run .
+file mux.go
+old \tif s.pumpedRead() {
+new \tif s.pumpedRead() && false {
+
+mutant read-wend-no-unclaim TraceSessionRead.tla:WEnd
+dir .
+run .
+file mux.go
+old defer s.unclaimCopy()
+new defer func() {}()
+
+mutant read-wrefuse-beside-pump TraceSessionRead.tla:WRefuse
+dir .
+run .
+file mux.go
+old \t\tif n < 0 {\n\t\t\treturn false
+new \t\tif n < -1 {\n\t\t\treturn false
+
+mutant read-wrel-leaks TraceSessionRead.tla:WRel
+dir .
+run .
+file mux.go
+old \t\treleaseData(cur)\n\t\tif traceOn {
+new \t\t_ = cur\n\t\tif traceOn {
+
+mutant read-wtake-keeps-rest TraceSessionRead.tla:WTake
+dir .
+run .
+file mux.go
+old \ts.rest, s.cur = nil, nil\n\treturn rest, cur, true
+new \treturn rest, cur, true
+
+mutant read-wwrite-total-dropped TraceSessionRead.tla:WWrite
+dir .
+run .
+file mux.go
+old \t\ttotal += int64(n)\n\t\treleaseData(cur)
+new \t\treleaseData(cur)
+
+mutant write-check-no-pend TraceSessionWrite.tla:Check
+dir .
+run .
+file credit.go
+old s.pend += n
+new s.pend += 0
+
+mutant write-fire-not-past TraceSessionWrite.tla:Fire
+dir .
+run .
+file mux.go
+old \t\t\t\ts.wd.past.Store(true)
+new \t\t\t\ts.wd.past.Store(false)
+
+mutant write-grant-no-wake TraceSessionWrite.tla:Grant
+dir .
+run .
+file credit.go
+old \ts.wakeAll()\n\tf := s.onGrant
+new \tf := s.onGrant
+
+mutant write-open-reuse-keeps-sender TraceSessionWrite.tla:Open
+dir .
+run .
+file credit.go
+old old.wakeAll()
+new _ = old
+
+mutant write-past-ignored TraceSessionWrite.tla:Past
+dir .
+run .
+file mux.go
+old if s.writePast(ws) {
+new if s.writePast(ws) && false {
+
+mutant write-set-past-dropped TraceSessionWrite.tla:Set
+dir .
+run .
+file mux.go
+old \ts.wd.past.Store(past)\n
+new 
+
+mutant write-take-no-channel TraceSessionWrite.tla:Take
+dir .
+run .
+file mux.go
+old \tif s.wdCh == nil {\n\t\ts.wdCh = make(chan struct{})\n\t\tif traceOn {\n\t\t\ts.writeNewCh()
+new \tif false {\n\t\ts.wdCh = make(chan struct{})\n\t\tif traceOn {\n\t\t\ts.writeNewCh()
+
+mutant write-wake-as-closed TraceSessionWrite.tla:Wake
+dir .
+run .
+file credit.go
+old \t\t\treturn false, true\n
+new \t\t\treturn false, false\n
+
+
+# The Pool, a relayed session's close, a joint's side closed whole
+mutant pool-pick-most-loaded TracePool.tla:Pick
+dir .
+run .
+file pool.go
+old m.Sessions() < best.Sessions()
+new m.Sessions() > best.Sessions()
+
+mutant pool-new-max-floor TracePool.tla:Pool
+dir .
+run .
+file pool.go
+old cfg.Max = max(cfg.Max, cfg.Min, 1)
+new cfg.Max = max(cfg.Max, cfg.Min)
+
+mutant pool-room-off-by-one TracePool.tla:Place
+dir .
+run .
+file pool.go
+old room := staying < p.cfg.Max
+new room := staying <= p.cfg.Max
+
+mutant pool-goaway-not-repicked TracePool.tla:Start
+dir .
+run .
+file pool.go
+old !errors.Is(err, ErrGoAway) && !errors.Is(err, ErrFull) && !errors.Is(err, net.ErrClosed)
+new !errors.Is(err, ErrFull) && !errors.Is(err, net.ErrClosed)
+
+mutant pool-openerr-no-backoff-inverted TracePool.tla:OpenErr
+dir .
+run .
+file pool.go
+old if p.cfg.Backoff == nil {\n\t\t\t\t\treturn nil, err
+new if p.cfg.Backoff != nil {\n\t\t\t\t\treturn nil, err
+
+mutant pool-dial-keeps-reservation TracePool.tla:Dial
+dir .
+run .
+file pool.go
+old \tp.dials--\n
+new 
+
+mutant pool-down-refused-inverted TracePool.tla:Down
+dir .
+run .
+file pool.go
+old time.Since(up) < m.c.live.Interval
+new time.Since(up) > m.c.live.Interval
+
+mutant pool-peergoaway-no-wake TracePool.tla:PeerGoAway
+dir .
+run .
+file pool.go
+old case <-m.c.peerGoAway:\n\t\t\tp.mu.Lock()\n\t\t\tp.changedLocked()
+new case <-m.c.peerGoAway:\n\t\t\tp.mu.Lock()
+
+mutant pool-maintain-wait-min TracePool.tla:MaintainWait
+dir .
+run .
+file pool.go
+old need := p.statsLocked().Conns+p.dials < p.cfg.Min
+new need := p.statsLocked().Conns+p.dials <= p.cfg.Min
+
+mutant pool-maintain-dial-ignores-dials TracePool.tla:MaintainDial
+dir .
+run .
+file pool.go
+old need = p.statsLocked().Conns+p.dials < p.cfg.Min
+new need = p.statsLocked().Conns < p.cfg.Min
+
+mutant pool-drain-no-min-one TracePool.tla:DrainStart
+dir .
+run .
+file pool.go
+old n := min(max(p.cfg.Min, 1), staying)
+new n := min(p.cfg.Min, staying)
+
+mutant pool-goaway-no-wake TracePool.tla:GoAway
+dir .
+run .
+file pool.go
+old m.c.goingAway.Store(true)\n\t}\n\tp.changedLocked()
+new m.c.goingAway.Store(true)\n\t}
+
+mutant pool-close-cancel-late TracePool.tla:CloseStart
+dir .
+run .
+file pool.go
+old \tp.cancel() // under p.mu
+new \t// p.cancel() // under p.mu
+
+mutant pool-close-not-idle TracePool.tla:CloseEnd
+dir .
+run .
+file pool.go
+old m.closeIdle()
+new _ = m.Close()
+
+mutant rc-closewrite-resets-halfclosed TraceRelayedClose.tla:AClose
+dir .
+run .
+file mux.go
+old s.closed.Load() || s.halfClosed.Swap(true)
+new s.closed.Load() || s.halfClosed.Load()
+
+mutant rc-adown-returns-nil TraceRelayedClose.tla:ADown
+dir .
+run .
+file endack.go
+old traceRC(s.m, s.id, "A", "ADown")\n\t\t\treturn syncEnded(c)
+new traceRC(s.m, s.id, "A", "ADown")\n\t\t\treturn nil
+
+mutant rc-idle-ignores-progress TraceRelayedClose.tla:AIdle
+dir .
+run .
+file endack.go
+old last = p\n\t\t\t\tcontinue
+new continue
+
+mutant rc-idle-no-ackdone TraceRelayedClose.tla:JIdle
+dir .
+run .
+file endack.go
+old \t\t\ts.m.ackDone(s.id, ErrEndAckIdle) // a leaving connection awaits it no more\n
+new 
+
+mutant rc-eack-reads-as-reset TraceRelayedClose.tla:ARecv
+dir .
+run .
+file mux.go
+old case f.EndAck:\n\t\tm.ackDone(f.SID, nil)
+new case f.EndAck:\n\t\tm.ackDone(f.SID, ErrReset)
+
+mutant rc-fin-after-fin-sent-inverted TraceRelayedClose.tla:CRecv
+dir .
+run .
+file mux.go
+old if s.finSent.Load() { // not halfClosed
+new if !s.finSent.Load() { // not halfClosed
+
+mutant rc-reset-no-fail TraceRelayedClose.tla:JRecv
+dir .
+run .
+file mux.go
+old case f.Reset:\n\t\t\t\ts.fail(ErrReset)
+new case f.Reset:\n\t\t\t\t_ = ErrReset
+
+mutant rc-reset-ignores-peer-closed TraceRelayedClose.tla:AReset
+dir .
+run .
+file mux.go
+old \t\tif s.peerClosed.Load() {\n\t\t\treturn\n\t\t}\n\t\tif s.m.c.sendResetFrame(s.id) == nil {
+new \t\tif s.m.c.sendResetFrame(s.id) == nil {
+
+mutant rc-enback-not-passed TraceRelayedClose.tla:JAck
+dir .
+run .
+file join.go
+old \t\t\tsrc.AckEnd()\n
+new \t\t\t_ = src\n
+
+mutant rc-conn-close-not-peerclosed TraceRelayedClose.tla:JDown
+dir .
+run .
+file mux.go
+old \t\ts.fail(err) // a session cut with its connection never reads a clean end\n\t\ts.peerClosed.Store(true)\n
+new \t\ts.fail(err) // a session cut with its connection never reads a clean end\n
+
+mutant rc-d0fail-always-held TraceRelayedClose.tla:D0Fail
+dir .
+run .
+file join.go
+old \tj.cut = a\n\treturn true
+new \treturn true
+
+mutant rc-d1end-ignores-whole TraceRelayedClose.tla:D1End
+dir .
+run .
+file join.go
+old case src.peerHalf.Load() && !j.closeWhole():
+new case src.peerHalf.Load():
+
+mutant rc-onward-peer-fin-skipped TraceRelayedClose.tla:D0CFail
+dir .
+run .
+file join.go
+old \t\t_ = dst.CloseWrite()\n\t\tif err := dst.onwardTook()
+new \t\tif err := dst.onwardTook()
+
+mutant rc-sync-fail-not-aborted TraceRelayedClose.tla:JSyncFail
+dir .
+run .
+file join.go
+old j.abort(src, abortFor(err)) // the onward peer never took it (JSyncFail)
+new _ = abortFor(err) // the onward peer never took it (JSyncFail)
+
+mutant jc-d0fail-whole-lost TraceJoinClose.tla:D0Fail
+dir .
+run .
+file join.go
+old if !j.over[1-i] {\n\t\tj.whole = true
+new if j.over[1-i] {\n\t\tj.whole = true
+
+mutant jc-d1copy-error-dropped TraceJoinClose.tla:D1Copy
+dir .
+run .
+file join.go
+old n, err := w.s.Write(p)\n\tif err != nil {\n\t\tw.err = err\n\t}
+new n, err := w.s.Write(p)
+
+mutant jc-d1end-half-close TraceJoinClose.tla:D1End
+dir .
+run .
+file join.go
+old \t\t_ = dst.Close()\n\t}\n\tj.finish()
+new \t\t_ = dst.CloseWrite()\n\t}\n\tj.finish()
+mutant pool-remove-kept TracePool.tla:Remove
+dir .
+run .
+file pool.go
+old p.conns = slices.DeleteFunc(p.conns, func(x *Mux) bool { return x == m })
+new p.conns = slices.DeleteFunc(p.conns, func(x *Mux) bool { return false })
+
+mutant rc-closewrite-sync-no-wait TraceRelayedClose.tla:ARet
+dir .
+run .
+file mux.go
+old \treturn synced, nil\n}
+new \t_ = synced\n\treturn nil, nil\n}
+
+# peerlink's joints and quiclink's sessions
+mutant join-closewrite-no-syncing TraceJoin.tla:CloseWrite
+dir peerlink
+run .
+file chain.go
+old \tj.syncing = true // before the CloseWrite: the peer's FIN after it is held\n
+new \t// (dropped) syncing\n
+
+mutant join-copy-skip-single-byte TraceJoin.tla:Copy
+dir peerlink
+run .
+file chain.go
+old \tif n > 0 {\n\t\tw.moved.Add(n)
+new \tif n > 1 {\n\t\tw.moved.Add(n)
+
+mutant join-fin-not-held TraceJoin.tla:Fin
+dir peerlink
+run .
+file chain.go
+old \tj.fin = end\n
+new \t_ = end\n
+
+mutant join-finish-early TraceJoin.tla:Finish
+dir peerlink
+run .
+file chain.go
+old last, err, n, first := j.left == 0,
+new last, err, n, first := j.left <= 1,
+
+mutant join-lost-no-fail TraceJoin.tla:Lost
+dir peerlink
+run .
+file chain.go
+old \tj.fail(a)\n\tif traceOn && traceClient(j, c) {
+new \tif traceOn && traceClient(j, c) {
+
+mutant join-synced-always-ok TraceJoin.tla:Synced
+dir peerlink
+run .
+file chain.go
+old j.unhold(err == nil, false)
+new j.unhold(true, false)
+
+mutant hh-acked-no-ackend TraceHopHold.tla:Acked
+dir peerlink
+run .
+file chain.go
+old \t\t\tackEnd(src) // the far end took it: so did this hop (FeatureEndAck)\n
+new \t\t\t// (dropped) ackEnd\n
+
+mutant hh-appread-ignores-hold TraceHopHold.tla:AppRead
+dir peerlink/quiclink
+run .
+file endack.go
+old \tif s.ends.held.Load() {
+new \tif false && s.ends.held.Load() {
+
+mutant hh-closed-whole-ignores-other TraceHopHold.tla:Closed
+dir peerlink
+run .
+file chain.go
+old case whole && !j.otherOver(i):
+new case whole:
+
+mutant hh-closewrite-uses-close TraceHopHold.tla:CloseWrite
+dir peerlink
+run .
+file chain.go
+old dst.(interface{ CloseWrite() error }); ok {
+new dst.(interface{ CloseWrite() error }); ok && false {
+
+mutant hh-fin-runs-on-failure TraceHopHold.tla:Fin
+dir peerlink
+run .
+file chain.go
+old \t\tif ok {\n\t\t\tfin()
+new \t\tif true {\n\t\t\tfin()
+
+mutant hh-synced-stays-syncing TraceHopHold.tla:Synced
+dir peerlink
+run .
+file chain.go
+old \tj.syncing = false\n
+new \t// (dropped) syncing = false\n
+
+mutant eal-cut-drops-end-recheck TraceEndAckLeg.tla:Cut
+dir peerlink/quiclink
+run .
+file endack.go
+old \t\t\tselect {\n\t\t\tcase <-s.ends.end: // read before the connection's end (ErrTruth)\n\t\t\t\treturn s.endErr()\n\t\t\tdefault:\n\t\t\t}\n
+new 
+
+mutant eal-rclose-ignores-reset TraceEndAckLeg.tla:RClose
+dir peerlink/quiclink
+run .
+file endack.go
+old case ev == "RClose" && !s.reset.Load():
+new case ev == "RClose":
+
+mutant eal-rend-always-sent TraceEndAckLeg.tla:REnd
+dir peerlink/quiclink
+run .
+file endack.go
+old sent := !s.ends.acked
+new sent := true
+
+mutant eal-rfail-sends-clean TraceEndAckLeg.tla:RFail
+dir peerlink/quiclink
+run .
+file endack.go
+old s.ackWith(ev, ctlAbort)
+new s.ackWith(ev, ctlClean, ctlAbort)
+
+mutant eal-sclose-wrote-miscounted TraceEndAckLeg.tla:SClose
+dir peerlink/quiclink
+run .
+file chain.go
+old if n > 0 && !s.wrote.Load() {
+new if n > 1 && !s.wrote.Load() {
+
+mutant eal-sidle-never-idle TraceEndAckLeg.tla:SIdle
+dir peerlink/quiclink
+run .
+file endack.go
+old g := s.ends.grants.Load(); g != last {
+new g := s.ends.grants.Load(); g >= last {
+
+mutant eal-srecv-after-flipped TraceEndAckLeg.tla:SRecv
+dir peerlink/quiclink
+run .
+file endack.go
+old \t\t\tcase after:\n
+new \t\t\tcase !after:\n
+
+mutant eal-sret-endErr-wrote-flipped TraceEndAckLeg.tla:SRet
+dir peerlink/quiclink
+run .
+file endack.go
+old \tif s.wrote.Load() {\n\t\treturn link.ErrReset
+new \tif !s.wrote.Load() {\n\t\treturn link.ErrReset
+
+mutant aw-read-opener-skips-answer TraceAutoWindow.tla:Read
+dir peerlink/quiclink
+run .
+file chain.go
+old \tif s.c.chain && !s.accepter {\n\t\tif err := s.answer(); err != nil {\n\t\t\treturn 0, err\n\t\t}\n\t}\n\tn, err := s.stream.Read(b)
+new \tif s.c.chain && s.accepter {\n\t\tif err := s.answer(); err != nil {\n\t\t\treturn 0, err\n\t\t}\n\t}\n\tn, err := s.stream.Read(b)
+
+# Steps no code of this repository takes: the test's far end or relay
+# (endack_test.go's traceRCEnv, quiclink's TraceMuteForTest), a session's
+# end the Pool only watches, and quic-go's own ACK and flow-control steps
+# (its ackhandler and qlog events; quiclink only configures them).
+env TraceEndAckLeg.tla:RMute the test's far end mutes itself (TraceMuteForTest)
+env TraceRelayedClose.tla:CClose the test's client closes (endack_test.go traceRCEnv)
+env TraceRelayedClose.tla:Cut the test cuts a connection (traceRCEnv)
+env TraceRelayedClose.tla:CCut the test cuts the client's connection (traceRCEnv)
+env TraceRelayedClose.tla:CMute the test's client stops reading (traceRCEnv)
+env TraceRelayedClose.tla:Exit the test's application exits (traceRCEnv)
+env TraceRelayedClose.tla:RelayGone the test stops the relay (traceRCEnv)
+env TracePool.tla:End a session the Pool opened ends; the Pool only watches it
+env TraceAckFrequency.tla:Ack quic-go's ackhandler sends an ACK, not this repository's code
+env TraceAckFrequency.tla:Ignore quic-go's ackhandler ignores a frame, not this repository's code
+env TraceAckFrequency.tla:Imm quic-go's ackhandler acknowledges at once, not this repository's code
+env TraceAckFrequency.tla:Policy quic-go's ackhandler takes the peer's policy, not this repository's code
+env TraceAckFrequency.tla:Recv quic-go's ackhandler receives a packet, not this repository's code
+env TraceAckRanges.tla:Ack quic-go's ackhandler sends an ACK, not this repository's code
+env TraceAckRanges.tla:Recv quic-go's ackhandler receives a packet, not this repository's code
+env TraceAutoWindow.tla:Up quic-go's qlog: a connection starts, not this repository's code
+env TraceAutoWindow.tla:Send quic-go's qlog: data sent, not this repository's code
+env TraceAutoWindow.tla:Data quic-go's qlog: data received, not this repository's code
+env TraceAutoWindow.tla:Update quic-go's qlog: a window update, not this repository's code
+env TraceAutoWindow.tla:Hear quic-go's qlog: the peer's update heard, not this repository's code
