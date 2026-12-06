@@ -952,6 +952,13 @@ file mux.go
 old if s.err.Load() != nil {\n\t\t// failed (a Reset racing
 new if false {\n\t\t// failed (a Reset racing
 
+mutant dp-refuse-resets TraceDirectPath.tla:TakeAbort
+dir pathswitch
+run ^TestRefusedOpenEndsAtTheFirstStream$
+file conn.go
+old \t_, _ = o.s.Write([]byte{fAbort})\n\t_ = o.s.CloseWrite()\n
+new \t_, _ = o.s.Write([]byte{fAbort})\n\t_ = o.s.Reset()\n
+
 mutant eal-sfin-sends-no-fin TraceEndAckLeg.tla:SFin
 dir peerlink/quiclink
 run ^TestCloseWriteSendsTheFin$

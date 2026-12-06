@@ -623,10 +623,12 @@ func ReadOpen(s Stream) (Open, error) {
 
 // Refuse answers an OPEN for no session the caller knows with ABORT: the
 // client's session is reset (its peer lost it) and an aborting client
-// stops lingering.
+// stops lingering. The ABORT goes with the stream's FIN, not a Reset,
+// which loses what is in flight: the client, seeing only a dead stream,
+// would open another (TestRefusedOpenEndsAtTheFirstStream).
 func Refuse(o Open) {
 	_, _ = o.s.Write([]byte{fAbort})
-	_ = o.s.Reset()
+	_ = o.s.CloseWrite()
 }
 
 // Attach takes the client's new stream (server only; spec TakeOpen, and

@@ -510,3 +510,23 @@ func TestCurrent(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// TestRefusedOpenEndsAtTheFirstStream: Refuse's ABORT reaches the client
+// on the stream it refuses. Stream.Reset loses what is in flight, so a
+// Refuse that wrote the ABORT and then reset the stream could lose it:
+// the client saw only a dead stream and opened another, which was refused
+// the same way (TestRefusedOpenResetsTheClient's trace: 1230 OPENs).
+func TestRefusedOpenEndsAtTheFirstStream(t *testing.T) {
+	h := newHarness(t, 64, true)
+	h.refuse = true
+	h.die("relay")
+	if _, err := io.ReadAll(h.c); !errors.Is(err, ErrReset) {
+		t.Fatalf("client read: %v, want ErrReset", err)
+	}
+	h.mu.Lock()
+	n := len(h.str) - 1 // the first stream is newHarness's
+	h.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("the client opened %d streams toward a server that refuses, want 1", n)
+	}
+}
