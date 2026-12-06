@@ -1319,12 +1319,16 @@ traces)
 	i=0
 	while [ $i -lt "$tj" ]; do echo >&8 && i=$((i + 1)); done
 	t0=$(date +%s)
+	# The longest traces first: no long check left to run alone at the end.
+	while IFS='	' read -r l f o c a; do
+		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(wc -l <"$f" | tr -d ' ')" "$l" "$f" "$o" "$c" "$a"
+	done <"$work/checks" | sort -k1,1nr | cut -f2- >"$work/order"
 	while IFS='	' read -r l f o c a; do
 		read -r _ <&8
 		# work: the check's own (its .cfg and TLC states are named by the trace's file name)
 		(export TLC_JVMS=$tj && work=$o.w && mkdir "$work" && if [ "$a" = - ]; then TLC_WORKERS=1 $c "$f"; else TLC_WORKERS=1 $c "$f" "$a"; fi >"$o.out" 2>&1 && touch "$o.ok"
 			echo >&8) &
-	done <"$work/checks"
+	done <"$work/order"
 	wait
 	n=0
 	bad=0
