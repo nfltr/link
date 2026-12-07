@@ -142,9 +142,11 @@ func (m *Mux) openChain(header []byte, c Chain) (*Session, error) {
 		return nil, err
 	}
 	err = m.c.sendOpen(sid, header, c)
-	if errors.Is(err, net.ErrClosed) && m.c.isGoingAway() {
+	if err != nil && m.c.isGoingAway() {
 		// The OPEN parked for its turn, past the peer's GOAWAY, and the
-		// connection's end woke it: it was never buffered, so as above
+		// connection's end woke it: it was never buffered (sendOpen fails
+		// only before it buffers), so as above, whatever the failed write
+		// returned, net.ErrClosed or the network's "broken pipe"
 		// (TestOpenParkedPastPeerGoAwayThenClosedFailsGoAway).
 		err = ErrGoAway
 	}
