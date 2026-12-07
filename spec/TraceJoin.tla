@@ -35,10 +35,20 @@ AckLost ==
     /\ cend' = "reset" /\ d1' = "done"
     /\ UNCHANGED <<cw, cfin, rcd, d0, toA, toR, afs, arcv, afin, up, ceof, clean>> /\ UNCHANGED dv
 
+\* The peer's FIN of a session the peer closed whole, nothing syncing
+\* (Fin n 2): the joint closes the client, whose direction ends with no
+\* FIN of its own (C18; the whole close is JoinClose.tla's, checked on
+\* the same joint by TraceJoinClose.tla).
+FinWhole ==
+    /\ toR # <<>> /\ Head(toR) = "fin" /\ up /\ d0 \in {"run", "done"}
+    /\ toR' = Tail(toR) /\ d1' = "done" /\ d0' = "done" /\ Eof
+    /\ UNCHANGED <<cw, cfin, rcd, toA, afs, arcv, afin, up, cend>> /\ UNCHANGED dv /\ ackw' = ackw
+
 Step ==
     CASE E.ev = "Copy" -> Copy
       [] E.ev = "CloseWrite" -> CloseWrite
       \* the peer's FIN read: held while the sync waits (n = 1), else passed on
+      [] E.ev = "Fin" /\ E.n = 2 -> FinWhole
       [] E.ev = "Fin" -> toR # <<>> /\ Head(toR) = "fin" /\ RRecv /\ ((E.n = 1) = (d1' = "held"))
       \* the receipt after the client's Lost (C18): it ends nothing more
       [] E.ev = "Synced" -> IF cend = "reset" THEN UNCHANGED vars /\ ackw' = ackw

@@ -660,14 +660,14 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 					ackEnd(src)
 				}
 			}
-			if j.hold(end) {
+			if j.hold(end, whole) {
 				return
 			}
 			end()
 		} else if ds != nil {
 			j.sync(src, dst, ds)
 			return
-		} else if j.hold(func() { j.closeWrite(dst); ackEnd(src) }) {
+		} else if j.hold(func() { j.closeWrite(dst); ackEnd(src) }, false) {
 			return
 		} else {
 			j.closeWrite(dst)
@@ -800,14 +800,18 @@ func (j *joint) unhold(ok, async bool) {
 }
 
 // hold keeps a clean end (end) while the other direction syncs: false
-// when none does.
-func (j *joint) hold(end func()) bool {
+// when none does. whole: the session ended whole (the trace's Fin n 2 when
+// nothing syncs: the client is closed, its direction ends with no FIN of
+// its own, spec/TraceJoin.tla FinWhole).
+func (j *joint) hold(end func(), whole bool) bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if traceOn {
 		n := 0
 		if j.syncing {
 			n = 1
+		} else if whole {
+			n = 2
 		}
 		traceJoin(j, "Fin", n)
 	}
