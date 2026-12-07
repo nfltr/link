@@ -64,7 +64,8 @@ func traceLive(c *Conn, ev string, now, rx, pingAt time.Duration, looked bool) {
 // traceEvent is one line. Fields an event does not use are 0 or "".
 //
 //	Up        n: this side's window, credit: the peer's, held: 1 with FeatureChain
-//	Open, Accept, GoAway, Leave, ConnClose, Down
+//	Open, Accept, Leave, ConnClose, Down
+//	GoAway    n: its reason code (a goaway Recv's n: the code read)
 //	Acquire   n: taken, credit: the session's credit after
 //	SendWait  a data frame checked waits for room or its turn (wmu let go)
 //	SendData  n: bytes (one data frame)

@@ -116,7 +116,7 @@ func (m *Mux) Open(ctx context.Context, header []byte) (*Session, error) {
 // openChain is Open of a session on the path c.
 func (m *Mux) openChain(header []byte, c Chain) (*Session, error) {
 	if m.c.isGoingAway() {
-		return nil, ErrGoAway
+		return nil, m.c.goAwayErr()
 	}
 	if h := testHookOpenChecked.Load(); h != nil {
 		(*h)()
@@ -136,10 +136,16 @@ func (m *Mux) openChain(header []byte, c Chain) (*Session, error) {
 		// Mux): an Open after a drain fails ErrGoAway however it raced.
 		err = ErrGoAway
 	}
+	if err == ErrGoAway {
+		err = m.c.goAwayErr()
+	}
 	if err != nil {
 		return nil, err
 	}
 	err = m.c.sendOpen(sid, header, c)
+	if err == ErrGoAway { // the GOAWAY came while the OPEN waited for its turn
+		err = m.c.goAwayErr()
+	}
 	if err == nil {
 		err = m.c.flush()
 	}
@@ -510,8 +516,16 @@ func (m *Mux) connErr() error {
 // ctx's end it closes the connection at once and returns ctx's error.
 // Serve must run (it is the receive loop).
 func (m *Mux) Drain(ctx context.Context) error {
+	return m.DrainReason(ctx, GoAwayDrain, "")
+}
+
+// DrainReason is Drain whose GOAWAY tells the peer why (reason, and text:
+// a few words for its logs, at most MaxGoAwayText bytes): the peer's Open
+// then fails with a *GoAwayError carrying them. A later Drain or
+// DrainReason of the same Mux sends the first's reason again.
+func (m *Mux) DrainReason(ctx context.Context, reason GoAwayReason, text string) error {
 	deadline, _ := ctx.Deadline()
-	if err := m.goAway(deadline); err != nil {
+	if err := m.goAway(deadline, reason, text); err != nil {
 		_ = m.Close()
 		return err
 	}
@@ -601,12 +615,12 @@ var cutAbort = &Abort{Code: CodeDrainDeadline, Msg: "drain deadline"}
 // goAway is Drain without the wait: the connection closes once its last
 // session ended and the peer read the GOAWAY, at deadline at the latest
 // (zero: none).
-func (m *Mux) goAway(deadline time.Time) error {
+func (m *Mux) goAway(deadline time.Time, why GoAwayReason, text string) error {
 	var drain time.Duration
 	if !deadline.IsZero() {
 		drain = max(time.Until(deadline), time.Millisecond)
 	}
-	if err := m.c.goAway(drain, ""); err != nil {
+	if err := m.c.goAway(drain, why, text); err != nil {
 		return err
 	}
 	m.c.ping() // its pong: the peer read the GOAWAY (Drained)

@@ -557,7 +557,7 @@ func (p *Pool) goAway(ms []*Mux, deadline time.Time) {
 	}
 	p.mu.Unlock()
 	for _, m := range ms {
-		_ = m.goAway(deadline)
+		_ = m.goAway(deadline, GoAwayDrain, "")
 	}
 }
 

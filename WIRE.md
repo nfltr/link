@@ -104,7 +104,7 @@ ends the connection (`ErrFrame`, `ErrCredit` or `ErrFull`).
 | 4 | close | sid, code(1) | body exactly 2 + sid_len; code 0, 1 or 2 (section 5) |
 | 5 | ping | 8 opaque bytes | body exactly 8 |
 | 6 | pong | the ping's 8 bytes | body exactly 8 |
-| 7 | goaway | drain_ms(4), reason | reason UTF-8, at most 1024; body at least 4 |
+| 7 | goaway | drain_ms(4), reason | reason at most 1024; body at least 4; reason `0xFF code(1) text` or (link v0.14 and older) UTF-8 text (section 9) |
 | 8 | accept | sid, hops(1) | `FeatureChain` only (section 12) |
 | 9 | abort | sid, kind(1), code(4), hops(1), msg_len(2), msg | `FeatureChain` only (section 12) |
 | 10 | chain-open | sid, hops(1), trace(16), header | `FeatureChain` only (section 12) |
@@ -231,6 +231,33 @@ A goaway frame tells the receiver to open no more sessions on the
 connection; drain_ms is how long the sender lets the open ones run (0: no
 deadline) and the reason is informational. After sending or receiving a
 goaway, a side opens nothing more on the connection.
+
+The reason field says why. Since v0.15.0 a sender writes it as `0xFF`,
+code(1), then text: UTF-8, at most 256 bytes (`MaxGoAwayText`; a longer
+one is cut at a character's start). 0xFF is never a byte of UTF-8, so it
+tells this form from the free text link v0.14 and older wrote (and read
+past without looking). The codes (`GoAwayReason`):
+
+| code | name | meaning |
+|---:|---|---|
+| 0 | unknown | no code given |
+| 1 | normal | the work is done; nothing is wrong |
+| 2 | shutdown | the sender's process is stopping |
+| 3 | drain | drained for maintenance or a restart (`Mux.Drain`) |
+| 4 | move | the connection moves to a new one |
+| 5 | replaced | another connection took this one's place |
+| 6 | revoked | the credential behind it was revoked |
+| 7 | protocol_error | the receiver broke the protocol |
+| 8 | idle | nothing used it for too long |
+
+A receiver reads a code it does not know (9-255), a field without the
+mark (an older sender's: its text is kept) and a mark without a code as
+unknown, never as an error; it replaces bytes that are not UTF-8 in the
+text. An older receiver reads the new field as before (it is within 1024
+bytes). Golden bytes, `testdata/wire_vectors.json`: `goaway` (an older
+sender's, drain 5000 ms, "restart") is `0000000b 07 00001388
+72657374617274`; `goaway-why` (drain 5000 ms, revoked, "credential
+revoked") is `00000018 07 00001388 ff 06 63726564...`.
 
 The sender follows its goaway with a ping. Opens that arrive before that
 ping's pong crossed the goaway and run like any other session (since

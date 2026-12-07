@@ -149,7 +149,7 @@ func TestPoolMinReplacesAConnectionGoingAway(t *testing.T) {
 	}
 	echoOK(t, s)
 	for _, m := range muxes() {
-		_ = m.goAway(time.Now().Add(time.Minute))
+		_ = m.goAway(time.Now().Add(time.Minute), GoAwayDrain, "")
 	}
 	waitUntil(t, func() bool { return accepted.Load() == 2 && p.Stats().Conns == 1 })
 	echoOK(t, s) // the old session runs on
@@ -185,7 +185,7 @@ func TestPoolDrainStaysWithinMax(t *testing.T) {
 	}
 	echoOK(t, s1) // the listener's Mux serves it: muxes() has it
 	for _, m := range muxes() {
-		_ = m.goAway(time.Now().Add(time.Minute))
+		_ = m.goAway(time.Now().Add(time.Minute), GoAwayDrain, "")
 	}
 	waitUntil(t, func() bool { return p.Stats().Conns == 0 })
 	opened := make(chan *Session, 1)

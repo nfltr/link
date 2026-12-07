@@ -149,7 +149,7 @@ func TestOpenParkedPastPeerGoAwayIsNotSent(t *testing.T) {
 		opened <- err
 	}()
 	waitConn(t, c, "the OPEN parked with a ticket", func() bool { return len(c.waiters) == 2 })
-	if err := lm.goAway(time.Time{}); err != nil {
+	if err := lm.goAway(time.Time{}, GoAwayDrain, ""); err != nil {
 		t.Fatal(err)
 	}
 	waitConn(t, c, "the drain ping's pong buffered", func() bool { return c.pongEnd > 0 })

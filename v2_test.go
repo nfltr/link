@@ -365,7 +365,7 @@ func TestMuxV2GoAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, func() bool { return lm.Sessions() == 1 })
-	if err := lm.goAway(time.Now().Add(5 * time.Second)); err != nil {
+	if err := lm.goAway(time.Now().Add(5*time.Second), GoAwayDrain, ""); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -563,7 +563,7 @@ func TestPool(t *testing.T) {
 		select {
 		case <-m.c.Done():
 		default:
-			_ = m.goAway(time.Now().Add(5 * time.Second))
+			_ = m.goAway(time.Now().Add(5*time.Second), GoAwayDrain, "")
 		}
 		return true
 	})

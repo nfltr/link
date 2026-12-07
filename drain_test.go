@@ -89,7 +89,7 @@ func TestCrossedOpenRunsOnTheLeavingConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lm.goAway(time.Now().Add(30 * time.Second)); err != nil {
+	if err := lm.goAway(time.Now().Add(30*time.Second), GoAwayDrain, ""); err != nil {
 		t.Fatal(err)
 	}
 	go func() { _ = lm.Serve(v2echo) }()
@@ -100,7 +100,7 @@ func TestCrossedOpenRunsOnTheLeavingConnection(t *testing.T) {
 	if _, err := io.ReadFull(sess, b); err != nil || string(b) != "hi" {
 		t.Fatalf("crossed session: %q %v", b, err)
 	}
-	if _, err := openV2(dm, "y"); err != ErrGoAway {
+	if _, err := openV2(dm, "y"); !errors.Is(err, ErrGoAway) {
 		t.Fatalf("open after GOAWAY: %v", err)
 	}
 	_ = sess.Close()
@@ -186,7 +186,7 @@ func TestPoolReplacesConnectionsGoingAway(t *testing.T) {
 	}
 	waitUntil(t, func() bool { return accepted.Load() == 2 })
 	for _, m := range muxes() {
-		_ = m.goAway(time.Now().Add(30 * time.Second))
+		_ = m.goAway(time.Now().Add(30*time.Second), GoAwayDrain, "")
 	}
 	waitUntil(t, func() bool { return p.Stats().Conns == 0 })
 	for range 4 {
@@ -430,8 +430,8 @@ func TestPingBeforeGoAwayIsNotTheBarrier(t *testing.T) {
 	at := readPing()
 	c.goAwayAt.Store(int64(binary.BigEndian.Uint64(at))) // GoAway read the clock as the ping did
 	errc := make(chan error, 1)
-	go func() { errc <- c.goAway(time.Second, "") }()
-	if _, err := io.ReadFull(raw, make([]byte, 5+4)); err != nil {
+	go func() { errc <- c.goAway(time.Second, GoAwayDrain, "") }()
+	if _, err := io.ReadFull(raw, make([]byte, 5+6)); err != nil { // drain_ms, mark, code
 		t.Fatal(err)
 	}
 	if err := <-errc; err != nil {
@@ -553,7 +553,7 @@ func TestOpenReadAfterTheCutsSnapshotIsRefused(t *testing.T) {
 		})
 	}
 	t.Cleanup(func() { testHookAbortForgot = nil })
-	if err := lm.goAway(time.Now().Add(20 * time.Millisecond)); err != nil {
+	if err := lm.goAway(time.Now().Add(20*time.Millisecond), GoAwayDrain, ""); err != nil {
 		t.Fatal(err)
 	}
 	sess := <-crossed
@@ -598,7 +598,7 @@ func TestDrainReturnsAfterTheCutItRaced(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, func() bool { return lm.Sessions() == 1 })
-	if err := lm.Conn().goAway(0, ""); err != nil { // a cut follows a GOAWAY (spec/Link.tla CutBegin)
+	if err := lm.Conn().goAway(0, GoAwayDrain, ""); err != nil { // a cut follows a GOAWAY (spec/Link.tla CutBegin)
 		t.Fatal(err)
 	}
 	gc.armed.Store(true) // the first cut's ABORT waits here
@@ -644,7 +644,7 @@ func TestDrainDeadlineKeepsAnEndedSessionsClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	ls := <-accepted
-	if err := lm.Conn().goAway(0, ""); err != nil { // a cut follows a GOAWAY
+	if err := lm.Conn().goAway(0, GoAwayDrain, ""); err != nil { // a cut follows a GOAWAY
 		t.Fatal(err)
 	}
 	gc.armed.Store(true)

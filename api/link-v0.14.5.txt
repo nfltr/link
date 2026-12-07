@@ -1,0 +1,14 @@
+Compatible changes:
+- (*Mux).DrainReason: added
+- GoAwayDrain: added
+- GoAwayError: added
+- GoAwayIdle: added
+- GoAwayMove: added
+- GoAwayNormal: added
+- GoAwayProtocolError: added
+- GoAwayReason: added
+- GoAwayReplaced: added
+- GoAwayRevoked: added
+- GoAwayShutdown: added
+- GoAwayUnknown: added
+- MaxGoAwayText: added
