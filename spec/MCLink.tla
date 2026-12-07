@@ -73,6 +73,8 @@ CleanEndReceived ==
     \A p \in Sides, s \in Sids :
         (down["d"] /\ down["l"] /\ ss[p][s].code = Half /\ ss[p][s].got = Half) =>
             ss[Peer(p)][s].got \in {Half, Full}
+\* GoAwayReasonRead: a side read a reason in the peer's GOAWAY.
+WitnessGoAwayReason == \A p \in Sides : gaWhy[p].r = 0
 WitnessRefused == \A p \in Sides, s \in Sids : ~(ga[p] /\ ss[p][s].st = "gone" /\ sent[p][s] = 0 /\ ss[p][s].code = NoCode /\ ss[p][s].got = NoCode /\ ~down[p])
 \* A witness per invariant of Link (make spec-mutants: TLC must violate
 \* each, so the invariant's case is reached, not vacuous):

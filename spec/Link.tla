@@ -22,6 +22,7 @@ CONSTANTS
 
 Sides == {"d", "l"}
 Peer(p) == IF p = "d" THEN "l" ELSE "d"
+Why(p) == IF p = "d" THEN 1 ELSE 2              \* model checking: each side's GOAWAY reason, distinct
 Thr(p) == Win[p] \div 4                       \* Credit.Consumed: a grant per quarter window
 
 \* Close frame codes (WIRE.md section 5); 3 stands for an ABORT (section 12).
@@ -47,6 +48,7 @@ VARIABLES
     sentGA,   \* p sent GOAWAY (goAwayAt set)
     gaPinged, \* p pinged after its GOAWAY
     peerGA,   \* p read the peer's GOAWAY
+    gaWhy,    \* [Sides -> [s, r]]: the reason p sent in its GOAWAY (s), the one it read in the peer's (r); 0: none
     drained,  \* the pong of a ping p sent after its GOAWAY came
     pong,     \* the ping p has to answer: 0 none, 1 one sent before the peer's GOAWAY, 2 after
     pings,    \* pings p sent
@@ -61,7 +63,7 @@ VARIABLES
 
 \* Link's variables but cut: the steps of a session and of the connection
 \* leave the cut alone (Next adds UNCHANGED cut), the cut's own set it.
-lvars == <<out, cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA,
+lvars == <<out, cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy,
            drained, pong, pings, wshut, closed, down, appDone, crashes, err, wt>>
 vars == <<lvars, cut>>
 
@@ -102,6 +104,7 @@ Init ==
     /\ sentGA = [p \in Sides |-> FALSE]
     /\ gaPinged = [p \in Sides |-> FALSE]
     /\ peerGA = [p \in Sides |-> FALSE]
+    /\ gaWhy = [p \in Sides |-> [s |-> 0, r |-> 0]]
     /\ drained = [p \in Sides |-> FALSE]
     /\ pong = [p \in Sides |-> 0]
     /\ pings = [p \in Sides |-> 0]
@@ -163,7 +166,7 @@ OpenCheck(p, s) ==
     /\ Mutant = "abort-forget-early" \/ \A x \in Sids : ss[p][x].closing = 0
     /\ cr' = [cr EXCEPT ![p][s] = [NoCredit EXCEPT !.on = TRUE, !.n = Win[Peer(p)]]]
     /\ wt' = [wt EXCEPT ![p][s] = "open"]
-    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err>>
 
 \* An OPEN buffered once the connection closed never goes out: Mux.OpenChain's
@@ -174,7 +177,7 @@ OpenBuffer(p, s) ==
     /\ ss' = [ss EXCEPT ![p][s] = [NoSession EXCEPT !.st = "open"]]
     /\ Send(p, Frame("open", s, 0))
     /\ wt' = [wt EXCEPT ![p][s] = "no"]
-    /\ UNCHANGED <<cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err>>
 
 \* The check after the wait failed: ErrGoAway, the credit undone (Mux.drop);
@@ -184,7 +187,7 @@ OpenRefused(p, s) ==
     /\ cr' = Forget(p, s)
     /\ ss' = [ss EXCEPT ![p][s].st = "gone"]
     /\ wt' = [wt EXCEPT ![p][s] = "no"]
-    /\ UNCHANGED <<out, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err>>
 
 \* Trace.tla: an open whose frame did not wait (OpenCheck, OpenBuffer at once).
@@ -195,7 +198,7 @@ Open(p, s) ==
     /\ cr' = [cr EXCEPT ![p][s] = [NoCredit EXCEPT !.on = TRUE, !.n = Win[Peer(p)]]]
     /\ ss' = [ss EXCEPT ![p][s].st = "open"]
     /\ Send(p, Frame("open", s, 0))
-    /\ UNCHANGED <<pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 Accept(p, s) ==                                  \* Session.autoAccept -> Conn.sendAccept
@@ -203,7 +206,7 @@ Accept(p, s) ==                                  \* Session.autoAccept -> Conn.s
     /\ ~Refusing(p, s)                            \* ansOnce: the refusal answered it
     /\ ss' = [ss EXCEPT ![p][s].acc = TRUE]
     /\ Send(p, Frame("accept", s, 0))
-    /\ UNCHANGED <<cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 \* Session.acquire looks at halfClosed before it waits, not after: credit
@@ -213,7 +216,7 @@ Acquire(p, s, n) ==                              \* Session.acquire -> Credit.ac
     /\ cr[p][s].on /\ n > 0 /\ cr[p][s].n >= n
     /\ cr' = [cr EXCEPT ![p][s].n = @ - n]
     /\ pend' = [pend EXCEPT ![p][s] = n]
-    /\ UNCHANGED <<out, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 \* Conn.sendData buffers nothing once the write side closed or the credit
@@ -232,7 +235,7 @@ SendCheck(p, s) ==                               \* Conn.sendData, then frameLoc
     /\ pend[p][s] > 0 /\ wt[p][s] = "no"
     /\ Mutant = "write-race" \/ DataOK(p, s)
     /\ wt' = [wt EXCEPT ![p][s] = "data"]
-    /\ UNCHANGED <<out, cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err>>
 
 Buffer(p, s) ==
@@ -245,14 +248,14 @@ SendBuffer(p, s) ==                              \* frameLocked -> dataLocked
     /\ Mutant \in {"write-race", "turns-no-recheck"} \/ DataOK(p, s)
     /\ Buffer(p, s)
     /\ wt' = [wt EXCEPT ![p][s] = "no"]
-    /\ UNCHANGED <<cr, ss, gpend, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, ss, gpend, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err>>
 
 \* Trace.tla: a data frame that did not wait (SendCheck, SendBuffer at once).
 SendData(p, s) ==
     /\ pend[p][s] > 0 /\ wt[p][s] = "no" /\ DataOK(p, s)
     /\ Buffer(p, s)
-    /\ UNCHANGED <<cr, ss, gpend, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, ss, gpend, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 \* A Write gives back the credit it took and sends nothing: the write side
@@ -264,7 +267,7 @@ Refund(p, s) ==
     /\ cr' = IF cr[p][s].on THEN [cr EXCEPT ![p][s].n = @ + pend[p][s]] ELSE cr
     /\ pend' = [pend EXCEPT ![p][s] = 0]
     /\ wt' = [wt EXCEPT ![p][s] = "no"]
-    /\ UNCHANGED <<out, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err>>
 
 \* Session.CloseWrite in two steps, as the code takes them (review r2 of
@@ -284,7 +287,7 @@ CloseWriteMark(p, s) ==
     /\ Answered(p, s)
     /\ ss' = [ss EXCEPT ![p][s].wfin = TRUE, ![p][s].code = IF @ \in {ABT, DDL} THEN @ ELSE Half]
     /\ appDone' = [appDone EXCEPT ![p][s] = TRUE]
-    /\ UNCHANGED <<out, cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, crashes, err, wt>>
 HalfForget(p, s) == IF ss[p][s].rfin /\ Mutant # "drop-forgets-late" THEN Forget(p, s) ELSE cr
 CloseWriteSend(p, s) ==
@@ -292,7 +295,7 @@ CloseWriteSend(p, s) ==
     /\ SendClose(p, s, Half)
     /\ ss' = [ss EXCEPT ![p][s].fin = TRUE]
     /\ cr' = HalfForget(p, s)
-    /\ UNCHANGED <<pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 \* Mux.drop of a session whose CLOSE ended both halves (closeWrite, after
@@ -302,7 +305,7 @@ Drop(p, s) ==
     /\ Dropping(p, s)
     /\ ss' = [ss EXCEPT ![p][s].st = "gone", ![p][s].pclosed = TRUE]
     /\ cr' = IF Mutant = "drop-forgets-late" THEN Forget(p, s) ELSE cr
-    /\ UNCHANGED <<out, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 \* The two at once (Trace.tla: the recorder logs the CLOSE, not the mark).
@@ -313,7 +316,7 @@ CloseWrite(p, s) ==
     /\ ss' = [ss EXCEPT ![p][s].wfin = TRUE, ![p][s].code = IF @ \in {ABT, DDL} THEN @ ELSE Half, ![p][s].fin = TRUE]
     /\ cr' = HalfForget(p, s)
     /\ appDone' = [appDone EXCEPT ![p][s] = TRUE]
-    /\ UNCHANGED <<pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, crashes, err, wt>>
 
 \* Session.Close (code Full), Session.Reset (RST) and Mux.cut's abort
@@ -330,7 +333,7 @@ Closing(p, s, code) ==
     /\ cr' = Forget(p, s)
     /\ ss' = [ss EXCEPT ![p][s].closing = code + 1, ![p][s].own = Own(p, s, code)]
     /\ appDone' = [appDone EXCEPT ![p][s] = @ \/ code # ABT]
-    /\ UNCHANGED <<out, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, crashes, err, wt>>
 
 \* Session.Refuse (AbortWith, Refused) of a session the peer opened, not
@@ -341,7 +344,7 @@ RefuseMark(p, s) ==
     /\ ~ss[p][s].wfin
     /\ ss' = [ss EXCEPT ![p][s].closing = ABT + 1, ![p][s].own = Own(p, s, ABT)]
     /\ appDone' = [appDone EXCEPT ![p][s] = TRUE]
-    /\ UNCHANGED <<out, cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, crashes, err, wt>>
 
 \* Mutant abort-as-fin: a Reset or Abort goes out as a Close (the peer
@@ -356,7 +359,7 @@ End(p, s) ==
                                  ![p][s].code = IF @ \in {RST, ABT, DDL} \/ (ss[p][s].refd /\ ss[p][s].st # "open") THEN @ ELSE code,
                                  ![p][s].fin = @ \/ code = Full]   \* a Close after Mux.cut's abort
     /\ cr' = IF cr[p][s].on THEN Forget(p, s) ELSE cr   \* a refusal's (RefuseMark)
-    /\ UNCHANGED <<pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 \* Session.Abort (a joint's AbortWith) of a session already gone here (the
@@ -371,12 +374,12 @@ LateAbort(p, s) == ss[p][s].st = "gone" /\ ss[p][s].closing = 0
 LateAbortForget(p, s) ==
     /\ LateAbort(p, s)
     /\ cr' = Forget(p, s)
-    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 LateAbortSend(p, s) ==
     /\ LateAbort(p, s)
     /\ SendClose(p, s, ABT)
-    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 \* A read takes k bytes off the session's queue (bytequeue's OnPop ->
@@ -395,23 +398,26 @@ Read(p, s, k) ==
                ELSE /\ cr' = [cr EXCEPT ![p][s].cons = c]
                     /\ UNCHANGED gpend
        ELSE UNCHANGED <<cr, gpend>>
-    /\ UNCHANGED <<out, pend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, pend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 SendWindow(p, s) ==                              \* Credit.grant -> Conn.sendWindow
     /\ gpend[p][s] > 0
     /\ Send(p, Frame("win", s, gpend[p][s]))
     /\ gpend' = [gpend EXCEPT ![p][s] = 0]
-    /\ UNCHANGED <<cr, ss, pend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, ss, pend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 \* Also after the connection's end (a Drain of a connection that closed
 \* meanwhile: peerlink's Node, Pool.goAway): the frame goes nowhere (Send),
 \* the flags change nothing more.
-GoAway(p) ==                                     \* Mux.goAway -> Conn.GoAway
+\* w: the reason (WIRE.md section 9's code, 1 or more); a later GOAWAY
+\* carries the first's (Conn.goAway keeps it).
+GoAway(p, w) ==                                  \* Mux.goAway -> Conn.GoAway
     /\ ga' = [ga EXCEPT ![p] = TRUE]
     /\ sentGA' = [sentGA EXCEPT ![p] = TRUE]
-    /\ Send(p, Frame("goaway", NoSid, 0))
+    /\ gaWhy' = [gaWhy EXCEPT ![p].s = IF @ = 0 THEN w ELSE @]
+    /\ Send(p, Frame("goaway", NoSid, gaWhy'[p].s))
     /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, gaPinged, peerGA, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
@@ -423,7 +429,7 @@ Ping(p, g) ==
     /\ Send(p, Frame("ping", NoSid, g))
     /\ pings' = [pings EXCEPT ![p] = @ + 1]
     /\ gaPinged' = [gaPinged EXCEPT ![p] = @ \/ g = 1]
-    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, peerGA, gaWhy, drained, pong,
                    wshut, closed, down, appDone, crashes, err, wt>>
 
 \* keepAlive answers the latest ping (Conn.control); a pong still last in
@@ -435,7 +441,7 @@ Pong(p, rep) ==
             /\ Put(p, [out[p] EXCEPT ![Len(out[p])] = Frame("pong", NoSid, pong[p] - 1)])
        ELSE Send(p, Frame("pong", NoSid, pong[p] - 1))
     /\ pong' = [pong EXCEPT ![p] = 0]
-    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained,
+    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 -----------------------------------------------------------------------------
@@ -523,18 +529,24 @@ Recv(p) ==
         f == Head(out[q])
     IN /\ ~down[p] /\ out[q] # <<>>
        /\ out' = [out EXCEPT ![q] = Tail(@)]
-       /\ CASE f.t = "open" -> RecvOpen(p, f) /\ UNCHANGED <<dlv, ga, peerGA, drained, pong>>
-            [] f.t = "data" -> RecvData(p, f) /\ UNCHANGED <<ga, peerGA, drained, pong>>
-            [] f.t = "win" -> RecvWindow(p, f) /\ UNCHANGED <<ss, dlv, ga, peerGA, drained, pong>>
-            [] f.t = "accept" -> RecvAccept(p, f) /\ UNCHANGED <<cr, dlv, ga, peerGA, drained, pong>>
-            [] f.t = "close" -> RecvClose(p, f) /\ UNCHANGED <<dlv, ga, peerGA, drained, pong>>
+       /\ CASE f.t = "open" -> RecvOpen(p, f) /\ UNCHANGED <<dlv, ga, peerGA, gaWhy, drained, pong>>
+            [] f.t = "data" -> RecvData(p, f) /\ UNCHANGED <<ga, peerGA, gaWhy, drained, pong>>
+            [] f.t = "win" -> RecvWindow(p, f) /\ UNCHANGED <<ss, dlv, ga, peerGA, gaWhy, drained, pong>>
+            [] f.t = "accept" -> RecvAccept(p, f) /\ UNCHANGED <<cr, dlv, ga, peerGA, gaWhy, drained, pong>>
+            [] f.t = "close" -> RecvClose(p, f) /\ UNCHANGED <<dlv, ga, peerGA, gaWhy, drained, pong>>
             [] f.t = "goaway" -> /\ ga' = [ga EXCEPT ![p] = TRUE]
                                  /\ peerGA' = [peerGA EXCEPT ![p] = TRUE]
+                                 \* Mutants: the reason dropped (an old
+                                 \* frame's "unknown"), or this side's own read
+                                 /\ gaWhy' = [gaWhy EXCEPT ![p].r =
+                                        CASE Mutant = "goaway-reason-dropped" -> 0
+                                          [] Mutant = "goaway-reason-mixed" -> gaWhy[p].s
+                                          [] OTHER -> f.n]
                                  /\ UNCHANGED <<cr, ss, dlv, drained, pong, err>>
             [] f.t = "ping" -> /\ pong' = [pong EXCEPT ![p] = f.n + 1]
-                               /\ UNCHANGED <<cr, ss, dlv, ga, peerGA, drained, err>>
+                               /\ UNCHANGED <<cr, ss, dlv, ga, peerGA, gaWhy, drained, err>>
             [] f.t = "pong" -> /\ drained' = [drained EXCEPT ![p] = @ \/ (f.n = 1 /\ sentGA[p])]
-                               /\ UNCHANGED <<cr, ss, dlv, ga, peerGA, pong, err>>
+                               /\ UNCHANGED <<cr, ss, dlv, ga, peerGA, gaWhy, pong, err>>
        /\ UNCHANGED <<pend, gpend, sent, sentGA, gaPinged, pings, wshut, closed, down,
                       appDone, crashes, wt>>
 
@@ -544,7 +556,7 @@ Recv(p) ==
 Leave(p) ==                                      \* closeFlushed: every frame out, write side shut
     /\ ~wshut[p] /\ ~closed[p]
     /\ wshut' = [wshut EXCEPT ![p] = TRUE]
-    /\ UNCHANGED <<out, cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA,
+    /\ UNCHANGED <<out, cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy,
                    drained, pong, pings, closed, down, appDone, crashes, err, wt>>
 
 \* Conn.Close: the peer reads the first k frames p sent (all after Leave).
@@ -553,7 +565,7 @@ CloseAt(p, k) ==
     /\ k \in (IF wshut[p] THEN {Len(out[p])} ELSE 0..Len(out[p]))
     /\ closed' = [closed EXCEPT ![p] = TRUE]
     /\ out' = [out EXCEPT ![p] = SubSeq(@, 1, k)]
-    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained,
+    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained,
                    pong, pings, wshut, down, appDone, err, wt>>
 \* Crashed counts its closes: CloseConn left crashes unchanged once, so no
 \* crash was ever taken (WitnessLost, MCLink.tla, now guards it).
@@ -569,7 +581,7 @@ Down(p) ==                                       \* Mux.close: every session at 
                 THEN [@[s] EXCEPT !.st = "gone",
                                   !.got = IF Mutant = "lost-as-eof" /\ @ = NoCode THEN Full ELSE @]
                 ELSE @[s]]]
-    /\ UNCHANGED <<out, cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained,
+    /\ UNCHANGED <<out, cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained,
                    pong, pings, wshut, closed, appDone, crashes, err, wt>>
 
 -----------------------------------------------------------------------------
@@ -613,7 +625,7 @@ CutForget(p, s) ==
     /\ cut[p].st \in {"run", "done"} /\ cut[p].w = NoSid /\ s \in cut[p].q
     /\ cr' = IF Mutant = "cut-keeps-credit" THEN cr ELSE Forget(p, s)
     /\ cut' = [cut EXCEPT ![p].q = @ \ {s}, ![p].w = s]
-    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 \* Its frame buffered (trace Close 5): a reset this side's history keeps.
 CutSend(p) ==
@@ -622,7 +634,7 @@ CutSend(p) ==
     /\ SendClose(p, s, DDL)
     /\ ss' = IF ss[p][s].st = "open" THEN [ss EXCEPT ![p][s].code = IF @ \in {RST, ABT, DDL} THEN @ ELSE DDL] ELSE ss
     /\ cut' = [cut EXCEPT ![p].w = NoSid]
-    /\ UNCHANGED <<cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 \* Every ABORT buffered: closeFlushed (trace Leave). A side that left
 \* already has nothing more to shut. The refusals queued go first
@@ -701,7 +713,7 @@ LinkNext ==
         \/ End(p, s)
         \/ CloseWriteSend(p, s)
     \/ \E p \in Sides :
-        \/ p \in Drain /\ ~sentGA[p] /\ GoAway(p)
+        \/ p \in Drain /\ ~sentGA[p] /\ GoAway(p, Why(p))
         \/ pings[p] < MaxPings /\ Ping(p, 0)
         \/ DrainPing(p)
         \/ \E rep \in BOOLEAN : Pong(p, rep)
@@ -822,6 +834,10 @@ OpensAnswered ==
         (crashes = 0 /\ wshut[p] /\ Owner[s] # p /\ ss[p][s].st = "open" /\ ~ss[p][s].late) =>
             \/ \E i \in 1..Len(out[p]) : out[p][i].t = "close" /\ out[p][i].s = s
             \/ ss[Peer(p)][s].st # "open"
+
+\* The reason a side read in the peer's GOAWAY is the one the peer sent
+\* (WIRE.md section 9); GOAWAY's other effects are unchanged.
+GoAwayReasonRead == \A p \in Sides : peerGA[p] => gaWhy[p].r = gaWhy[Peer(p)].s /\ gaWhy[p].r # 0
 
 \* Liveness (README "Liveness").
 SessionsEnd == \A s \in Sids : (appDone["d"][s] /\ appDone["l"][s]) ~> Ended(s)
