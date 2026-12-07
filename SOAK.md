@@ -181,7 +181,7 @@ job's log, and a failed run's seed and replay command are printed.
 `scripts/soak-record.sh <log>...` keeps those summaries in
 `soak/results/`; `make check-soak` (in `make ci`) reports the clean hours
 on Linux or macOS (each counted run with its platform, chain windows
-growing) with seeded faults against the 24 h target, and every failed
+growing, every config: a `SOAKONLY` run does not count) with seeded faults against the 24 h target, and every failed
 run with its replay.
 
 ## Findings (seeded soak, 2026-12-06)

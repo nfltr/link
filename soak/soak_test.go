@@ -165,6 +165,9 @@ type summary struct {
 	// (link's defaults); a run without it ran fixed windows and does not
 	// count toward the 24 h (soakhours).
 	ChainWindows string `json:"chain_windows,omitempty"`
+	// Only is SOAKONLY: a run of that config alone (a replay), which does
+	// not count toward the 24 h (soakhours).
+	Only string `json:"only,omitempty"`
 }
 
 func TestSoak(t *testing.T) {
@@ -189,7 +192,7 @@ func TestSoak(t *testing.T) {
 		{"chain-3hop", nil, runChainEpoch},
 	}
 	sum := &summary{Start: time.Now(), Seed: seed, First: first, Epoch: epoch.Seconds(), GoVersion: runtime.Version(),
-		OS: runtime.GOOS + "/" + runtime.GOARCH, CPUs: runtime.NumCPU(), Configs: map[string]*stats{}, ChainWindows: "grow"}
+		OS: runtime.GOOS + "/" + runtime.GOARCH, CPUs: runtime.NumCPU(), Configs: map[string]*stats{}, ChainWindows: "grow", Only: os.Getenv("SOAKONLY")}
 	for _, c := range configs {
 		sum.Configs[c.name] = &stats{}
 	}
