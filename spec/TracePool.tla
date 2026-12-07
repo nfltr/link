@@ -110,6 +110,12 @@ WaitGiveUp(o) ==
     /\ op' = [op EXCEPT ![o] = [st |-> "idle", c |-> 0]]
     /\ UNCHANGED <<cs, ga, dead, sess, dials, mtw, opw, mt, dr, pc, env, bad, gr>>
 
+\* The watcher's own PeerGoAway line after a pick logged that GOAWAY first
+\* (C10) or after the connection ended: the watcher closes p.changed then
+\* all the same (dial's goroutine), so an Open waiting since may wake and
+\* pick again (C19). Only the wake: nothing else changes.
+WatcherWake == Changed /\ UNCHANGED <<cs, ga, dead, sess, dials, mt, op, dr, pc, env, bad, gr>>
+
 Step ==
     CASE E.ev = "Pool" -> l = 1 /\ UNCHANGED vars
       [] E.ev = "Start" -> OpenStart(E.o)
@@ -117,7 +123,7 @@ Step ==
       [] E.ev = "Place" -> op[E.o].c = E.c /\ (Placed(E.o) \/ (E.n = 1 /\ PlaceAdmitted(E.o)) \/ (E.n = 0 /\ PlaceLost(E.o)))
       [] E.ev = "OpenErr" -> IF op[E.o].st = "wait" THEN WaitGiveUp(E.o) ELSE op[E.o].st = "idle" /\ UNCHANGED vars
       [] E.ev = "End" -> IF op[E.o].st = "open" /\ op[E.o].c = E.c THEN SessionClose(E.o) ELSE UNCHANGED vars \* ended with its connection
-      [] E.ev = "PeerGoAway" -> IF Up(E.c) /\ ~ga[E.c] THEN PeerGoAway(E.c) ELSE UNCHANGED vars
+      [] E.ev = "PeerGoAway" -> IF Up(E.c) /\ ~ga[E.c] THEN PeerGoAway(E.c) ELSE WatcherWake
       [] E.ev = "Down" -> Down(E.c)
       [] E.ev = "MaintainWait" -> MaintainCheck /\ mt' = "wait"
       [] E.ev = "MaintainDial" -> MaintainCheck /\ mt' = "dial"
