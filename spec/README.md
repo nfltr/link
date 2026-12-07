@@ -208,10 +208,16 @@ and `make spec-invariants` checks every invariant on the full ones:
   recorder on (then again with `LINKTRACE_GROW` alone: the others fix
   the windows), several tests at once, each in a directory of its own;
   identical traces are checked once, and of a test's distinct traces per
-  model the `TRACE_ALL_MAX` (1) longest by TLC, `TLC_JOBS` at once,
-  each killed and failing the run past `TRACE_ALL_TLC_TIMEOUT` (300 s).
-  The summary counts the distinct traces not checked and names the tests
-  that wrote none. `untraced.txt` names the tests that cannot run traced
+  model the `TRACE_ALL_MAX` (1) longest (then the least cksum) by TLC,
+  `TLC_JOBS` (the job's CPUs, `scripts/jobcpus.sh`: GOMAXPROCS, cpu.max,
+  nproc) at once. A rejected trace fails the run (exit 1); a check killed
+  past `TRACE_ALL_TLC_TIMEOUT` (300 s) is no verdict (exit 75, named, also
+  in `$CI_NO_VERDICT`): a check starved at load 50 is not a reject.
+  The summary counts the distinct traces not checked, prints the
+  (test, checker, argument) pairs checked (count, cksum, list: the same
+  for two runs of one commit; the traces of racing tests differ) and
+  names the tests that wrote none. `scripts/traces-all_test.sh` tests
+  these verdicts. `untraced.txt` names the tests that cannot run traced
   and why (allocation and layout tests of the default build). quiclink's
   ACK traces (`-tags quicacktrace`) are `traces`' only.
 

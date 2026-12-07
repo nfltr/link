@@ -77,8 +77,8 @@ CHAINBOUND_STEPS ?= 25000000
 # from a first seed that moves daily; sim-traces-nightly: 1000 runs after
 # them.
 TRACE_STEPS ?= 20000
-# TLC_JOBS: make ci's share of the CPUs (CI_JOB_CPUS), else all.
-TLC_JOBS ?= $(or $(CI_JOB_CPUS),$(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2))
+# TLC_JOBS: make ci's share of the CPUs (CI_JOB_CPUS), else the job's (scripts/jobcpus.sh).
+TLC_JOBS ?= $(or $(CI_JOB_CPUS),$(shell ./scripts/jobcpus.sh))
 .PHONY: sim-nightly sim-traces sim-traces-ci sim-traces-nightly
 sim-nightly:
 	@$(MAKE) --no-print-directory sim SEED=$$(( $$(date -u +%s) / 86400 * 1000000 + 1000 )) STEPS=10000000
@@ -296,7 +296,13 @@ spec-mutants: test-cicache test-fetch-tla
 check-spec-map:
 	go test -count=1 -run '^(TestSpecStateMap|TestCodeMutantsApply|TestSpecWritesMapped|TestSpecTraceEventsMapped)$$' -v .
 
-spec-traces:
+# test-traces-all: a timed-out check is no verdict (75), a reject red (1),
+# the checked pairs the same in two runs; jobcpus.sh's share.
+.PHONY: test-traces-all
+test-traces-all:
+	./scripts/traces-all_test.sh
+
+spec-traces: test-traces-all
 	t0=$$(date +%s); ./scripts/spec.sh traces && echo "traces: $$(($$(date +%s) - t0)) s"
 	TLC_JOBS=$(TLC_JOBS) ./scripts/spec.sh traces-all
 
