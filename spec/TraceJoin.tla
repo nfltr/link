@@ -17,8 +17,8 @@ TraceNV == Cardinality({i \in DOMAIN Log : Log[i].ev = "Copy"})
 \* instead of going over the trace again.
 TraceN == TraceNV
 
-VARIABLE l, ackw \* ackw: a Synced at the next hop's receipt (n = 1), the far end's ENDACK to come
-traceVars == <<vars, l, ackw>>
+VARIABLE l, ackw, wh \* ackw: a Synced at the next hop's receipt (n = 1), the far end's ENDACK to come; wh: FinWhole taken
+traceVars == <<vars, l, ackw, wh>>
 
 E == Log[l]
 
@@ -36,13 +36,17 @@ AckLost ==
     /\ UNCHANGED <<cw, cfin, rcd, d0, toA, toR, afs, arcv, afin, up, ceof, clean>> /\ UNCHANGED dv
 
 \* The peer's FIN of a session the peer closed whole, nothing syncing
-\* (Fin n 2): the joint closes the client, whose direction ends with no
-\* FIN of its own (C18; the whole close is JoinClose.tla's, checked on
-\* the same joint by TraceJoinClose.tla).
+\* (Fin n 2): the joint closes the client, whose direction then ends with
+\* no FIN of its own: Finish (FinishWhole), or Lost (C18; the whole close
+\* is JoinClose.tla's, checked on the same joint by TraceJoinClose.tla).
 FinWhole ==
     /\ toR # <<>> /\ Head(toR) = "fin" /\ up /\ d0 \in {"run", "done"}
-    /\ toR' = Tail(toR) /\ d1' = "done" /\ d0' = "done" /\ Eof
-    /\ UNCHANGED <<cw, cfin, rcd, toA, afs, arcv, afin, up, cend>> /\ UNCHANGED dv /\ ackw' = ackw
+    /\ toR' = Tail(toR) /\ d1' = "done" /\ Eof /\ wh' = TRUE
+    /\ UNCHANGED <<cw, cfin, rcd, d0, toA, afs, arcv, afin, up, cend>> /\ UNCHANGED dv /\ ackw' = ackw
+FinishWhole ==
+    /\ wh /\ d1 = "done" /\ cend = ""
+    /\ cend' = "close" /\ clean' = TRUE /\ d0' = "done"
+    /\ UNCHANGED <<cw, cfin, rcd, d1, toA, toR, afs, arcv, afin, up, ceof>> /\ UNCHANGED dv
 
 Step ==
     CASE E.ev = "Copy" -> Copy
@@ -53,11 +57,11 @@ Step ==
       \* the receipt after the client's Lost (C18): it ends nothing more
       [] E.ev = "Synced" -> IF cend = "reset" THEN UNCHANGED vars /\ ackw' = ackw
                             ELSE toR # <<>> /\ Head(toR) = "pong" /\ RRecv /\ ackw' = (E.n = 1)
-      [] E.ev = "Finish" -> Finish
+      [] E.ev = "Finish" -> Finish \/ FinishWhole
       [] E.ev = "Lost" -> Lost \/ AckLost
       [] OTHER -> Print(<<"unknown event", E>>, FALSE)
 
-TraceInit == Init /\ l = 1 /\ ackw = FALSE
+TraceInit == Init /\ l = 1 /\ ackw = FALSE /\ wh = FALSE
 \* The unlogged steps only while the next line's step is not enabled, and
 \* the peer's reads (ARecv) only before a Synced or Lost line: the trace
 \* check is reachability of its end (no invariant), and any behaviour that
@@ -88,8 +92,9 @@ Env ==
        \/ E.ev = "Copy" /\ CWrite
        \/ E.ev = "CloseWrite" /\ CFin
        \/ E.ev \in {"Synced", "Lost"} /\ ARecv
-TraceNext == (l <= Len(Log) /\ Step /\ l' = l + 1 /\ (E.ev # "Synced" => UNCHANGED ackw))
-             \/ (Env /\ UNCHANGED <<l, ackw>>)
+TraceNext == (l <= Len(Log) /\ Step /\ l' = l + 1 /\ (E.ev # "Synced" => UNCHANGED ackw)
+                                                 /\ (~(E.ev = "Fin" /\ E.n = 2) => UNCHANGED wh))
+             \/ (Env /\ UNCHANGED <<l, ackw, wh>>)
 
 \* Violated once every line was taken: the trace is a behaviour of Join.
 TraceUnfinished == l <= Len(Log)
