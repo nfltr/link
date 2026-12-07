@@ -173,6 +173,12 @@ MoreStep ==
       [] OTHER -> FALSE
 \* Conservation with the credit more holds.
 SumSeq(q) == LET F[i \in 0..Len(q)] == IF i = 0 THEN 0 ELSE F[i - 1] + q[i] IN F[Len(q)]
+\* Link's SumIn by a recursive function: SumFrom's operator recursion took
+\* time quadratic in the queue (a trace whose peer stopped reading queued
+\* 1400 frames: past 300 s, its first 3000 lines 2 s).
+TraceSumIn(seq, t, s) ==
+    LET F[i \in 0..Len(seq)] == IF i = 0 THEN 0 ELSE F[i - 1] + (IF seq[i].t = t /\ seq[i].s = s THEN seq[i].n ELSE 0)
+    IN F[Len(seq)]
 \* (The data and window frames picked once per side, as Conservation's:
 \* a sum over the whole queue per session is O(sessions x queue) a state.)
 TraceConservation ==
@@ -182,8 +188,8 @@ TraceConservation ==
             wq == SelectSeq(out[q], LAMBDA f : f.t = "win")
         IN \A s \in Sids :
         (cr[p][s].on /\ cr[q][s].on /\ ~closed[p] /\ ~closed[q] /\ ~wshut[p] /\ ~wshut[q]) =>
-            cr[p][s].n + pend[p][s] + SumSeq(more[p][s]) + SumIn(dp, "data", s)
-              + cr[q][s].held + gpend[q][s] + SumIn(wq, "win", s) = Win[q]
+            cr[p][s].n + pend[p][s] + SumSeq(more[p][s]) + TraceSumIn(dp, "data", s)
+              + cr[q][s].held + gpend[q][s] + TraceSumIn(wq, "win", s) = Win[q]
 
 LinkStep ==
     CASE E.ev = "Up" -> UNCHANGED vars

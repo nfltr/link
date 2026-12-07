@@ -47,11 +47,16 @@ trap 'st=$?; "$cicache" end "$CICACHE_STAGE" $st || st=1; rm -rf "$work"; exit $
 # The heap: TLC_RAM_PERCENT (scripts/fetch-tla.sh's java) of the job's
 # memory, 60 by default: Link.cfg's liveness (make spec) ran out of Java's
 # default 25% of a runner's 8 GB once LINKABORT's "here" added 10% of its
-# states. A caller running TLCs at once sets TLC_JVMS, so they share it.
+# states. A caller running TLCs at once sets TLC_JVMS, so they share it,
+# and each JVM sizes its GC and JIT threads to its TLC_WORKERS
+# (ActiveProcessorCount): by default each took the machine's CPUs, and
+# traces-all's 16 single-worker TLCs drove a 16-CPU VM to load 59.
 tlc() {
 	c=$1 mod=$2
 	shift 2
-	(cd spec && TLC_RAM_PERCENT=${TLC_RAM_PERCENT:-60} "$cicache" tlc -- "$java" -XX:+UseParallelGC -Xss256m -cp "$jar" tlc2.TLC -workers "${TLC_WORKERS:-4}" \
+	cpus=
+	[ "${TLC_JVMS:-1}" -le 1 ] || cpus=-XX:ActiveProcessorCount=${TLC_WORKERS:-4}
+	(cd spec && TLC_RAM_PERCENT=${TLC_RAM_PERCENT:-60} "$cicache" tlc -- "$java" -XX:+UseParallelGC $cpus -Xss256m -cp "$jar" tlc2.TLC -workers "${TLC_WORKERS:-4}" \
 		-noGenerateSpecTE -metadir "${META:-$work/states}" -config "$c" "$@" "$mod")
 }
 
