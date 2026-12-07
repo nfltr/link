@@ -774,7 +774,11 @@ func (j *joint) unhold(ok, async bool) {
 	}
 	j.syncing = false
 	if traceOn && ok {
-		traceJoin(j, "Synced", 0)
+		n := 0
+		if async {
+			n = 1 // the next hop's receipt: the far end's ENDACK may still fail (spec/TraceJoin.tla AckLost)
+		}
+		traceJoin(j, "Synced", n)
 	}
 	fin := j.fin
 	j.fin = nil
