@@ -178,3 +178,32 @@ func TestTraceAnswerOnFailedWrites(t *testing.T) {
 		t.Fatalf("session %s: Accept at line %d, Acquire at %d, Forget at %d: no step before the answer's\n%v", sid, acc+1, acq+1, fgt+1, lines)
 	}
 }
+
+// A refusal's ABORT read for a session already gone here is logged
+// (Recv, close 4) though the receive loop drops it: the frame left the
+// wire. Before, it was dropped unlogged, and the trace's next frame from
+// the peer was read with that ABORT still ahead of it in spec/Trace.tla's
+// queue: TestChainMiddleHopFaultsMixed's "second ABORT after the cut"
+// rejection (C18 k), whose drain cut aborted a session its peer had opened
+// and then refused it.
+func TestTraceRecvOfARefusalOfAGoneSession(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.ndjson")
+	t.Setenv("LINKTRACE_FILE", path)
+	got := make(chan *Session, 1)
+	dm, lm := v2muxPair(t, func(_ []byte, s *Session) { got <- s; <-s.Done() }, v2cfg, v2cfg)
+	s, err := openV2(dm, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls := <-got
+	sid := hex.EncodeToString([]byte(s.id))
+	_ = s.Reset()
+	<-ls.Done() // the reset read there: the session is gone on both sides
+	lm.refuse(ls.id, &Abort{Refused: true, Code: CodeApp, Msg: "late"})
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if traceIndex(traceLines(t, path), "d Recv close "+sid) >= 0 {
+			return
+		}
+	}
+	t.Fatalf("the refusal's ABORT read with no Recv line: %q", traceLines(t, path))
+}

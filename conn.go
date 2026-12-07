@@ -1329,6 +1329,9 @@ func (c *Conn) recv() (rframe, bool, error) {
 		sid := string(b[:l])
 		if a.Refused {
 			if known, err := c.credit.answered(sid); err != nil || !known {
+				if traceOn && err == nil { // read and dropped: its line, or the trace's queue keeps it (C18 k)
+					traceEv(c.credit.tr, traceEvent{ev: "Recv", t: "close", sid: sid, n: 4})
+				}
 				return rframe{}, false, err
 			}
 		}
