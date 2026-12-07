@@ -452,8 +452,17 @@ func TestCloseWriteEndingBothHalvesFreesItsSessionAtOnce(t *testing.T) {
 // nothing was sent, and its caller opens elsewhere. The code before
 // returned the closed connection's net.ErrClosed from the wait (the
 // simulator's TestSimMux, seed 20793006290 of 10M steps: a drain's
-// "use of closed network connection").
+// "use of closed network connection"). The stuck write may also fail
+// with the network's own error (Close ends Done before it closes the
+// socket: the write reaches the peer's closed end, "broken pipe"), and the
+// Open still fails ErrGoAway (link v2.1.113 publish, make test-race).
 func TestOpenParkedPastPeerGoAwayThenClosedFailsGoAway(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		t.Run(fmt.Sprintf("writeFails=%v", broken), func(t *testing.T) { testOpenParkedPastPeerGoAway(t, broken) })
+	}
+}
+
+func testOpenParkedPastPeerGoAway(t *testing.T, broken bool) {
 	dm, lm, g := gatedMuxPair(t, func(_ []byte, s *Session) { _, _ = io.Copy(io.Discard, s); _ = s.Close() }, v2cfg, v2cfg)
 	sa, err := dm.Open(context.Background(), []byte("a"))
 	if err != nil {
@@ -476,9 +485,10 @@ func TestOpenParkedPastPeerGoAwayThenClosedFailsGoAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitConn(t, c, "the drain ping's pong buffered", func() bool { return c.pongEnd > 0 })
-	_ = lm.Close() // the peer's drain ends the connection
-	<-c.Done()     // this side read its end
-	g.mu.Unlock()  // the stuck write fails on the closed connection
+	_ = lm.Close()         // the peer's drain ends the connection
+	<-c.Done()             // this side read its end
+	g.broken.Store(broken) // the stuck write fails with the network's error
+	g.mu.Unlock()          // the stuck write fails on the closed connection
 	select {
 	case err := <-opened:
 		if !errors.Is(err, ErrGoAway) {
