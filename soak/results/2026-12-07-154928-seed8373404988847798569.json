@@ -1,0 +1,238 @@
+{
+  "start": "2026-12-07T15:49:28.571845+05:30",
+  "seed": 8373404988847798569,
+  "first_epoch": 1,
+  "duration_s": 1954.937093083,
+  "epoch_s": 300,
+  "epochs": 6,
+  "go_version": "go1.27.0",
+  "os": "darwin/arm64",
+  "cpus": 10,
+  "configs": {
+    "chain-3hop": {
+      "ops": 542891,
+      "bytes_echoed": 238908011468,
+      "errors_in_fault_windows": 163,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 2,
+        "cut": 1,
+        "drain": 2,
+        "fin": 4,
+        "inflight": 6,
+        "kill": 2,
+        "stall": 1
+      },
+      "plans": [
+        "e1: 0.132 cut; 0.481 inflight; 0.671 kill",
+        "e2: 0.163 fin; 0.470 inflight; 0.741 blackhole",
+        "e3: 0.154 fin; 0.581 inflight; 0.749 kill",
+        "e4: 0.204 fin; 0.589 inflight; 0.729 drain",
+        "e5: 0.148 fin; 0.521 inflight; 0.718 blackhole",
+        "e6: 0.142 stall 7.932s; 0.585 inflight; 0.717 drain"
+      ],
+      "drains": 0,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.5,
+      "dead_detect_max_s": 0,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0,
+      "in_flight_max": 3670016,
+      "in_flight_bound": 7864320,
+      "first_aborts": [
+        "link: session refused (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:58874->127.0.0.1:58830: read: connection reset by peer; open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:58874->127.0.0.1:58830: read: connection reset by peer; open a new session",
+        "link: session refused (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:58874->127.0.0.1:58830: read: connection reset by peer; open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed",
+        "link: session reset (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:58874->127.0.0.1:58830: read: connection reset by peer; open a new session",
+        "link: session refused (connection lost) by the peer: link: connection closed: the peer closed it (EOF); open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed: the peer closed it (EOF); open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed",
+        "link: session reset (connection lost) by the peer: link: connection closed: the peer closed it (EOF); open a new session",
+        "link: session refused (connection lost) by the peer: link: connection closed: the peer closed it (EOF); open a new session",
+        "link: session refused (connection lost) by the peer: link: connection closed: the peer closed it (EOF); open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed: the peer closed it (EOF); open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed: the peer closed it (EOF); open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed: the peer closed it (EOF); open a new session",
+        "link: session reset (connection lost) 1 hop(s) beyond the peer: link: peer silent past the liveness timeout",
+        "link: session reset (connection lost) 1 hop(s) beyond the peer: link: peer silent past the liveness timeout",
+        "link: session refused (connection lost) 1 hop(s) beyond the peer: link: connection closed: link: peer silent past the liveness timeout; open a new session",
+        "link: session reset (connection lost) 1 hop(s) beyond the peer: link: connection closed: link: peer silent past the liveness timeout; open a new session",
+        "link: session refused (connection lost) 1 hop(s) beyond the peer: link: connection closed: link: peer silent past the liveness timeout; open a new session",
+        "link: session refused (connection lost) 1 hop(s) beyond the peer: link: connection closed: link: peer silent past the liveness timeout; open a new session"
+      ]
+    },
+    "link-forward": {
+      "ops": 26315,
+      "bytes_echoed": 11401005052,
+      "errors_in_fault_windows": 154,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 3,
+        "cut": 6,
+        "delay": 4,
+        "fin": 2,
+        "goaway": 3,
+        "reset": 2,
+        "stall": 3,
+        "throttle": 5
+      },
+      "plans": [
+        "e1: 0.197 cut; 0.202 delay 11.323s 73; 0.223 stall 6.179s; 0.780 goaway",
+        "e2: 0.369 reset 575968; 0.380 reset 1007720; 0.449 stall 1.267s; 0.807 goaway",
+        "e3: 0.087 throttle 18.118s 3747801; 0.112 cut; 0.268 delay 13.978s 47; 0.843 blackhole",
+        "e4: 0.186 throttle 10.758s 3709166; 0.194 stall 4.207s; 0.390 cut; 0.680 cut; 0.857 goaway",
+        "e5: 0.050 cut; 0.067 throttle 19.165s 1255629; 0.186 delay 4.272s 100; 0.859 blackhole",
+        "e6: 0.122 delay 19.349s 15; 0.381 cut; 0.399 fin; 0.442 throttle 17.75s 3074533; 0.450 throttle 13.792s 2460189; 0.584 fin; 0.756 blackhole"
+      ],
+      "drains": 6,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.5,
+      "dead_detect_max_s": 4.50234175,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0
+    },
+    "link-reverse": {
+      "ops": 26807,
+      "bytes_echoed": 11824413184,
+      "errors_in_fault_windows": 543,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 1,
+        "cut": 3,
+        "delay": 2,
+        "fin": 6,
+        "goaway": 5,
+        "reset": 3,
+        "stall": 3,
+        "throttle": 3
+      },
+      "plans": [
+        "e1: 0.192 delay 8.573s 74; 0.545 stall 4.4s; 0.834 goaway",
+        "e2: 0.288 reset 493224; 0.302 fin; 0.585 cut; 0.591 fin; 0.770 goaway",
+        "e3: 0.063 reset 425371; 0.106 reset 463520; 0.213 fin; 0.599 throttle 3.123s 270791; 0.751 goaway",
+        "e4: 0.473 fin; 0.611 stall 3.534s; 0.898 blackhole",
+        "e5: 0.051 stall 5.402s; 0.213 cut; 0.224 delay 6.327s 89; 0.234 fin; 0.568 fin; 0.881 goaway",
+        "e6: 0.142 throttle 16.877s 2819149; 0.225 cut; 0.387 throttle 8.283s 2623973; 0.822 goaway"
+      ],
+      "drains": 6,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.5,
+      "dead_detect_max_s": 4.503206166,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0
+    },
+    "quic-forward": {
+      "ops": 15763,
+      "bytes_echoed": 6987832831,
+      "errors_in_fault_windows": 271,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 2,
+        "cut": 2,
+        "delay": 7,
+        "goaway": 4,
+        "move": 6,
+        "reset": 3,
+        "stall": 5,
+        "throttle": 3
+      },
+      "plans": [
+        "e1: 0.417 stall 7.875s; 0.561 delay 9.639s 25; 0.614 delay 4.003s 54; 0.695 delay 18.062s 14; 0.883 blackhole",
+        "e2: 0.066 delay 14.715s 46; 0.111 move; 0.182 move; 0.534 cut; 0.613 move; 0.625 move; 0.821 blackhole",
+        "e3: 0.067 throttle 16.489s 517002; 0.464 move; 0.554 reset 562337; 0.646 stall 4.019s; 0.688 stall 7.039s; 0.786 goaway",
+        "e4: 0.117 cut; 0.201 delay 11.905s 27; 0.237 delay 16.564s 87; 0.644 throttle 9.304s 3806747; 0.647 reset 906526; 0.795 goaway",
+        "e5: 0.500 stall 5.018s; 0.652 move; 0.751 goaway",
+        "e6: 0.305 reset 705266; 0.494 stall 3.07s; 0.680 throttle 15.63s 3399734; 0.689 delay 18.103s 28; 0.764 goaway"
+      ],
+      "drains": 6,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.6875,
+      "dead_detect_max_s": 4.636149125,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0
+    },
+    "quic-reverse": {
+      "ops": 16736,
+      "bytes_echoed": 7353028348,
+      "errors_in_fault_windows": 808,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 1,
+        "cut": 7,
+        "delay": 6,
+        "goaway": 5,
+        "move": 1,
+        "reset": 1,
+        "stall": 4,
+        "throttle": 5
+      },
+      "plans": [
+        "e1: 0.470 delay 6.373s 32; 0.634 throttle 13.093s 1238078; 0.827 goaway",
+        "e2: 0.114 stall 9.299s; 0.306 delay 15.519s 89; 0.432 delay 8.168s 63; 0.434 stall 5.279s; 0.539 cut; 0.800 blackhole",
+        "e3: 0.355 throttle 17.715s 3617369; 0.411 cut; 0.441 move; 0.563 cut; 0.794 goaway",
+        "e4: 0.213 cut; 0.297 cut; 0.297 throttle 3.013s 3359780; 0.354 throttle 19.164s 2157847; 0.879 goaway",
+        "e5: 0.125 stall 2.039s; 0.201 cut; 0.322 cut; 0.513 delay 2.342s 89; 0.868 goaway",
+        "e6: 0.193 delay 18.216s 65; 0.234 reset 751331; 0.358 throttle 13.566s 1244418; 0.461 delay 8.565s 68; 0.599 stall 6.554s; 0.896 goaway"
+      ],
+      "drains": 6,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.6875,
+      "dead_detect_max_s": 3.900828417,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0
+    }
+  },
+  "samples": [
+    {
+      "epoch": 0,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 581632
+    },
+    {
+      "epoch": 1,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2867200
+    },
+    {
+      "epoch": 2,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2539520
+    },
+    {
+      "epoch": 3,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2465792
+    },
+    {
+      "epoch": 4,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2523136
+    },
+    {
+      "epoch": 5,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 3104768
+    },
+    {
+      "epoch": 6,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 12632064
+    }
+  ],
+  "failures": null,
+  "pass": true,
+  "chain_windows": "grow"
+}

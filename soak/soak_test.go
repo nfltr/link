@@ -81,6 +81,7 @@ type pair struct {
 	stall     func(time.Duration)
 	delay     func(time.Duration)
 	quic      bool
+	track     *tracker
 }
 
 type config struct {
@@ -110,6 +111,7 @@ type stats struct {
 	InFlightBound     int64          `json:"in_flight_bound,omitempty"` // and its bound
 	Aborts            []string       `json:"first_aborts,omitempty"`    // chain: the first typed aborts the origin read in fault windows
 	FirstErrors       []string       `json:"first_unexpected_errors,omitempty"`
+	Diagnostics       string         `json:"diagnostics,omitempty"` // the first unexpected ErrDeadPeer's (diag_test.go)
 	mu                sync.Mutex
 }
 
@@ -163,6 +165,9 @@ type summary struct {
 	// (link's defaults); a run without it ran fixed windows and does not
 	// count toward the 24 h (soakhours).
 	ChainWindows string `json:"chain_windows,omitempty"`
+	// Only is SOAKONLY: a run of that config alone (a replay), which does
+	// not count toward the 24 h (soakhours).
+	Only string `json:"only,omitempty"`
 }
 
 func TestSoak(t *testing.T) {
@@ -187,7 +192,7 @@ func TestSoak(t *testing.T) {
 		{"chain-3hop", nil, runChainEpoch},
 	}
 	sum := &summary{Start: time.Now(), Seed: seed, First: first, Epoch: epoch.Seconds(), GoVersion: runtime.Version(),
-		OS: runtime.GOOS + "/" + runtime.GOARCH, CPUs: runtime.NumCPU(), Configs: map[string]*stats{}, ChainWindows: "grow"}
+		OS: runtime.GOOS + "/" + runtime.GOARCH, CPUs: runtime.NumCPU(), Configs: map[string]*stats{}, ChainWindows: "grow", Only: os.Getenv("SOAKONLY")}
 	for _, c := range configs {
 		sum.Configs[c.name] = &stats{}
 	}
@@ -347,8 +352,12 @@ func runEpoch(t *testing.T, c config, d time.Duration, st *stats, seed uint64, e
 
 	// The pair is up once an echo goes through (a reverse Open waits for
 	// the dialler's connection).
+	unexpected := func(err error) {
+		st.unexpected(err)
+		diagnose(p.track, c.name, e, start, d, err, st)
+	}
 	if err := echo(p, 1<<10, st); err != nil {
-		st.unexpected(fmt.Errorf("first echo: %w", err))
+		unexpected(fmt.Errorf("first echo: %w", err))
 	}
 	for w := range envInt("SOAKWORKERS", 6) {
 		wg.Go(func() {
@@ -364,7 +373,7 @@ func runEpoch(t *testing.T, c config, d time.Duration, st *stats, seed uint64, e
 					if faults.covers(began, time.Now()) {
 						atomic.AddInt64(&st.ErrorsExpected, 1)
 					} else {
-						st.unexpected(err)
+						unexpected(err)
 					}
 					time.Sleep(100 * time.Millisecond) // a cut path: do not spin
 					continue
@@ -523,25 +532,33 @@ func openTo(p pair, header string) (peerlink.Session, error) {
 
 // echo sends n random bytes on a new session and checks that the same
 // bytes came back.
-func echo(p pair, n int, st *stats) error {
+func echo(p pair, n int, st *stats) (err error) {
 	s, err := openTo(p, "echo")
 	if err != nil {
 		return fmt.Errorf("open: %w", err)
 	}
 	defer s.Close()
+	rec := p.track.open("echo", n)
+	defer func() { p.track.done(rec, err) }()
 	payload := make([]byte, n)
 	_, _ = rand.Read(payload)
 	want := sha256.Sum256(payload)
 	werr := make(chan error, 1)
 	go func() {
-		_, err := s.Write(payload)
+		var err error
+		for off := 0; off < n && err == nil; { // in pieces, for the session's last write (diagnose)
+			var m int
+			m, err = s.Write(payload[off:min(n, off+64<<10)])
+			rec.wrote(m)
+			off += m
+		}
 		if err == nil {
 			err = s.CloseWrite()
 		}
 		werr <- err
 	}()
 	h := sha256.New()
-	got, rerr := io.Copy(h, s)
+	got, rerr := io.Copy(h, recReader{s, rec})
 	if err := <-werr; err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
@@ -684,7 +701,7 @@ func linkPair(t *testing.T, reverse bool) pair {
 			Pool: link.PoolConfig{Backoff: func(int) time.Duration { return 100 * time.Millisecond }}})
 	}
 	return pair{a: a, b: b, reverse: reverse, deadAfter: a.DeadAfter(), blackHole: px.BlackHole, cut: px.Cut, throttle: px.Throttle,
-		fin: px.Fin, stall: px.Stall, delay: px.Delay}
+		fin: px.Fin, stall: px.Stall, delay: px.Delay, track: &tracker{pipes: px.Pipes}}
 }
 
 // quicPair: quiclink over UDP through a peerlinktest.UDPProxy, mutual TLS
@@ -711,7 +728,7 @@ func quicPair(t *testing.T, reverse bool) pair {
 		a = mustQuic(t, quiclink.Config{Dial: dial("a", "b"), Liveness: l})
 	}
 	return pair{a: a, b: b, reverse: reverse, deadAfter: a.DeadAfter(), blackHole: px.BlackHole, cut: px.Cut, throttle: px.Throttle,
-		rebind: px.Rebind, stall: px.Stall, delay: px.Delay, quic: true}
+		rebind: px.Rebind, stall: px.Stall, delay: px.Delay, quic: true, track: &tracker{}}
 }
 
 // pki: a throwaway CA and a certificate for each of "a" and "b".

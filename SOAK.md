@@ -160,15 +160,28 @@ accept).
 - leaks: at the end, more than 10 goroutines or 8 file descriptors over
   the sample after the first epoch, or a heap over twice it plus 16 MiB.
 
+A run's first echo error outside a fault window that is a dead peer
+("peer silent past the liveness timeout", `link.ErrDeadPeer`) writes
+`<summary>-silent.txt` beside the summary (`diagnostics` in it names the
+file; `soak-par.sh` prints it with a failed run): every goroutine's stack,
+each open session's and the last failed ones' bytes and last read and
+write, and the TCP proxy's pipes (`peerlinktest.Proxy.Pipes`), per
+direction the bytes read and written, the last of each, and what the
+pipe has been doing since when. A quiet sender shows as a pipe whose last
+read is old, a receiver that stopped reading as a pipe in `write` since
+then, a receive loop held elsewhere in the stacks (`TestDiagnoseSilent`,
+`TestProxyPipes`).
+
 ## Nightly and the 24 h target
 
-`make soak-nightly` is a Linux runner's idle fill: `SOAKPAR` (3) soaks of
+`make soak-nightly` is a Linux or macOS runner's idle fill: `SOAKPAR` (3) soaks of
 `SOAKHOURS` (2.5) at once, each with a random seed
 (`scripts/soak-par.sh`); each summary is a `soak-result:` line of the
 job's log, and a failed run's seed and replay command are printed.
 `scripts/soak-record.sh <log>...` keeps those summaries in
 `soak/results/`; `make check-soak` (in `make ci`) reports the clean hours
-on Linux with seeded faults against the 24 h target, and every failed
+on Linux or macOS (each counted run with its platform, chain windows
+growing, every config: a `SOAKONLY` run does not count) with seeded faults against the 24 h target, and every failed
 run with its replay.
 
 ## Findings (seeded soak, 2026-12-06)
