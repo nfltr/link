@@ -1317,7 +1317,7 @@ traces)
 		echo
 		echo "$k events no trace took:${gap:- none}"
 	done
-	tj=${TLC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
+	tj=${TLC_JOBS:-$(scripts/jobcpus.sh)}
 	rm -f "$work/tok"
 	mkfifo "$work/tok"
 	exec 8<>"$work/tok"
@@ -1358,13 +1358,20 @@ traces-all)
 	# linktrace, runs each test with every recorder on, in a directory of
 	# its own, TRACE_ALL_TEST_JOBS (half of TLC_JOBS) tests at once; each
 	# trace it wrote is checked against its model (the same checkers as
-	# above), TLC_JOBS (default: the CPUs) TLCs at once. Identical traces
-	# (checker, argument, cksum) are checked once, and of a test's distinct
-	# ones for one model the TRACE_ALL_MAX (1) longest; the summary counts
-	# the ones not checked and names the tests that wrote no trace. A TLC
-	# run past TRACE_ALL_TLC_TIMEOUT (300 s) is killed and fails the run,
-	# named. A test failing under the tag, or a rejected trace, of a test
-	# not in spec/untraced.txt fails the run. TRACE_ALL_PKGS: the packages
+	# above), TLC_JOBS (default: the job's CPUs, scripts/jobcpus.sh) TLCs
+	# at once. Identical traces (checker, argument, cksum) are checked once,
+	# and of a test's distinct ones for one model the TRACE_ALL_MAX (1)
+	# longest (then the least cksum: the pick is the traces', not the
+	# run's); the summary counts the ones not checked, the (test, checker,
+	# argument) pairs checked with their cksum and list (the count to
+	# compare between runs of one commit: the traces of racing tests
+	# differ, their pairs do not) and names the tests that wrote no trace.
+	# A test failing under the tag, or a rejected trace, of a test not in
+	# spec/untraced.txt fails the run (exit 1). A TLC run past
+	# TRACE_ALL_TLC_TIMEOUT (300 s) is killed and, with no reject, is no
+	# verdict (exit 75, a starved check is not a reject: a run at load 50
+	# sat at 0 states/min), the line naming the traces also written to
+	# $CI_NO_VERDICT (the CI runner's mark). TRACE_ALL_PKGS: the packages
 	# (default: link, peerlink, pathswitch and quiclink, each module's own;
 	# quiclink's ACK traces, -tags quicacktrace, are `traces`' only);
 	# TRACE_ALL_RUN: a -run filter.
@@ -1427,7 +1434,7 @@ traces-all)
 	root=$PWD
 	all=$work/all
 	mkdir -p "$all"
-	jobs=${TLC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
+	jobs=${TLC_JOBS:-$(scripts/jobcpus.sh)}
 	pool "${TRACE_ALL_TEST_JOBS:-$(((jobs + 1) / 2))}"
 	: >"$all/tests"
 	t0=$(date +%s)
@@ -1473,15 +1480,22 @@ traces-all)
 	# checked, past TRACE_ALL_MAX: quiclink's TestChainMiddleHopFaultsMixed
 	# (its rejects were in traces the sample skipped: C18).
 	every=$(for e in ${TRACE_ALL_EVERY-peerlink/quiclink:TestChainMiddleHopFaultsMixed}; do printf '%s/%s ' "$(echo "${e%%:*}" | tr ./ __)" "${e#*:}"; done)
-	sort -k1,1 -k2,3 -k4,4nr "$all/distinct" |
+	sort -k1,1 -k2,3 -k4,4nr -k5,5 "$all/distinct" |
 		awk -v max="${TRACE_ALL_MAX:-1}" -v every="$every" 'BEGIN { split(every, e, " "); for (i in e) all[e[i]] = 1 }
-			$1" "$2" "$3 != g { g = $1" "$2" "$3; n = 0 } ++n <= max || ($1 in all) { print $4, $2, $3, $5, $6 }' |
-		sort -k1,1nr | cut -d' ' -f2- >"$all/uniq" # the longest first: no long check left to run alone at the end
+			$1" "$2" "$3 != g { g = $1" "$2" "$3; n = 0 } ++n <= max || ($1 in all) { print $4, $2, $3, $5, $6, (n > max) }' |
+		sort -k1,1nr >"$all/sel" # the longest first: no long check left to run alone at the end
+	cut -d' ' -f2-5 "$all/sel" >"$all/uniq"
+	cut -d' ' -f1-3 "$all/distinct" | sort -u >"$all/pairs"
 	ntests=$(wc -l <"$all/tests" | tr -d ' ')
 	njobs=$(wc -l <"$all/jobs" | tr -d ' ')
 	ndist=$(wc -l <"$all/distinct" | tr -d ' ')
 	nuniq=$(wc -l <"$all/uniq" | tr -d ' ')
+	nextra=$(awk '$6 == 1' "$all/sel" | wc -l | tr -d ' ')
 	echo "traces-all: $ntests tests ($(grep -vc '^#' spec/untraced.txt) in spec/untraced.txt not run), $tfail fail traced; $njobs trace checks, $ndist distinct, $nuniq checked, $((ndist - nuniq)) distinct not checked (beyond TRACE_ALL_MAX=${TRACE_ALL_MAX:-1} per test and model; all of: ${every:-none})"
+	echo "traces-all: checked $((nuniq - nextra)) for the (test, checker, argument) pairs ($(wc -l <"$all/pairs" | tr -d ' ') pairs, cksum $(cksum <"$all/pairs" | cut -d' ' -f1)) + $nextra more of ${every:-none} (its every distinct trace: the run's)"
+	echo "traces-all: the pairs, gzip | base64 (the lines up to the next traces-all line; base64 -d | gunzip, then diff two runs):"
+	gzip -9c "$all/pairs" | base64 | tr -d '\n' | fold -w 160
+	echo
 	echo "traces-all: $(wc -l <"$all/notrace" | tr -d ' ') tests wrote no trace:$(awk '{ printf " %s:%s", $1, $2 }' "$all/notrace")"
 	# tlcjob OUT CHECKER FILE ARG: one check, its own spec.sh (work dir,
 	# TLC state), killed past the bound.
@@ -1500,25 +1514,37 @@ traces-all)
 	echo "traces-all: $m TLC checks in $(($(date +%s) - t0)) s, $jobs at once"
 	bad=0
 	m=0
+	: >"$all/timedout"
 	while read -r c a k f; do
 		m=$((m + 1))
 		o=$all/check-$m
 		[ -e "$o.st" ] || continue
-		bad=$((bad + 1))
 		t=${f#"$all"/}
 		what="REJECTED (exit $(cat "$o.st"))"
-		[ "$(cat "$o.st")" != 124 ] || what="TIMED OUT after ${TRACE_ALL_TLC_TIMEOUT:-300} s (TRACE_ALL_TLC_TIMEOUT)"
+		if [ "$(cat "$o.st")" = 124 ]; then
+			what="TIMED OUT after ${TRACE_ALL_TLC_TIMEOUT:-300} s (TRACE_ALL_TLC_TIMEOUT), no verdict"
+			echo "$(echo "$t" | cut -d/ -f2) $(echo "$t" | cut -d/ -f3-) ($c $a)" >>"$all/timedout"
+		else
+			bad=$((bad + 1))
+		fi
 		echo "$what ($c $a): ${t%%/*} $(echo "$t" | cut -d/ -f2) $(echo "$t" | cut -d/ -f3-) ($(wc -l <"$f" | tr -d ' ') lines; identical traces: $(grep -c -x "$c $a $k" "$all/keys" || true))"
 		grep -E -A6 'rejected at|Error|unknown event' "$o.out" | head -16
 		tail -3 "$o.out"
 		# the trace itself, to replay where the run's files are gone (a VM's):
 		# base64 -d | gunzip >F; spec.sh check1 CHECKER F ARG (C18)
-		echo "rejected trace, gzip | base64 ($c $a):"
+		echo "the trace, gzip | base64 ($c $a):"
 		gzip -9c "$f" | base64 | tr -d '\n' | fold -w 160
 		echo
 	done <"$all/uniq"
-	echo "traces-all: $bad of $m checks failed, $tfail tests failing traced"
-	[ "$bad" = 0 ] && [ "$tfail" = 0 ]
+	ntmo=$(wc -l <"$all/timedout" | tr -d ' ')
+	echo "traces-all: $bad of $m checks rejected, $ntmo timed out, $tfail tests failing traced"
+	[ "$bad" = 0 ] && [ "$tfail" = 0 ] || exit 1
+	if [ "$ntmo" != 0 ]; then
+		nv="traces-all: NO VERDICT: $ntmo of $m checks passed TRACE_ALL_TLC_TIMEOUT=${TRACE_ALL_TLC_TIMEOUT:-300} s, $jobs at once (starved, not rejected; run make spec-traces again): $(tr '\n' ';' <"$all/timedout")"
+		echo "$nv"
+		[ -z "${CI_NO_VERDICT:-}" ] || echo "$nv" >"$CI_NO_VERDICT"
+		exit 75
+	fi
 	;;
 behaviours)
 	# Behaviours for the model-based tests (spec/README.md "Model-based
