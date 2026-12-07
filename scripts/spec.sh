@@ -1493,7 +1493,7 @@ traces-all)
 	nextra=$(awk '$6 == 1' "$all/sel" | wc -l | tr -d ' ')
 	echo "traces-all: $ntests tests ($(grep -vc '^#' spec/untraced.txt) in spec/untraced.txt not run), $tfail fail traced; $njobs trace checks, $ndist distinct, $nuniq checked, $((ndist - nuniq)) distinct not checked (beyond TRACE_ALL_MAX=${TRACE_ALL_MAX:-1} per test and model; all of: ${every:-none})"
 	echo "traces-all: checked $((nuniq - nextra)) for the (test, checker, argument) pairs ($(wc -l <"$all/pairs" | tr -d ' ') pairs, cksum $(cksum <"$all/pairs" | cut -d' ' -f1)) + $nextra more of ${every:-none} (its every distinct trace: the run's)"
-	echo "traces-all: the pairs, gzip | base64 (compare two runs: base64 -d | gunzip):"
+	echo "traces-all: the pairs, gzip | base64 (the lines up to the next traces-all line; base64 -d | gunzip, then diff two runs):"
 	gzip -9c "$all/pairs" | base64 | tr -d '\n' | fold -w 160
 	echo
 	echo "traces-all: $(wc -l <"$all/notrace" | tr -d ' ') tests wrote no trace:$(awk '{ printf " %s:%s", $1, $2 }' "$all/notrace")"
