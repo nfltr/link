@@ -1,0 +1,480 @@
+{
+  "start": "2026-12-07T13:09:54.574861+05:30",
+  "seed": 6796082714381431964,
+  "first_epoch": 1,
+  "duration_s": 9113.673415875,
+  "epoch_s": 300,
+  "epochs": 28,
+  "go_version": "go1.27.0",
+  "os": "darwin/arm64",
+  "cpus": 10,
+  "configs": {
+    "chain-3hop": {
+      "ops": 2659085,
+      "bytes_echoed": 1168517019242,
+      "errors_in_fault_windows": 755,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 7,
+        "cut": 13,
+        "drain": 16,
+        "fin": 8,
+        "inflight": 28,
+        "kill": 5,
+        "stall": 7
+      },
+      "plans": [
+        "e1: 0.182 cut; 0.454 inflight; 0.691 drain",
+        "e2: 0.273 cut; 0.530 inflight; 0.795 drain",
+        "e3: 0.341 stall 6.843s; 0.487 inflight; 0.685 drain",
+        "e4: 0.216 cut; 0.494 inflight; 0.773 drain",
+        "e5: 0.232 cut; 0.479 inflight; 0.723 blackhole",
+        "e6: 0.221 cut; 0.487 inflight; 0.678 drain",
+        "e7: 0.306 stall 6.28s; 0.592 inflight; 0.712 drain",
+        "e8: 0.310 cut; 0.517 inflight; 0.741 drain",
+        "e9: 0.358 stall 2.064s; 0.552 inflight; 0.737 drain",
+        "e10: 0.181 fin; 0.579 inflight; 0.683 blackhole",
+        "e11: 0.206 stall 7.59s; 0.569 inflight; 0.712 kill",
+        "e12: 0.250 cut; 0.494 inflight; 0.717 kill",
+        "e13: 0.220 fin; 0.465 inflight; 0.750 kill",
+        "e14: 0.387 stall 6.961s; 0.574 inflight; 0.697 drain",
+        "e15: 0.372 cut; 0.494 inflight; 0.795 drain",
+        "e16: 0.206 fin; 0.529 inflight; 0.702 drain",
+        "e17: 0.373 cut; 0.577 inflight; 0.741 kill",
+        "e18: 0.291 stall 994ms; 0.451 inflight; 0.772 drain",
+        "e19: 0.252 fin; 0.574 inflight; 0.703 blackhole",
+        "e20: 0.167 fin; 0.530 inflight; 0.760 drain",
+        "e21: 0.381 cut; 0.484 inflight; 0.765 kill",
+        "e22: 0.282 cut; 0.525 inflight; 0.764 blackhole",
+        "e23: 0.245 fin; 0.542 inflight; 0.726 blackhole",
+        "e24: 0.311 fin; 0.549 inflight; 0.705 blackhole",
+        "e25: 0.249 cut; 0.460 inflight; 0.755 blackhole",
+        "e26: 0.207 fin; 0.583 inflight; 0.730 drain",
+        "e27: 0.265 cut; 0.476 inflight; 0.664 drain",
+        "e28: 0.188 stall 6.326s; 0.511 inflight; 0.721 drain"
+      ],
+      "drains": 0,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.5,
+      "dead_detect_max_s": 0,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0,
+      "in_flight_max": 4718592,
+      "in_flight_bound": 7864320,
+      "first_aborts": [
+        "link: session refused (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:60366->127.0.0.1:60351: read: connection reset by peer; open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:60366->127.0.0.1:60351: read: connection reset by peer; open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:60366->127.0.0.1:60351: read: connection reset by peer; open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:60366->127.0.0.1:60351: read: connection reset by peer; open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed",
+        "link: session reset (connection lost) by the peer: link: connection closed",
+        "link: session reset (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:54668->127.0.0.1:54655: read: connection reset by peer; open a new session",
+        "link: session refused (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:54668->127.0.0.1:54655: read: connection reset by peer; open a new session",
+        "link: session refused (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:54668->127.0.0.1:54655: read: connection reset by peer; open a new session",
+        "link: session refused (connection lost) by the peer: link: connection closed: link: peer silent past the liveness timeout; open a new session",
+        "link: session reset (connection lost) by the peer: link: peer silent past the liveness timeout",
+        "link: session reset (connection lost) by the peer: link: peer silent past the liveness timeout",
+        "link: session reset (connection lost) by the peer: link: connection closed: link: peer silent past the liveness timeout; open a new session",
+        "link: session refused (connection lost) by the peer: link: connection closed: link: peer silent past the liveness timeout; open a new session",
+        "link: session refused (connection lost) by the peer: link: connection closed: link: peer silent past the liveness timeout; open a new session",
+        "link: session refused (draining) 1 hop(s) beyond the peer: peerlink: draining",
+        "link: session refused (connection lost) by the peer: link: connection closed: read tcp 127.0.0.1:54743->127.0.0.1:54730: read: connection reset by peer; open a new session",
+        "link: session reset (connection lost) by the peer: link: connection closed",
+        "link: session reset (connection lost) by the peer: link: connection closed",
+        "link: session reset (connection lost) by the peer: link: connection closed"
+      ]
+    },
+    "link-forward": {
+      "ops": 122060,
+      "bytes_echoed": 53432181043,
+      "errors_in_fault_windows": 701,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 13,
+        "cut": 18,
+        "delay": 11,
+        "fin": 15,
+        "goaway": 15,
+        "reset": 23,
+        "stall": 16,
+        "throttle": 23
+      },
+      "plans": [
+        "e1: 0.084 stall 4.299s; 0.184 throttle 18.025s 3004920; 0.305 throttle 11.774s 296647; 0.487 cut; 0.517 reset 402758; 0.595 cut; 0.788 goaway",
+        "e2: 0.142 reset 209423; 0.247 cut; 0.853 blackhole",
+        "e3: 0.196 throttle 8.334s 3570959; 0.353 fin; 0.626 reset 134136; 0.803 blackhole",
+        "e4: 0.061 cut; 0.472 stall 7.524s; 0.758 goaway",
+        "e5: 0.090 delay 8.607s 43; 0.355 throttle 3.22s 505889; 0.768 goaway",
+        "e6: 0.162 throttle 3.339s 593539; 0.220 reset 667982; 0.288 reset 552776; 0.357 fin; 0.547 fin; 0.870 goaway",
+        "e7: 0.055 delay 14.43s 15; 0.153 stall 2.105s; 0.255 fin; 0.659 reset 759206; 0.802 goaway",
+        "e8: 0.153 delay 9.369s 91; 0.381 stall 5.27s; 0.553 fin; 0.654 stall 2.07s; 0.857 blackhole",
+        "e9: 0.064 cut; 0.475 stall 577ms; 0.539 stall 6.24s; 0.808 goaway",
+        "e10: 0.103 throttle 3.718s 2067294; 0.235 reset 1036814; 0.472 throttle 13.357s 2587510; 0.671 throttle 3.987s 1938617; 0.696 fin; 0.848 blackhole",
+        "e11: 0.129 fin; 0.483 cut; 0.586 cut; 0.642 fin; 0.657 stall 6.501s; 0.793 blackhole",
+        "e12: 0.118 fin; 0.159 throttle 16.308s 3060808; 0.334 fin; 0.516 fin; 0.590 reset 425771; 0.624 throttle 10.897s 3890447; 0.836 goaway",
+        "e13: 0.092 throttle 4.382s 3461817; 0.278 stall 2.342s; 0.447 reset 687131; 0.618 reset 548138; 0.792 blackhole",
+        "e14: 0.125 delay 19.317s 1; 0.230 cut; 0.286 stall 2.475s; 0.450 reset 777657; 0.697 stall 792ms; 0.770 goaway",
+        "e15: 0.323 reset 960895; 0.638 stall 1.457s; 0.831 blackhole",
+        "e16: 0.296 delay 2.886s 45; 0.522 throttle 19.577s 2586499; 0.869 goaway",
+        "e17: 0.195 delay 8.205s 31; 0.390 reset 165707; 0.631 reset 520914; 0.848 blackhole",
+        "e18: 0.104 reset 460412; 0.332 stall 8.456s; 0.529 reset 636529; 0.667 throttle 16.74s 1672934; 0.674 stall 3.901s; 0.838 blackhole",
+        "e19: 0.233 reset 273748; 0.325 reset 614385; 0.404 throttle 16.096s 2262979; 0.472 throttle 15.037s 3338101; 0.866 goaway",
+        "e20: 0.158 fin; 0.276 reset 636160; 0.290 delay 18.971s 46; 0.829 blackhole",
+        "e21: 0.176 cut; 0.188 cut; 0.387 delay 17.639s 49; 0.540 cut; 0.632 reset 3997; 0.751 blackhole",
+        "e22: 0.315 stall 1.721s; 0.658 cut; 0.760 goaway",
+        "e23: 0.289 throttle 17.032s 387787; 0.340 fin; 0.458 cut; 0.474 delay 2.478s 72; 0.826 goaway",
+        "e24: 0.279 stall 8.816s; 0.523 cut; 0.612 throttle 19.435s 3399499; 0.633 delay 19.875s 83; 0.657 reset 374522; 0.685 throttle 14.802s 844786; 0.771 blackhole",
+        "e25: 0.268 throttle 4.635s 3585271; 0.501 cut; 0.768 goaway",
+        "e26: 0.262 cut; 0.429 throttle 15.504s 2527863; 0.510 fin; 0.666 reset 961881; 0.695 throttle 19.955s 3058115; 0.827 blackhole",
+        "e27: 0.110 cut; 0.144 throttle 15.976s 1291761; 0.378 reset 639961; 0.571 cut; 0.756 goaway",
+        "e28: 0.124 throttle 10.102s 2634942; 0.148 fin; 0.680 delay 18.819s 82; 0.865 goaway"
+      ],
+      "drains": 28,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.5,
+      "dead_detect_max_s": 4.50270675,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0
+    },
+    "link-reverse": {
+      "ops": 123823,
+      "bytes_echoed": 53637884021,
+      "errors_in_fault_windows": 2645,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 13,
+        "cut": 10,
+        "delay": 20,
+        "fin": 20,
+        "goaway": 15,
+        "reset": 23,
+        "stall": 13,
+        "throttle": 22
+      },
+      "plans": [
+        "e1: 0.074 cut; 0.365 delay 3.033s 13; 0.851 goaway",
+        "e2: 0.191 delay 18.144s 48; 0.254 delay 12.287s 98; 0.285 stall 6.197s; 0.302 throttle 19.887s 848208; 0.579 reset 824911; 0.849 goaway",
+        "e3: 0.070 fin; 0.128 reset 98343; 0.323 fin; 0.754 blackhole",
+        "e4: 0.139 delay 17.995s 2; 0.185 stall 2.346s; 0.203 reset 923673; 0.542 fin; 0.615 fin; 0.685 throttle 10.821s 2900846; 0.762 blackhole",
+        "e5: 0.345 reset 67183; 0.438 fin; 0.632 throttle 10.911s 3145732; 0.788 goaway",
+        "e6: 0.071 fin; 0.403 cut; 0.427 throttle 16.363s 2186260; 0.432 delay 8.895s 85; 0.647 reset 325711; 0.880 goaway",
+        "e7: 0.082 reset 83491; 0.325 fin; 0.419 stall 7.495s; 0.881 blackhole",
+        "e8: 0.064 reset 542709; 0.314 cut; 0.350 stall 8.161s; 0.440 throttle 10.84s 2329235; 0.644 delay 7.161s 87; 0.662 fin; 0.805 blackhole",
+        "e9: 0.135 throttle 4.174s 4010381; 0.158 throttle 10.512s 461678; 0.519 stall 4.726s; 0.645 fin; 0.794 blackhole",
+        "e10: 0.142 throttle 6.562s 185485; 0.418 reset 451245; 0.888 blackhole",
+        "e11: 0.153 delay 12.527s 45; 0.288 cut; 0.385 delay 16.056s 95; 0.426 reset 1014762; 0.755 blackhole",
+        "e12: 0.198 throttle 17.498s 1680010; 0.383 throttle 2.868s 3274207; 0.597 delay 19.3s 32; 0.861 goaway",
+        "e13: 0.457 fin; 0.614 reset 273151; 0.690 reset 150159; 0.771 goaway",
+        "e14: 0.443 stall 6.429s; 0.481 throttle 11.009s 1240351; 0.534 throttle 13.245s 1476368; 0.817 blackhole",
+        "e15: 0.147 reset 40310; 0.245 cut; 0.414 cut; 0.415 stall 5.875s; 0.612 throttle 7.01s 1131884; 0.613 throttle 14.244s 3465686; 0.897 goaway",
+        "e16: 0.089 cut; 0.514 stall 8.347s; 0.586 fin; 0.673 delay 14.542s 63; 0.788 goaway",
+        "e17: 0.227 throttle 18.902s 1962056; 0.288 throttle 13.605s 1249682; 0.349 fin; 0.555 reset 115361; 0.590 throttle 17.954s 896143; 0.597 cut; 0.888 blackhole",
+        "e18: 0.349 throttle 13.001s 2014915; 0.633 stall 4.273s; 0.812 blackhole",
+        "e19: 0.060 delay 13.538s 29; 0.112 delay 11.627s 7; 0.332 throttle 5.344s 2624442; 0.900 goaway",
+        "e20: 0.220 reset 1014715; 0.465 fin; 0.472 stall 7.266s; 0.695 cut; 0.816 blackhole",
+        "e21: 0.352 delay 14.465s 27; 0.367 throttle 8.524s 1886855; 0.488 reset 762100; 0.643 fin; 0.664 reset 973149; 0.810 blackhole",
+        "e22: 0.300 delay 11.448s 90; 0.700 delay 14.204s 6; 0.880 goaway",
+        "e23: 0.108 throttle 8.388s 1863157; 0.185 reset 813789; 0.785 blackhole",
+        "e24: 0.055 stall 8.059s; 0.177 delay 17.594s 1; 0.198 fin; 0.552 fin; 0.582 reset 1012175; 0.858 goaway",
+        "e25: 0.183 fin; 0.201 fin; 0.389 throttle 7.077s 266917; 0.587 stall 2.396s; 0.641 reset 26317; 0.753 goaway",
+        "e26: 0.066 reset 773772; 0.196 reset 803830; 0.337 stall 2.019s; 0.760 goaway",
+        "e27: 0.132 delay 3.116s 3; 0.161 fin; 0.173 delay 12.398s 69; 0.214 reset 542117; 0.315 reset 11018; 0.488 cut; 0.899 goaway",
+        "e28: 0.298 fin; 0.382 delay 16.582s 47; 0.497 delay 13.814s 71; 0.841 goaway"
+      ],
+      "drains": 28,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.5,
+      "dead_detect_max_s": 4.502448917,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0
+    },
+    "quic-forward": {
+      "ops": 81355,
+      "bytes_echoed": 34899642579,
+      "errors_in_fault_windows": 2132,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 15,
+        "cut": 19,
+        "delay": 18,
+        "goaway": 13,
+        "move": 16,
+        "reset": 22,
+        "stall": 17,
+        "throttle": 17
+      },
+      "plans": [
+        "e1: 0.117 throttle 19.864s 3120489; 0.165 move; 0.274 stall 3.36s; 0.334 cut; 0.428 delay 5.308s 27; 0.491 stall 7.204s; 0.887 goaway",
+        "e2: 0.467 delay 6.113s 92; 0.503 throttle 14.857s 307481; 0.518 cut; 0.571 reset 654496; 0.601 throttle 12.62s 523386; 0.801 blackhole",
+        "e3: 0.195 cut; 0.314 reset 391490; 0.534 move; 0.817 blackhole",
+        "e4: 0.069 cut; 0.207 delay 12.494s 71; 0.227 throttle 2.56s 3524990; 0.283 move; 0.347 delay 14.008s 86; 0.852 blackhole",
+        "e5: 0.573 throttle 7.963s 508259; 0.647 cut; 0.833 goaway",
+        "e6: 0.073 cut; 0.258 cut; 0.524 move; 0.604 stall 7.248s; 0.675 stall 1.333s; 0.677 cut; 0.852 blackhole",
+        "e7: 0.111 move; 0.221 delay 2.927s 99; 0.348 delay 2.852s 13; 0.514 reset 590814; 0.570 delay 17.955s 42; 0.616 reset 513100; 0.890 goaway",
+        "e8: 0.398 reset 930148; 0.440 cut; 0.527 throttle 17.455s 2851432; 0.612 reset 1044914; 0.817 goaway",
+        "e9: 0.125 move; 0.208 throttle 5.794s 1611343; 0.454 cut; 0.771 blackhole",
+        "e10: 0.419 cut; 0.478 reset 447727; 0.556 stall 7.272s; 0.813 blackhole",
+        "e11: 0.065 throttle 8.966s 3873658; 0.445 stall 1.489s; 0.490 reset 98336; 0.850 goaway",
+        "e12: 0.078 throttle 5s 612215; 0.109 throttle 12.75s 3283020; 0.486 throttle 19.722s 4071019; 0.491 stall 3.709s; 0.689 move; 0.841 goaway",
+        "e13: 0.135 move; 0.149 delay 6.776s 64; 0.205 delay 8.472s 81; 0.259 stall 7.057s; 0.286 reset 605101; 0.790 goaway",
+        "e14: 0.098 delay 5.419s 37; 0.217 reset 251928; 0.300 move; 0.468 reset 101820; 0.852 blackhole",
+        "e15: 0.093 cut; 0.381 throttle 17.187s 1061425; 0.405 throttle 3.785s 1340954; 0.505 cut; 0.891 goaway",
+        "e16: 0.067 throttle 2.13s 148852; 0.453 move; 0.454 delay 15.582s 77; 0.489 stall 7.696s; 0.835 blackhole",
+        "e17: 0.171 reset 671687; 0.427 stall 8.804s; 0.481 reset 651037; 0.680 move; 0.801 blackhole",
+        "e18: 0.123 move; 0.368 stall 6.172s; 0.549 reset 307381; 0.550 cut; 0.784 goaway",
+        "e19: 0.302 cut; 0.312 stall 4.131s; 0.581 move; 0.648 reset 1006141; 0.698 delay 2.609s 86; 0.698 reset 187572; 0.867 goaway",
+        "e20: 0.078 cut; 0.173 stall 6.873s; 0.752 blackhole",
+        "e21: 0.070 move; 0.305 cut; 0.370 reset 709968; 0.432 cut; 0.689 stall 4.221s; 0.891 blackhole",
+        "e22: 0.278 throttle 18.276s 965509; 0.332 cut; 0.815 goaway",
+        "e23: 0.078 reset 500498; 0.529 delay 2.223s 31; 0.767 blackhole",
+        "e24: 0.064 move; 0.230 reset 104051; 0.402 throttle 15.164s 595940; 0.541 stall 8.578s; 0.775 goaway",
+        "e25: 0.222 reset 827644; 0.362 stall 5.855s; 0.478 move; 0.889 goaway",
+        "e26: 0.287 throttle 3.308s 2640406; 0.676 delay 4.183s 11; 0.798 blackhole",
+        "e27: 0.300 delay 13.99s 12; 0.684 reset 264702; 0.777 blackhole",
+        "e28: 0.257 delay 9.417s 97; 0.301 reset 961942; 0.467 delay 13.177s 96; 0.486 delay 15.935s 83; 0.583 stall 2.362s; 0.780 blackhole"
+      ],
+      "drains": 28,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.6875,
+      "dead_detect_max_s": 4.654646917,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0
+    },
+    "quic-reverse": {
+      "ops": 79319,
+      "bytes_echoed": 33907116137,
+      "errors_in_fault_windows": 3297,
+      "errors_unexpected": 0,
+      "integrity_failures": 0,
+      "faults": {
+        "blackhole": 8,
+        "cut": 24,
+        "delay": 27,
+        "goaway": 20,
+        "move": 26,
+        "reset": 19,
+        "stall": 17,
+        "throttle": 13
+      },
+      "plans": [
+        "e1: 0.089 stall 7.29s; 0.237 cut; 0.693 delay 18.844s 96; 0.869 goaway",
+        "e2: 0.090 move; 0.121 cut; 0.422 move; 0.439 cut; 0.840 goaway",
+        "e3: 0.225 delay 6.415s 30; 0.360 stall 1.381s; 0.820 goaway",
+        "e4: 0.060 delay 7.847s 22; 0.088 reset 279064; 0.172 move; 0.270 delay 16.717s 66; 0.402 stall 4.969s; 0.771 blackhole",
+        "e5: 0.144 stall 8.478s; 0.310 reset 914784; 0.405 move; 0.439 cut; 0.518 stall 5.294s; 0.682 cut; 0.784 blackhole",
+        "e6: 0.168 delay 3.398s 14; 0.283 delay 15.287s 55; 0.348 delay 14.587s 32; 0.372 cut; 0.396 reset 271074; 0.609 delay 12.166s 23; 0.772 goaway",
+        "e7: 0.414 move; 0.600 throttle 14.564s 3425273; 0.616 stall 3.885s; 0.643 move; 0.674 reset 131805; 0.687 stall 9.458s; 0.755 goaway",
+        "e8: 0.207 delay 2.786s 83; 0.217 move; 0.244 delay 3.985s 19; 0.286 throttle 11.469s 3293264; 0.493 throttle 5.373s 1406476; 0.662 move; 0.766 blackhole",
+        "e9: 0.107 reset 629748; 0.126 delay 10.681s 97; 0.168 cut; 0.357 delay 4.102s 58; 0.601 reset 422307; 0.677 move; 0.877 blackhole",
+        "e10: 0.082 delay 3.917s 21; 0.152 reset 29167; 0.201 cut; 0.210 throttle 19.732s 1638095; 0.296 reset 155405; 0.894 goaway",
+        "e11: 0.164 cut; 0.186 move; 0.415 cut; 0.420 move; 0.891 goaway",
+        "e12: 0.222 delay 18.746s 81; 0.445 throttle 2.295s 3315701; 0.454 stall 3.256s; 0.516 cut; 0.651 stall 3.959s; 0.834 goaway",
+        "e13: 0.104 move; 0.360 throttle 7.517s 3728257; 0.674 delay 13.498s 89; 0.889 goaway",
+        "e14: 0.325 throttle 7.414s 2195351; 0.335 move; 0.364 cut; 0.368 delay 2.229s 50; 0.528 reset 824604; 0.580 move; 0.792 blackhole",
+        "e15: 0.151 cut; 0.347 delay 19.868s 94; 0.379 cut; 0.467 cut; 0.504 move; 0.638 delay 3.296s 94; 0.787 goaway",
+        "e16: 0.424 cut; 0.440 reset 248941; 0.696 cut; 0.890 goaway",
+        "e17: 0.105 move; 0.592 move; 0.821 goaway",
+        "e18: 0.076 reset 571630; 0.136 delay 6.476s 35; 0.224 cut; 0.348 move; 0.569 move; 0.620 move; 0.836 goaway",
+        "e19: 0.139 stall 7.645s; 0.262 throttle 3.06s 1073554; 0.337 move; 0.421 cut; 0.787 goaway",
+        "e20: 0.119 move; 0.139 delay 6.938s 97; 0.295 throttle 9.27s 1947359; 0.320 reset 465461; 0.554 reset 11363; 0.806 blackhole",
+        "e21: 0.188 reset 812308; 0.301 delay 16.394s 79; 0.521 cut; 0.675 reset 713925; 0.756 goaway",
+        "e22: 0.334 throttle 6.915s 517947; 0.467 cut; 0.780 blackhole",
+        "e23: 0.354 stall 3.861s; 0.377 reset 249722; 0.447 move; 0.478 stall 4.11s; 0.518 stall 2.529s; 0.895 goaway",
+        "e24: 0.059 cut; 0.240 reset 677570; 0.885 goaway",
+        "e25: 0.091 reset 792544; 0.147 stall 8.544s; 0.475 cut; 0.770 goaway",
+        "e26: 0.176 stall 313ms; 0.240 reset 94956; 0.436 move; 0.527 move; 0.682 delay 4.487s 32; 0.813 goaway",
+        "e27: 0.111 throttle 8.112s 2049544; 0.288 delay 4.119s 41; 0.297 cut; 0.316 move; 0.481 stall 1.858s; 0.485 stall 2.683s; 0.889 goaway",
+        "e28: 0.193 delay 17.123s 76; 0.318 delay 11.067s 61; 0.370 throttle 9.41s 1482035; 0.630 throttle 19.443s 414144; 0.673 delay 13.08s 89; 0.685 delay 4.02s 79; 0.798 blackhole"
+      ],
+      "drains": 28,
+      "drain_errors": 0,
+      "dead_after_bound_s": 4.6875,
+      "dead_detect_max_s": 4.576664458,
+      "dead_detect_misses": 0,
+      "stalled_minutes": 0
+    }
+  },
+  "samples": [
+    {
+      "epoch": 0,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 573440
+    },
+    {
+      "epoch": 1,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 8855552
+    },
+    {
+      "epoch": 2,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 4792320
+    },
+    {
+      "epoch": 3,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 3047424
+    },
+    {
+      "epoch": 4,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2531328
+    },
+    {
+      "epoch": 5,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 3497984
+    },
+    {
+      "epoch": 6,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2220032
+    },
+    {
+      "epoch": 7,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2678784
+    },
+    {
+      "epoch": 8,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 5226496
+    },
+    {
+      "epoch": 9,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2678784
+    },
+    {
+      "epoch": 10,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 15482880
+    },
+    {
+      "epoch": 11,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 16973824
+    },
+    {
+      "epoch": 12,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2850816
+    },
+    {
+      "epoch": 13,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 8003584
+    },
+    {
+      "epoch": 14,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 3121152
+    },
+    {
+      "epoch": 15,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 13590528
+    },
+    {
+      "epoch": 16,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 6496256
+    },
+    {
+      "epoch": 17,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2785280
+    },
+    {
+      "epoch": 18,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 6864896
+    },
+    {
+      "epoch": 19,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2891776
+    },
+    {
+      "epoch": 20,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 6774784
+    },
+    {
+      "epoch": 21,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2875392
+    },
+    {
+      "epoch": 22,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2949120
+    },
+    {
+      "epoch": 23,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 13049856
+    },
+    {
+      "epoch": 24,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 12705792
+    },
+    {
+      "epoch": 25,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 13672448
+    },
+    {
+      "epoch": 26,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 2949120
+    },
+    {
+      "epoch": 27,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 3637248
+    },
+    {
+      "epoch": 28,
+      "goroutines": 2,
+      "fds": 5,
+      "heap_inuse": 3588096
+    }
+  ],
+  "failures": null,
+  "pass": true,
+  "chain_windows": "grow"
+}
