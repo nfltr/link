@@ -10,6 +10,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -290,11 +291,30 @@ func (p *Pool) Open(ctx context.Context, header []byte) (s *Session, err error) 
 		}
 		ch, _ := ChainFromContext(ctx)
 		s, err := m.openChain(header, ch)
-		if traceOn && o != 0 {
-			p.traceEv("Place", o, m, map[bool]int{true: 1}[err == nil])
-			if err == nil {
-				go func() { <-s.Done(); p.traceEv("End", o, m, 0) }()
+		if err == nil {
+			if h := testHookPoolPlaced.Load(); h != nil {
+				(*h)(m)
 			}
+			// m ended once the OPEN went (the Pool may have seen it end
+			// already): pick again, as for a failed OPEN, never a session
+			// on an ended connection (spec/Pool.tla Place needs it up, C18).
+			p.mu.Lock()
+			if ended(m) {
+				err = net.ErrClosed
+			}
+			if traceOn && o != 0 {
+				tracePoolSeen(p) // the end this decision saw, before its Place
+				tracePoolEv(p, "Place", "", o, m, map[bool]int{true: 1}[err == nil])
+			}
+			p.mu.Unlock()
+			if err != nil {
+				_ = s.Reset()
+			}
+		} else if traceOn && o != 0 {
+			p.traceEv("Place", o, m, 0)
+		}
+		if traceOn && o != 0 && err == nil {
+			go func() { <-s.Done(); p.traceEv("End", o, m, 0) }()
 		}
 		if err == nil {
 			return s, nil
@@ -306,6 +326,9 @@ func (p *Pool) Open(ctx context.Context, header []byte) (s *Session, err error) 
 		// again (pick passes it).
 	}
 }
+
+// testHookPoolPlaced, set by a test, runs in Open after its OPEN went.
+var testHookPoolPlaced atomic.Pointer[func(*Mux)]
 
 // grow dials one more connection in the background, bounded by the
 // deadline of the Open that asked for it (not its cancel: Open returns

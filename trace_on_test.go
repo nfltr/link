@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -113,5 +114,22 @@ func TestTraceKeepsFewFilesOpen(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(dir, "0"))
 	if err != nil || string(b) != "{\"i\":0}\n{\"i\":"+strconv.Itoa(2*traceMaxOpen)+"}\n" {
 		t.Fatalf("file 0 holds %q, %v: a line lost or out of order", b, err)
+	}
+}
+
+// TestTraceLiveLoggedByUp: a connection's first keepAlive line (Live) is
+// in its .live file once Client and Server return. Before, keepAlive's
+// goroutine wrote it whenever it first ran: once after the test had
+// closed both Conns and removed its LINKTRACE directory, and the
+// recorder's open panicked (make ci, TestTraceFileThroughARelay).
+func TestTraceLiveLoggedByUp(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LINKTRACE", dir)
+	c, s, _ := livePair(t, LivenessFast, nil, nil)
+	for _, x := range []*Conn{c, s} {
+		b, err := os.ReadFile(x.credit.tr.path + ".live")
+		if err != nil || !strings.Contains(string(b), `"ev":"Live","held":-1,"look":0,"n":1500000,"side":"`+x.credit.tr.side+`"`) {
+			t.Fatalf("side %s: no Live line once up returned: %q, %v", x.credit.tr.side, b, err)
+		}
 	}
 }
