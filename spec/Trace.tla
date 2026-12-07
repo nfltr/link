@@ -95,6 +95,28 @@ LateRefusal(p, s) == Owner[s] # p /\ LateAbort(p, s)
 \* an id the peer never heard of. No Open line names its owner ("?").
 Opening(p) == {s \in Sids : Owner[s] \in {p, "?"} /\ ss[p][s].st = "none" /\ wt[p][s] = "no"}
 
+\* PongAgain: keepAlive took two pings of a burst off its channel, the
+\* first's pong no longer last in the write buffer (flushed): the second
+\* is a frame of its own (C18). The model's one pong answered the latest;
+\* this one an earlier ping, g 0 (no drain barrier: a ping's g only grows).
+\* Never more pongs than pings read.
+Lines(p, ev, t) == Cardinality({i \in 1..(l - 1) : Log[i].side = p /\ Log[i].ev = ev /\ (t # "" => Log[i].t = t)})
+PongAgain(p) ==
+    /\ pong[p] = 0 /\ Lines(p, "Pong", "") < Lines(p, "Recv", "ping")
+    /\ Send(p, Frame("pong", NoSid, 0))
+    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt>>
+\* CutAbortClosing: Session.Abort (a joint's AbortWith) of a session the
+\* drain deadline's cut aborted (its ABORT buffered: code DDL), answered
+\* (CutAborted: unanswered): the cut forgot the credit, so Closing's ABT
+\* guard (credit on) does not hold; the Abort's own ABORT follows the
+\* cut's, which the peer drops (C18, as C13). Not before the cut's frame.
+CutAbortClosing(p, s) ==
+    /\ ss[p][s].st = "open" /\ ss[p][s].closing = 0 /\ ss[p][s].code = DDL /\ ~cr[p][s].on
+    /\ ss' = [ss EXCEPT ![p][s].closing = ABT + 1, ![p][s].own = Own(p, s, ABT)]
+    /\ UNCHANGED <<out, cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt>>
+
 \* Session.Write calls at once (the Write/Write pair, spec/README.md
 \* "Session API pairs", C14): each takes its credit (Credit.acquire, its
 \* own pend), then buffers its frame, in any order. Link has one Write in
@@ -185,6 +207,7 @@ LinkStep ==
       \* A Close or Reset of a session already gone here (LateClose).
       [] E.ev = "Forget" /\ E.n \notin {4, DDL} -> IF LateAbort(P, S) THEN LateAbortForget(P, S)
                                                 ELSE IF CutAborted(P, S) THEN UNCHANGED vars
+                                                ELSE IF E.n = ABT /\ ss[P][S].code = DDL /\ ~cr[P][S].on THEN CutAbortClosing(P, S)
                                                 ELSE Closing(P, S, E.n)
       \* FinBeforeShut at a trace's grain (the mark is not logged): no FIN goes
       \* after this side's write side shut while the peer still reads, but
@@ -212,7 +235,8 @@ LinkStep ==
       \* place of the first, still last in the write buffer; the model's one
       \* pong already answered the latest (link-ok-pong-burst).
       [] E.ev = "Pong" -> IF E.n = 1 /\ pong[P] = 0 /\ out[P] # <<>> /\ out[P][Len(out[P])].t = "pong"
-                          THEN UNCHANGED vars ELSE Pong(P, E.n = 1)
+                          THEN UNCHANGED vars
+                          ELSE IF E.n = 0 /\ pong[P] = 0 THEN PongAgain(P) ELSE Pong(P, E.n = 1)
       [] E.ev = "Recv" -> RecvStep
       \* closeFlushed after Conn.Close (a Node or Pool closing a connection
       \* that ended meanwhile): nothing left to shut (finding C9).

@@ -17,24 +17,35 @@ TraceNV == Cardinality({i \in DOMAIN Log : Log[i].ev = "Copy"})
 \* instead of going over the trace again.
 TraceN == TraceNV
 
-VARIABLE l
-traceVars == <<vars, l>>
+VARIABLE l, ackw \* ackw: a Synced at the next hop's receipt (n = 1), the far end's ENDACK to come
+traceVars == <<vars, l, ackw>>
 
 E == Log[l]
 
 EnvAny == PFlush \/ AFin \/ Crash \/ Drain \/ Leave \/ PeerClose \/ ConnEnd
+
+\* The far end's ENDACK failed after the next hop's receipt (Synced n = 1:
+\* joint.sync's CloseWriteSyncReceived returned an error after its receipt
+\* callback): the joint aborts the client, its sync done (C18). Join.tla
+\* is one hop, its sync's end the receipt; HopHold.tla has the ENDACK and
+\* its Lost after Synced. Not after Finish (cend), nor after the sync's
+\* own pong (n = 0: nothing more to fail).
+AckLost ==
+    /\ ackw /\ d0 = "done" /\ cend = ""
+    /\ cend' = "reset" /\ d1' = "done"
+    /\ UNCHANGED <<cw, cfin, rcd, d0, toA, toR, afs, arcv, afin, up, ceof, clean>> /\ UNCHANGED dv
 
 Step ==
     CASE E.ev = "Copy" -> Copy
       [] E.ev = "CloseWrite" -> CloseWrite
       \* the peer's FIN read: held while the sync waits (n = 1), else passed on
       [] E.ev = "Fin" -> toR # <<>> /\ Head(toR) = "fin" /\ RRecv /\ ((E.n = 1) = (d1' = "held"))
-      [] E.ev = "Synced" -> toR # <<>> /\ Head(toR) = "pong" /\ RRecv
+      [] E.ev = "Synced" -> toR # <<>> /\ Head(toR) = "pong" /\ RRecv /\ ackw' = (E.n = 1)
       [] E.ev = "Finish" -> Finish
-      [] E.ev = "Lost" -> Lost
+      [] E.ev = "Lost" -> Lost \/ AckLost
       [] OTHER -> Print(<<"unknown event", E>>, FALSE)
 
-TraceInit == Init /\ l = 1
+TraceInit == Init /\ l = 1 /\ ackw = FALSE
 \* The unlogged steps only while the next line's step is not enabled, and
 \* the peer's reads (ARecv) only before a Synced or Lost line: the trace
 \* check is reachability of its end (no invariant), and any behaviour that
@@ -65,7 +76,8 @@ Env ==
        \/ E.ev = "Copy" /\ CWrite
        \/ E.ev = "CloseWrite" /\ CFin
        \/ E.ev \in {"Synced", "Lost"} /\ ARecv
-TraceNext == (l <= Len(Log) /\ Step /\ l' = l + 1) \/ (Env /\ UNCHANGED l)
+TraceNext == (l <= Len(Log) /\ Step /\ l' = l + 1 /\ (E.ev # "Synced" => UNCHANGED ackw))
+             \/ (Env /\ UNCHANGED <<l, ackw>>)
 
 \* Violated once every line was taken: the trace is a behaviour of Join.
 TraceUnfinished == l <= Len(Log)

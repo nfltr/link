@@ -683,13 +683,13 @@ mutants)
 		esac
 	}
 	# joinfixture FILE: a joint's trace with a bug put in (spec/traces/join-*):
-	# TraceJoin.tla must accept join-ok and reject each other one.
+	# TraceJoin.tla must accept join-ok*.ndjson and reject each other one.
 	joinfixture() {
 		st=0
 		TLC_WORKERS=1 jtrace "$PWD/$1" >"$jw/m.out" 2>&1 || st=$?
 		case $(basename "$1"):$st in
-		join-ok.*:0) echo "$(basename "$1"): accepted, as expected" ;;
-		join-ok.*:*) echo "$(basename "$1"): rejected"; tail -10 "$jw/m.out"; return 1 ;;
+		join-ok*:0) echo "$(basename "$1"): accepted, as expected" ;;
+		join-ok*:*) echo "$(basename "$1"): rejected"; tail -10 "$jw/m.out"; return 1 ;;
 		*:0) echo "$(basename "$1"): accepted (a bug the trace check misses)"; return 1 ;;
 		*)
 			if grep -q 'Error: TLC threw\|Error: Parsing' "$jw/m.out"; then
@@ -1464,14 +1464,19 @@ traces-all)
 		{ key = $1 " " $2 " " k[$3]; print key >keys; if (key in seen) next; seen[key] = 1
 		  t = substr($3, length(all) + 1); split(t, a, "/")
 		  print a[1] "/" a[2], $1, $2, n[$3], k[$3], $3 }' "$all/sums" "$all/lines" "$all/jobs" >"$all/distinct"
+	# TRACE_ALL_EVERY: tests (PKG:TEST) whose distinct traces are all
+	# checked, past TRACE_ALL_MAX: quiclink's TestChainMiddleHopFaultsMixed
+	# (its rejects were in traces the sample skipped: C18).
+	every=$(for e in ${TRACE_ALL_EVERY-peerlink/quiclink:TestChainMiddleHopFaultsMixed}; do printf '%s/%s ' "$(echo "${e%%:*}" | tr ./ __)" "${e#*:}"; done)
 	sort -k1,1 -k2,3 -k4,4nr "$all/distinct" |
-		awk -v max="${TRACE_ALL_MAX:-1}" '$1" "$2" "$3 != g { g = $1" "$2" "$3; n = 0 } ++n <= max { print $4, $2, $3, $5, $6 }' |
+		awk -v max="${TRACE_ALL_MAX:-1}" -v every="$every" 'BEGIN { split(every, e, " "); for (i in e) all[e[i]] = 1 }
+			$1" "$2" "$3 != g { g = $1" "$2" "$3; n = 0 } ++n <= max || ($1 in all) { print $4, $2, $3, $5, $6 }' |
 		sort -k1,1nr | cut -d' ' -f2- >"$all/uniq" # the longest first: no long check left to run alone at the end
 	ntests=$(wc -l <"$all/tests" | tr -d ' ')
 	njobs=$(wc -l <"$all/jobs" | tr -d ' ')
 	ndist=$(wc -l <"$all/distinct" | tr -d ' ')
 	nuniq=$(wc -l <"$all/uniq" | tr -d ' ')
-	echo "traces-all: $ntests tests ($(grep -vc '^#' spec/untraced.txt) in spec/untraced.txt not run), $tfail fail traced; $njobs trace checks, $ndist distinct, $nuniq checked, $((ndist - nuniq)) distinct not checked (beyond TRACE_ALL_MAX=${TRACE_ALL_MAX:-1} per test and model)"
+	echo "traces-all: $ntests tests ($(grep -vc '^#' spec/untraced.txt) in spec/untraced.txt not run), $tfail fail traced; $njobs trace checks, $ndist distinct, $nuniq checked, $((ndist - nuniq)) distinct not checked (beyond TRACE_ALL_MAX=${TRACE_ALL_MAX:-1} per test and model; all of: ${every:-none})"
 	echo "traces-all: $(wc -l <"$all/notrace" | tr -d ' ') tests wrote no trace:$(awk '{ printf " %s:%s", $1, $2 }' "$all/notrace")"
 	# tlcjob OUT CHECKER FILE ARG: one check, its own spec.sh (work dir,
 	# TLC state), killed past the bound.
@@ -1501,6 +1506,11 @@ traces-all)
 		echo "$what ($c $a): ${t%%/*} $(echo "$t" | cut -d/ -f2) $(echo "$t" | cut -d/ -f3-) ($(wc -l <"$f" | tr -d ' ') lines; identical traces: $(grep -c -x "$c $a $k" "$all/keys" || true))"
 		grep -E -A6 'rejected at|Error|unknown event' "$o.out" | head -16
 		tail -3 "$o.out"
+		# the trace itself, to replay where the run's files are gone (a VM's):
+		# base64 -d | gunzip >F; spec.sh check1 CHECKER F ARG (C18)
+		echo "rejected trace, gzip | base64 ($c $a):"
+		gzip -9c "$f" | base64 | tr -d '\n' | fold -w 160
+		echo
 	done <"$all/uniq"
 	echo "traces-all: $bad of $m checks failed, $tfail tests failing traced"
 	[ "$bad" = 0 ] && [ "$tfail" = 0 ]
