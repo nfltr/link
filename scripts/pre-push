@@ -2,7 +2,8 @@
 # Copyright 2026 nfltr
 # SPDX-License-Identifier: Apache-2.0
 #
-# pre-push: every ref's new commits and tags are nfltr's (check-identity.sh);
+# pre-push: every ref's new commits and tags are nfltr's (check-identity.sh)
+# and its tree has no private marker (check-public-text.sh);
 # and a push to main or a tag needs a green `make ci` for that exact
 # commit, on this Mac or on the Linux CI machine (both runs land
 # in this Mac's results, scripts/ci.sh writing every clean-tree run here):
@@ -147,10 +148,13 @@ meta() {
 
 rc=0
 while read -r _lref lsha rref rsha; do
-	# Public: every ref's new commits and tags are nfltr's (no bypass).
+	# Public: every ref's new commits and tags are nfltr's and its tree
+	# carries no private marker (no bypass).
 	case "$lsha" in *[!0]*)
 		"$root/scripts/check-identity.sh" "$lsha" "$rsha" ||
-			{ echo "pre-push: $rref: a commit or tag not by nfltr <oss@nfltr.xyz> (public repository): push refused" >&2; exit 1; } ;;
+			{ echo "pre-push: $rref: a commit or tag not by nfltr <oss@nfltr.xyz> (public repository): push refused" >&2; exit 1; }
+		"$root/scripts/check-public-text.sh" "$lsha" ||
+			{ echo "pre-push: $rref: a private marker in its tree (public repository): push refused" >&2; exit 1; } ;;
 	esac
 	case "$rref" in refs/heads/main | refs/tags/* | refs/heads/land/*) ;; *) continue ;; esac
 	case "$lsha" in *[!0]*) ;; *) continue ;; esac # a delete

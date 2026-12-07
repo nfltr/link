@@ -13,9 +13,11 @@ check-fmt:
 	@out="$$("$$(go env GOROOT)/bin/gofmt" -l $$(git ls-files '*.go' | grep -v '^vendor/'))"; \
 	if [ -n "$$out" ]; then echo "gofmt would change:"; echo "$$out"; exit 1; fi
 
-# scripts/check-identity.sh (the pre-push hook's) refuses what it should.
+# scripts/check-identity.sh and check-public-text.sh (the pre-push hook's)
+# refuse what they should.
 test-identity:
 	./scripts/check-identity_test.sh
+	./scripts/check-public-text_test.sh
 
 # scripts/perf.sh's manifest writer (the profile series' manifest.json).
 .PHONY: test-perf
