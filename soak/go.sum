@@ -1,5 +1,5 @@
-github.com/nfltr/link/pathswitch v0.1.10 h1:QgDEl5bhKvoyAKeNRJaygZ6QnTPPW4EcKu9Op9ftknc=
-github.com/nfltr/link/pathswitch v0.1.10/go.mod h1:ef7lOoYuGtfmg3XF6mnF91wf5g90jos69fva3Ef5fB0=
+github.com/nfltr/link/pathswitch v0.1.11 h1:hL03dHLn8qdQQSehOkSMj1yIbTo6XOmUvrQglOHjRA8=
+github.com/nfltr/link/pathswitch v0.1.11/go.mod h1:esj+dsgJj55XTnWfmyFZIwBuk6pv63aP7LXlfL34my8=
 github.com/nfltr/quic-go v0.63.1-nfltr.11 h1:ODa52zros4c+8jP1Dvo55lii78lspVV2XUaoEyQMK7E=
 github.com/nfltr/quic-go v0.63.1-nfltr.11/go.mod h1:aCcZDnvYqlhb79qzzyvg5+pkAVu3JCsGDEKOoYKqnTk=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4TzM7MFjy0=
