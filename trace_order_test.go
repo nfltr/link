@@ -86,7 +86,7 @@ func TestTraceOpenBeforePeersGoAway(t *testing.T) {
 		opened <- s
 	}()
 	<-entered
-	if err := lm.Conn().goAway(0, ""); err != nil {
+	if err := lm.Conn().goAway(0, GoAwayDrain, ""); err != nil {
 		t.Fatal(err)
 	}
 	s := <-opened

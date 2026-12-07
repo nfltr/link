@@ -72,7 +72,7 @@ func TestPingAfterGoAwayIsTimedPastIt(t *testing.T) {
 		defer func() { _ = c.Close(); _ = b.Close() }()
 		frames := readRawFrames(b)
 		time.Sleep(time.Millisecond) // goAwayAt is 0 at t0: not yet sent
-		if err := c.goAway(0, ""); err != nil {
+		if err := c.goAway(0, GoAwayDrain, ""); err != nil {
 			t.Fatal(err)
 		}
 		if f := nextRawFrame(t, frames, "Trace.tla:GoAway"); f.typ != typeGoAway {
@@ -400,7 +400,7 @@ func TestSecondCutWaitsForTheFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 		<-accepted
-		if err := lm.Conn().goAway(0, ""); err != nil { // a cut follows a GOAWAY (spec/Link.tla CutBegin)
+		if err := lm.Conn().goAway(0, GoAwayDrain, ""); err != nil { // a cut follows a GOAWAY (spec/Link.tla CutBegin)
 			t.Fatal(err)
 		}
 		synctest.Wait()

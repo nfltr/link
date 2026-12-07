@@ -77,7 +77,7 @@ func v2Record(t *testing.T) map[string][]byte {
 		c.flushLocked()
 		c.wmu.Unlock()
 	}
-	if err := c.goAway(5*time.Second, "restart"); err != nil {
+	if err := c.goAway(5*time.Second, GoAwayDrain, "restart"); err != nil {
 		t.Fatal(err)
 	}
 	segs["frames"] = out.Bytes()
@@ -167,7 +167,7 @@ func TestV2Golden(t *testing.T) {
 		{typeWindow, v2Session, []byte{0, 0, 0x80, 0}},
 		{typePing, "", v2Ping[:]},
 		{typePong, "", v2Ping[:]},
-		{typeGoAway, "", append([]byte{0, 0, 0x13, 0x88}, "restart"...)},
+		{typeGoAway, "", append([]byte{0, 0, 0x13, 0x88, goAwayMark, byte(GoAwayDrain)}, "restart"...)},
 	}
 	if !reflect.DeepEqual(fs, wantFrames) {
 		t.Fatalf("frames %+v\nwant %+v", fs, wantFrames)

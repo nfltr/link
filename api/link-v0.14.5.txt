@@ -1,4 +1,5 @@
 Compatible changes:
+- (*Mux).DrainReason: added
 - ./peerlink/peerlinktest.(*Proxy).Delay: added
 - ./peerlink/peerlinktest.(*Proxy).Fin: added
 - ./peerlink/peerlinktest.(*Proxy).Pipes: added
@@ -7,3 +8,15 @@ Compatible changes:
 - ./peerlink/peerlinktest.(*UDPProxy).Stall: added
 - ./peerlink/peerlinktest.Liveness: added
 - ./peerlink/peerlinktest.PipeStats: added
+- GoAwayDrain: added
+- GoAwayError: added
+- GoAwayIdle: added
+- GoAwayMove: added
+- GoAwayNormal: added
+- GoAwayProtocolError: added
+- GoAwayReason: added
+- GoAwayReplaced: added
+- GoAwayRevoked: added
+- GoAwayShutdown: added
+- GoAwayUnknown: added
+- MaxGoAwayText: added

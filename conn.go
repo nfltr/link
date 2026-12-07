@@ -216,6 +216,9 @@ type Conn struct {
 	goingAway       atomic.Bool // either side sent GOAWAY
 	peerGoAway      chan struct{}
 	peerGoAwayOnce  sync.Once
+	// sentGA, peerGA: the GOAWAY this side sent (its first), the peer's
+	// (its first), each stored before goingAway.
+	sentGA, peerGA atomic.Pointer[GoAwayError]
 	// goAwayAt is time.Since(t0) when this side sent GOAWAY (0: not yet);
 	// drained is closed once a pong answered a ping sent after it:
 	// the peer read the GOAWAY, and every OPEN it sent before has arrived.
@@ -654,21 +657,21 @@ func (c *Conn) sendCloseLocked(sid string, code byte) error {
 }
 
 // goAway tells the peer to open no more sessions on this
-// connection: the open ones may run for drain, then this side closes it.
-// It also stops this side opening more (ErrGoAway). It writes at once.
-func (c *Conn) goAway(drain time.Duration, reason string) error {
-	if len(reason) > MaxReason {
-		reason = reason[:MaxReason]
-	}
+// connection, and why: the open ones may run for drain, then this side
+// closes it. It also stops this side opening more (ErrGoAway). It writes
+// at once. A later goAway sends the first's reason and text again.
+func (c *Conn) goAway(drain time.Duration, why GoAwayReason, text string) error {
+	c.sentGA.CompareAndSwap(nil, &GoAwayError{Reason: why, Text: text})
 	c.goingAway.Store(true)
-	b := binary.BigEndian.AppendUint32(nil, uint32(max(drain, 0).Milliseconds())) // #nosec G115 -- a drain in ms fits
+	ga := c.sentGA.Load()
+	b := goAwayBody(uint32(max(drain, 0).Milliseconds()), ga.Reason, ga.Text) // #nosec G115 -- a drain in ms fits
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
-	if err := c.frameLocked(typeGoAway, "", append(b, reason...), nil); err != nil {
+	if err := c.frameLocked(typeGoAway, "", b, nil); err != nil {
 		return err
 	}
 	if traceOn {
-		traceEv(c.credit.tr, traceEvent{ev: "GoAway"})
+		traceEv(c.credit.tr, traceEvent{ev: "GoAway", n: int(ga.Reason)})
 	}
 	c.goAwayAt.CompareAndSwap(0, int64(time.Since(c.t0)))
 	c.flushLocked()
@@ -741,6 +744,20 @@ func (c *Conn) synced(t int64) {
 		}
 	}
 	c.syncs = c.syncs[:k]
+}
+
+// goAwayErr is Open's refusal once either side sent GOAWAY: the peer's
+// reason if it sent one, else this side's.
+func (c *Conn) goAwayErr() error {
+	ga := c.peerGA.Load()
+	if ga == nil {
+		ga = c.sentGA.Load()
+	}
+	if ga == nil {
+		return ErrGoAway
+	}
+	e := *ga
+	return &e
 }
 
 // isGoingAway reports whether either side sent GOAWAY.
@@ -1406,6 +1423,8 @@ func (c *Conn) recv() (rframe, bool, error) {
 		if err := c.readFull(b); err != nil {
 			return rframe{}, false, err
 		}
+		ga := parseGoAwayReason(b[3:]) // the body's first byte is rhdr[5]: drain_ms is it and b[:3]
+		c.peerGA.CompareAndSwap(nil, ga)
 		if traceOn {
 			// The mark and its line under wmu, as sendOpen checks the
 			// mark, buffers its OPEN and logs it: the trace orders them
@@ -1413,7 +1432,7 @@ func (c *Conn) recv() (rframe, bool, error) {
 			// so an OPEN buffered first could be logged after it).
 			c.wmu.Lock()
 			c.goingAway.Store(true)
-			traceEv(c.credit.tr, traceEvent{ev: "Recv", t: "goaway"})
+			traceEv(c.credit.tr, traceEvent{ev: "Recv", t: "goaway", n: int(ga.Reason)})
 			c.wmu.Unlock()
 		} else {
 			c.goingAway.Store(true)

@@ -39,6 +39,7 @@ RecvStep ==
     /\ f.t = E.t
     /\ E.t \in {"open", "data", "win", "accept", "close"} => f.s = S
     /\ E.t \in {"data", "win"} => f.n = E.n
+    /\ E.t = "goaway" => f.n = E.n                \* the reason read is the one sent
     \* 4: a refusal's ABORT; 3: an ABORT, Mux.cut's (DDL) or Session.Abort's
     /\ E.t = "close" => f.n \in (CASE E.n = 4 -> {ABT} [] E.n = 3 -> {ABT, DDL} [] OTHER -> {E.n})
     /\ Recv(P)
@@ -246,7 +247,7 @@ LinkStep ==
       [] E.ev = "Drop" -> IF Dropping(P, S) THEN Drop(P, S) ELSE UNCHANGED vars
       [] E.ev = "Read" -> Read(P, S, E.n) /\ cr'[P][S].held = E.held /\ gpend'[P][S] = E.grant
       [] E.ev = "Window" -> gpend[P][S] = E.n /\ SendWindow(P, S)
-      [] E.ev = "GoAway" -> GoAway(P)
+      [] E.ev = "GoAway" -> GoAway(P, E.n)
       [] E.ev = "Ping" -> Ping(P, E.n)
       \* keepAlive took a ping off its channel before the receive loop handed
       \* it the next (pings read in a burst): it answers both, the second in

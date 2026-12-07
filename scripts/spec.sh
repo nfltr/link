@@ -788,6 +788,10 @@ mutants)
 	done
 	job iface Link.cfg lost-as-eof
 	for m in open-after-goaway open-no-recheck; do job iface LinkDrain.cfg $m; done
+	# GOAWAY's reason (WIRE.md section 9) dropped, or this side's own read.
+	for m in goaway-reason-dropped goaway-reason-mixed; do
+		job mutant LinkDrain.cfg 'Mutant = "none"' "Mutant = \"$m\""
+	done
 	for m in abort-forget-early reopen-known local-abort-eof; do job iface LinkSess.cfg $m; done
 	job iface LinkRefuse.cfg refuse-then-write
 	# The drain's cut in its steps: the second call
@@ -807,6 +811,7 @@ mutants)
 	for w in WitnessEof WitnessReset WitnessHere WitnessCredit; do job witness "$nocrash" $w; done
 	job witness Link.cfg WitnessLost
 	job witness LinkDrain.cfg WitnessRefused
+	job witness LinkDrain.cfg WitnessGoAwayReason
 	# A witness per invariant of Link (spec/README.md "Witnesses").
 	for w in WitnessNoCredit WitnessWindowFull WitnessQueueHeld WitnessInFlight; do job witness "$nocrash" $w; done
 	job witness LinkSess.cfg WitnessOpenAtMax

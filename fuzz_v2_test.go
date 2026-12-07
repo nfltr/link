@@ -115,6 +115,7 @@ func FuzzRecvV2(f *testing.F) {
 		frame(9, typePong, 0, 0, 0, 0, 0, 0, 0, 1),
 		frame(5, typeGoAway, 0, 0, 0, 1),
 		frame(3, typeGoAway, 0, 0),
+		frame(7, typeGoAway, 0, 0, 0, 1, goAwayMark, 200, 'x'), // an unknown reason code
 		frame(6, typeWindow, 1, '7', 0, 1, 0, 0),
 		append(frame(2+testWindow, typeData, 1, '7'), make([]byte, testWindow)...),
 	} {

@@ -6,6 +6,7 @@ package link
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -66,7 +67,9 @@ type vecFrame struct {
 	Code      byte     `json:"code,omitempty"`     // close
 	Ping      hexBytes `json:"ping,omitempty"`     // ping, pong
 	DrainMS   uint32   `json:"drain_ms,omitempty"` // goaway
-	Reason    string   `json:"reason,omitempty"`   // goaway
+	Reason    string   `json:"reason,omitempty"`   // goaway: the field as link v0.14 and older send it (no code)
+	Why       byte     `json:"why,omitempty"`      // goaway: the reason code (WIRE.md section 9)
+	Text      string   `json:"text,omitempty"`     // goaway: with a code
 	Hops      uint8    `json:"hops,omitempty"`     // accept, abort, chain-open
 	Trace     hexBytes `json:"trace,omitempty"`    // chain-open
 	Kind      string   `json:"kind,omitempty"`     // abort: refuse or reset
@@ -160,6 +163,8 @@ func wireVectors() []wireVector {
 		{Name: "pong", Kind: "frame", Frame: &vecFrame{Type: "pong", Ping: hexBytes{1, 2, 3, 4, 5, 6, 7, 8}}},
 		{Name: "goaway", Kind: "frame", Frame: &vecFrame{Type: "goaway", DrainMS: 5000, Reason: "restart"}},
 		{Name: "goaway-no-drain", Kind: "frame", Frame: &vecFrame{Type: "goaway"}},
+		{Name: "goaway-why", Kind: "frame", Frame: &vecFrame{Type: "goaway", DrainMS: 5000, Why: byte(GoAwayRevoked), Text: "credential revoked"}},
+		{Name: "goaway-why-no-text", Kind: "frame", Frame: &vecFrame{Type: "goaway", Why: byte(GoAwayShutdown)}},
 
 		{Name: "frame-length-0", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(0), []byte{typeData, 0})},
 		{Name: "frame-too-long", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(MaxFrame+1), []byte{typeData, 0})},
@@ -266,7 +271,13 @@ func (v wireVector) encode(t *testing.T) hexBytes {
 		err = c.frameLocked(typ, "", f.Ping, nil)
 		c.wmu.Unlock()
 	case "goaway":
-		err = c.goAway(time.Duration(f.DrainMS)*time.Millisecond, f.Reason)
+		if f.Why == 0 && f.Text == "" { // an old peer's: drain_ms and the reason as text
+			c.wmu.Lock()
+			err = c.frameLocked(typeGoAway, "", append(binary.BigEndian.AppendUint32(nil, f.DrainMS), f.Reason...), nil)
+			c.wmu.Unlock()
+			break
+		}
+		err = c.goAway(time.Duration(f.DrainMS)*time.Millisecond, GoAwayReason(f.Why), f.Text)
 	default:
 		t.Fatalf("%s: frame type %q", v.Name, f.Type)
 	}
@@ -358,7 +369,8 @@ func decodeFrame(t *testing.T, name string, b []byte, inc uint32, chain bool) (*
 	case err == nil:
 		got = &vecFrame{Type: "data", SID: hexBytes(f.SID), Payload: f.Data}
 	case closed(c.peerGoAway):
-		got = &vecFrame{Type: "goaway"} // drain and reason are informational: Recv keeps neither
+		ga := c.peerGA.Load() // Recv keeps the reason, not drain_ms
+		got = &vecFrame{Type: "goaway", Why: byte(ga.Reason), Text: ga.Text}
 	case len(c.pong) == 1:
 		p := <-c.pong
 		got = &vecFrame{Type: "ping", Ping: p[:]}
@@ -450,7 +462,10 @@ func TestWireVectors(t *testing.T) {
 			case v.Frame != nil:
 				f := *v.Frame
 				if f.Type == "goaway" {
-					f.DrainMS, f.Reason = 0, ""
+					f.DrainMS, f.Reason = 0, "" // an old peer's reason reads as the text of an unknown one
+					if f.Text == "" {
+						f.Text = v.Frame.Reason
+					}
 				}
 				if f.Type == "pong" {
 					f.Ping = nil

@@ -312,6 +312,26 @@
     "hex": "000000040700000000"
   },
   {
+    "name": "goaway-why",
+    "kind": "frame",
+    "frame": {
+      "type": "goaway",
+      "drain_ms": 5000,
+      "why": 6,
+      "text": "credential revoked"
+    },
+    "hex": "000000180700001388ff0663726564656e7469616c207265766f6b6564"
+  },
+  {
+    "name": "goaway-why-no-text",
+    "kind": "frame",
+    "frame": {
+      "type": "goaway",
+      "why": 2
+    },
+    "hex": "000000060700000000ff02"
+  },
+  {
     "name": "frame-length-0",
     "kind": "frame",
     "invalid": "ErrFrame",

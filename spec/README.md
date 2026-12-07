@@ -184,6 +184,9 @@ and `make spec-invariants` checks every invariant on the full ones:
   the cut's snapshot runs (the code before) and gets
   no ABORT (`OpensAnswered`); `shut-before-refusal` (`LinkCut.cfg`): the
   write side shuts with a refusal still to buffer;
+- `goaway-reason-dropped`, `goaway-reason-mixed` (`LinkDrain.cfg`, caught
+  by Link's `GoAwayReasonRead`): the receiver of a GOAWAY keeps no reason
+  (an old peer's "unknown"), or its own instead of the peer's;
 - `turns-no-recheck`, `open-no-recheck`, `abort-forget-early`,
   `reopen-known`, `release-early`: the review's F1, F2, F3, F5 and F6
   ("Review findings").
@@ -264,6 +267,16 @@ takes): `WitnessEof`, `WitnessReset`, `WitnessLost` and `WitnessCredit`
 (a writer past one window: credit came back) on `Link.cfg`,
 `WitnessRefused` (an open refused by GOAWAY) on `LinkDrain.cfg`.
 
+GOAWAY's reason (WIRE.md section 9): `GoAway(p, w)` sends the reason `w`
+on the frame (each side's distinct in the model, `Why`; a later GOAWAY
+carries the first's), the receive keeps it in `gaWhy[p].r`, and Link's
+invariant `GoAwayReasonRead` (on `LinkDrain.cfg`, `LinkCut.cfg`,
+`LinkCutHalf.cfg`) says the reason a side read is the one its peer sent,
+never none. Witness `WitnessGoAwayReason` (a reason read) on
+`LinkDrain.cfg`. Traces log it as `GoAway`'s and the goaway `Recv`'s `n`;
+`Trace.tla` holds the read one to the frame's. The reason changes no
+other step: GOAWAY's effects (no new opens, the drain) are as before.
+
 Assumptions and code (the drift check's table for this interface):
 
 | assumption | source |
@@ -277,6 +290,7 @@ Assumptions and code (the drift check's table for this interface):
 | credit | `credit.go` (`Credit`), `conn.go` (`sendData`, `frameWaitLocked`) |
 | ends | `mux.go` (`CloseWrite`, `Close`, `Reset`, `end`, `Mux.close`), `chain.go` (`AbortWith`), `conn.go` (`sendClose`, `sendAbort`, `recv`) |
 | GOAWAY, ids | `conn.go` (`sendOpen`, `GoAway`), `mux.go` (`Mux.Open`) |
+| GOAWAY's reason | `goaway.go` (`goAwayBody`, `parseGoAwayReason`), `conn.go` (`goAway`, `recv`, `goAwayErr`), `mux.go` (`DrainReason`) |
 | dead peer | `conn.go` (`keepAlive`) |
 
 Timed and liveness guarantees are not in the transition constraint:
