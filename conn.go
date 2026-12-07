@@ -273,6 +273,11 @@ func (c *Conn) up(obs Observer, id Identity) {
 	if obs != nil {
 		obs.ConnUp(id)
 	}
+	if traceOn {
+		// Here, not in keepAlive: its goroutine may first run after the
+		// Conn closed and its tester removed LINKTRACE's directory.
+		traceLive(c, "Live", 0, 0, -1, false)
+	}
 	go c.keepAlive()
 }
 
@@ -1470,9 +1475,6 @@ func (c *Conn) keepAlive() {
 	t := time.NewTimer(iv)
 	defer t.Stop()
 	pingAt, looked := time.Duration(-1), false
-	if traceOn {
-		traceLive(c, "Live", 0, 0, -1, false)
-	}
 	for {
 		select {
 		case <-c.credit.closed:
