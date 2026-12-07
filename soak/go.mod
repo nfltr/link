@@ -3,7 +3,7 @@ module github.com/nfltr/link/soak
 go 1.27.0
 
 require (
-	github.com/nfltr/link v0.14.5
+	github.com/nfltr/link v0.14.6-0.20261207144644-e3ddba862942
 	github.com/nfltr/link/peerlink/quiclink v0.4.0
 	github.com/nfltr/quic-go v0.63.1-nfltr.11
 )
