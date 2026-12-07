@@ -234,7 +234,9 @@ LinkStep ==
       \* it the next (pings read in a burst): it answers both, the second in
       \* place of the first, still last in the write buffer; the model's one
       \* pong already answered the latest (link-ok-pong-burst).
-      [] E.ev = "Pong" -> IF E.n = 1 /\ pong[P] = 0 /\ out[P] # <<>> /\ out[P][Len(out[P])].t = "pong"
+      \* After this side's write side shut (Leave) or its close no frame
+      \* goes: the first pong of the burst was put nowhere (C18).
+      [] E.ev = "Pong" -> IF E.n = 1 /\ pong[P] = 0 /\ (~CanSend(P) \/ (out[P] # <<>> /\ out[P][Len(out[P])].t = "pong"))
                           THEN UNCHANGED vars
                           ELSE IF E.n = 0 /\ pong[P] = 0 THEN PongAgain(P) ELSE Pong(P, E.n = 1)
       [] E.ev = "Recv" -> RecvStep

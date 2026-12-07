@@ -87,12 +87,19 @@ PlaceLost(o) ==
                               ELSE IF op[x].st = "open" /\ op[x].c = c THEN [st |-> "idle", c |-> 0] ELSE op[x]]
     /\ UNCHANGED <<ga, dead, dials, mtw, opw, mt, dr, pc, bad, gr>>
 
+\* An Open waiting for a change (Pick "wait") whose own ctx ended:
+\* waitChange returns ctx.Err(), Open fails (C18). The application's
+\* deadline, not the Pool's: Pool.tla's Opens wait until woken.
+WaitGiveUp(o) ==
+    /\ op' = [op EXCEPT ![o] = [st |-> "idle", c |-> 0]]
+    /\ UNCHANGED <<cs, ga, dead, sess, dials, mtw, opw, mt, dr, pc, env, bad, gr>>
+
 Step ==
     CASE E.ev = "Pool" -> l = 1 /\ UNCHANGED vars
       [] E.ev = "Start" -> OpenStart(E.o)
       [] E.ev = "Pick" -> Pick(E.o) /\ Picked(E.o, E.t)
       [] E.ev = "Place" -> op[E.o].c = E.c /\ (Placed(E.o) \/ (E.n = 0 /\ PlaceLost(E.o)))
-      [] E.ev = "OpenErr" -> op[E.o].st = "idle" /\ UNCHANGED vars
+      [] E.ev = "OpenErr" -> IF op[E.o].st = "wait" THEN WaitGiveUp(E.o) ELSE op[E.o].st = "idle" /\ UNCHANGED vars
       [] E.ev = "End" -> IF op[E.o].st = "open" /\ op[E.o].c = E.c THEN SessionClose(E.o) ELSE UNCHANGED vars \* ended with its connection
       [] E.ev = "PeerGoAway" -> IF Up(E.c) /\ ~ga[E.c] THEN PeerGoAway(E.c) ELSE UNCHANGED vars
       [] E.ev = "Down" -> Down(E.c)

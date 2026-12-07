@@ -739,8 +739,8 @@ mutants)
 		st=0
 		TLC_WORKERS=1 ptrace "$PWD/$1" >"$jw/m.out" 2>&1 || st=$?
 		case $(basename "$1"):$st in
-		pool-ok.*:0) echo "$(basename "$1"): accepted, as expected" ;;
-		pool-ok.*:*) echo "$(basename "$1"): rejected"; tail -10 "$jw/m.out"; return 1 ;;
+		pool-ok*:0) echo "$(basename "$1"): accepted, as expected" ;;
+		pool-ok*:*) echo "$(basename "$1"): rejected"; tail -10 "$jw/m.out"; return 1 ;;
 		*:0) echo "$(basename "$1"): accepted (a bug the trace check misses)"; return 1 ;;
 		*)
 			if grep -q 'Error: TLC threw\|Error: Parsing' "$jw/m.out"; then
