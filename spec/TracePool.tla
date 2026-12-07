@@ -32,7 +32,7 @@ TraceMax == TraceMaxV
 TraceMin == TraceMinV
 TraceOpens == TraceOpensV
 
-VARIABLE l
+VARIABLES l, adm
 
 E == Log[l]
 
@@ -87,6 +87,22 @@ PlaceLost(o) ==
                               ELSE IF op[x].st = "open" /\ op[x].c = c THEN [st |-> "idle", c |-> 0] ELSE op[x]]
     /\ UNCHANGED <<ga, dead, dials, mtw, opw, mt, dr, pc, bad, gr>>
 
+\* Admitted: the Opens placing on c (its pick or dial logged, the Place
+\* not yet) when the Pool logged the peer's GOAWAY of c. Such an Open's
+\* OPEN may have gone first: sendOpen checks the GOAWAY's mark under wmu
+\* with the OPEN buffered, so an OPEN that went was buffered before the
+\* GOAWAY was read, before this side's pong ended the peer's drain
+\* barrier, and the peer serves it (Link.tla's drain; Trace.tla checks
+\* that order on the connection's own trace). Its Place (n 1) then keeps
+\* the session on c (C18 j). Pool.tla's Place is the OPEN's step, where
+\* the check and the frame are one; the Pool logs it after the OPEN went.
+PlaceAdmitted(o) ==
+    LET c == op[o].c IN
+    /\ op[o].st = "place" /\ <<o, c>> \in adm /\ Up(c) /\ ga[c] /\ sess[c] < Cap
+    /\ sess' = [sess EXCEPT ![c] = @ + 1]
+    /\ op' = [op EXCEPT ![o].st = "open"]
+    /\ UNCHANGED <<cs, ga, dead, dials, mtw, opw, mt, dr, pc, env, gr, bad>>
+
 \* An Open waiting for a change (Pick "wait") whose own ctx ended:
 \* waitChange returns ctx.Err(), Open fails (C18). The application's
 \* deadline, not the Pool's: Pool.tla's Opens wait until woken.
@@ -98,7 +114,7 @@ Step ==
     CASE E.ev = "Pool" -> l = 1 /\ UNCHANGED vars
       [] E.ev = "Start" -> OpenStart(E.o)
       [] E.ev = "Pick" -> Pick(E.o) /\ Picked(E.o, E.t)
-      [] E.ev = "Place" -> op[E.o].c = E.c /\ (Placed(E.o) \/ (E.n = 0 /\ PlaceLost(E.o)))
+      [] E.ev = "Place" -> op[E.o].c = E.c /\ (Placed(E.o) \/ (E.n = 1 /\ PlaceAdmitted(E.o)) \/ (E.n = 0 /\ PlaceLost(E.o)))
       [] E.ev = "OpenErr" -> IF op[E.o].st = "wait" THEN WaitGiveUp(E.o) ELSE op[E.o].st = "idle" /\ UNCHANGED vars
       [] E.ev = "End" -> IF op[E.o].st = "open" /\ op[E.o].c = E.c THEN SessionClose(E.o) ELSE UNCHANGED vars \* ended with its connection
       [] E.ev = "PeerGoAway" -> IF Up(E.c) /\ ~ga[E.c] THEN PeerGoAway(E.c) ELSE UNCHANGED vars
@@ -113,8 +129,13 @@ Step ==
       [] E.ev = "CloseEnd" -> IF pc = "cancelled" THEN CloseEnd ELSE UNCHANGED vars
       [] OTHER -> Print(<<"unknown event", E>>, FALSE)
 
-TraceInit == Init /\ l = 1
-TraceNext == (l <= Len(Log) /\ Step /\ l' = l + 1) \/ (Env /\ UNCHANGED l)
+Admit ==
+    adm' = IF E.ev = "PeerGoAway" /\ Up(E.c) /\ ~ga[E.c]
+           THEN adm \cup {<<o, E.c>> : o \in {x \in TraceOpens : op[x].st = "place" /\ op[x].c = E.c}}
+           ELSE adm
+
+TraceInit == Init /\ l = 1 /\ adm = {}
+TraceNext == (l <= Len(Log) /\ Step /\ Admit /\ l' = l + 1) \/ (Env /\ UNCHANGED <<l, adm>>)
 
 \* Violated once every line was taken: the trace is a behaviour of Pool.
 TraceUnfinished == l <= Len(Log)

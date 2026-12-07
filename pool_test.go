@@ -620,3 +620,42 @@ func TestPoolOpenPassesAConnectionThatEndedDuringItsOpen(t *testing.T) {
 		t.Fatalf("%d connections, want a second one", n)
 	}
 }
+
+// TestPoolOpenKeepsASessionItsPeerAdmittedBeforeItsGoAway: the peer's
+// GOAWAY read once the Open's OPEN went (the Pool may log it before the
+// Open's Place, C18 j): the OPEN was buffered before the GOAWAY was read
+// (sendOpen checks the mark under wmu), so before this side's pong ended
+// the peer's drain barrier, and the peer serves it: Open returns it on
+// that connection, no second dial; picking again would reset a session the
+// peer serves.
+func TestPoolOpenKeepsASessionItsPeerAdmittedBeforeItsGoAway(t *testing.T) {
+	addr, muxes, accepted := echoListener(t)
+	p := mustPool(t, PoolConfig{
+		Link: v2cfg,
+		Dial: func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "tcp", addr) },
+	})
+	defer p.Close() //nolint:errcheck
+	var once sync.Once
+	h := func(m *Mux) {
+		once.Do(func() {
+			for len(muxes()) == 0 { // the server's Mux, once its Server returned
+				time.Sleep(time.Millisecond)
+			}
+			go func() { _ = muxes()[0].Drain(context.Background()) }()
+			<-m.c.peerGoAway
+		})
+	}
+	testHookPoolPlaced.Store(&h)
+	defer testHookPoolPlaced.Store(nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := p.Open(ctx, []byte("x"))
+	if err != nil {
+		t.Fatalf("Open with the peer's GOAWAY read after its OPEN went: %v", err)
+	}
+	echoOK(t, s)
+	_ = s.Close()
+	if n := accepted.Load(); n != 1 {
+		t.Fatalf("%d connections, want the session served on the first", n)
+	}
+}
