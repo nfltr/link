@@ -617,6 +617,12 @@ file pool.go
 old room := staying < p.cfg.Max
 new room := staying <= p.cfg.Max
 
+mutant pool-place-on-ended Pool.tla:Place
+run ^TestPoolOpenPassesAConnectionThatEndedDuringItsOpen$
+file pool.go
+old 			if ended(m) {\n\t\t\t\terr = net.ErrClosed
+new 			if false && ended(m) {\n\t\t\t\terr = net.ErrClosed
+
 mutant pool-goaway-not-repicked TracePool.tla:Start
 dir .
 run ^(TestPoolOpenRepicksPastGoAway)$
