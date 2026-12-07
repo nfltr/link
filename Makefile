@@ -237,7 +237,7 @@ SOAKOUT ?= $(CURDIR)/soak/out/soak.json
 soak:
 	cd soak && GOWORK=off SOAKSEED=$(SEED) SOAKFIRST=$(EPOCH) SOAKTIME=$(HOURS)h SOAKOUT=$(SOAKOUT) go test -run '^TestSoak$$' -timeout 0 -count=1 -v .
 
-# soak-nightly: a Linux runner's idle fill (the CI fill list, at idle
+# soak-nightly: a Linux or macOS runner's idle fill (the CI fill list, at idle
 # priority, 3 h a job): SOAKPAR soaks of SOAKHOURS at once, each with a
 # random seed; each summary is a "soak-result:" line of the log, which
 # scripts/soak-record.sh keeps in soak/results/ for check-soak.
@@ -249,7 +249,7 @@ soak-nightly:
 # The soak module builds and vets, its plans replay from their seeds, and
 # the recorded runs' clean hours are reported (soak/results).
 check-soak:
-	cd soak && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -run '^TestPlanReplay$$' . && GOWORK=off go run ./cmd/soakhours results/*.json
+	cd soak && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -run '^TestPlanReplay$$' . && GOWORK=off go test -count=1 ./cmd/soakhours && GOWORK=off go run ./cmd/soakhours results/*.json
 
 CI_WORKFLOW_FILE := .github/workflows/check.yml
 # ci: what the GitHub workflow runs on a push (CI_WORKFLOW_FILE), run here.

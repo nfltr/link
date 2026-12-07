@@ -162,13 +162,14 @@ accept).
 
 ## Nightly and the 24 h target
 
-`make soak-nightly` is a Linux runner's idle fill: `SOAKPAR` (3) soaks of
+`make soak-nightly` is a Linux or macOS runner's idle fill: `SOAKPAR` (3) soaks of
 `SOAKHOURS` (2.5) at once, each with a random seed
 (`scripts/soak-par.sh`); each summary is a `soak-result:` line of the
 job's log, and a failed run's seed and replay command are printed.
 `scripts/soak-record.sh <log>...` keeps those summaries in
 `soak/results/`; `make check-soak` (in `make ci`) reports the clean hours
-on Linux with seeded faults against the 24 h target, and every failed
+on Linux or macOS (each counted run with its platform, chain windows
+growing) with seeded faults against the 24 h target, and every failed
 run with its replay.
 
 ## Findings (seeded soak, 2026-12-06)
