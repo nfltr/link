@@ -8,6 +8,7 @@ version 2 unless an entry says otherwise.
 
 ## Unreleased
 
+- API record (no code change): v2.1.113 tagged v0.14.6 before this round's merge, so `make check-api` now holds the entries below to v0.14.6: `api/link-v0.14.6.txt` lists the GOAWAY reason API (`GoAwayReason` and its codes, `GoAwayError`, `MaxGoAwayText`, `Mux.DrainReason`) and peerlinktest's `Proxy.Pipes` and `PipeStats`, each in its entry below.
 - Soak (test tooling only): a run of one config alone (`SOAKONLY`, a replay) no longer counts toward the 24 h: its summary records `only`, and `make check-soak` counts it among the other passing runs (`TestCountsLinuxAndDarwin`).
 - Soak (test tooling only, no library change): a run's first dead peer outside a fault window writes its diagnostics beside the summary (`<summary>-silent.txt`, named in the summary's `diagnostics`, printed by `soak-par.sh` with a failed run): goroutine stacks, each session's bytes and last read and write, and the TCP proxy's pipes (SOAK.md "What fails it"; `TestDiagnoseSilent`, in `make check-soak`). peerlinktest: `Proxy.Pipes`, each relayed direction's bytes read and written, last read and write, and state (`TestProxyPipes`).
 - Soak (test tooling only): `make check-soak` counts seeded, growing-window passes on macOS as well as Linux toward the 24 h, and prints each counted run with its platform (`TestCountsLinuxAndDarwin`).
