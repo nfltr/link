@@ -33,6 +33,10 @@ for i in $(seq 1 "$par"); do
 		seed=$(sed -n 's/^  "seed": \([0-9]*\),$/\1/p' "$j")
 		echo "soak-par: run $i (seed $seed) FAILED:"
 		grep -E '^\s+soak_test.go:[0-9]+: ' "$out/soak-$i.log" | tail -n 12
+		if [ -s "$out/soak-$i-silent.txt" ]; then # a peer silent's diagnostics (soak/diag_test.go)
+			echo "soak-par: run $i diagnostics ($out/soak-$i-silent.txt):"
+			cat "$out/soak-$i-silent.txt"
+		fi
 		echo "soak-par: replay: make soak SEED=$seed HOURS=$hours (EPOCH=<n> for epoch n alone: its plan is in the summary)"
 	fi
 done

@@ -37,6 +37,68 @@ type Proxy struct {
 
 	mu    sync.Mutex
 	conns []*net.TCPConn
+	pipes []*pipeStat // every pipe relayed, for Pipes
+}
+
+// PipeStats is one direction of one relayed connection (Proxy.Pipes): what
+// a "peer silent" needs to tell a quiet sender (nothing Read lately) from
+// a receiver that stopped reading (State "write" since long ago).
+type PipeStats struct {
+	Conn      int       // the relayed connection's number, from 1 in accept order
+	Dir       string    // "dialer>target" (the dialer's bytes) or "target>dialer"
+	Read      int64     // bytes read from the source
+	Written   int64     // bytes written to the destination; Read-Written are in the pipe
+	LastRead  time.Time // the last read with bytes (zero: none)
+	LastWrite time.Time // the last write done (zero: none)
+	State     string    // read, hold (Delay, Stall, Throttle), write, holed (BlackHole), ended
+	Since     time.Time // when it entered State
+}
+
+// pipe states, PipeStats.State by index.
+const (
+	pipeRead int32 = iota
+	pipeHold
+	pipeWrite
+	pipeHoled
+	pipeEnded
+)
+
+var pipeStates = [...]string{"read", "hold", "write", "holed", "ended"}
+
+// pipeStat is a pipe's counters; times in Unix nanoseconds.
+type pipeStat struct {
+	conn                int
+	dir                 string
+	read, written       atomic.Int64
+	lastRead, lastWrite atomic.Int64
+	state               atomic.Int64 // state<<56 | since (Unix ns >> 8): one load reads both
+}
+
+func (s *pipeStat) set(state int32) {
+	s.state.Store(int64(state)<<56 | time.Now().UnixNano()>>8)
+}
+
+// Pipes returns every pipe's counters, both directions of each relayed
+// connection, cut and ended ones too, in accept order. Safe from any
+// goroutine, at any time.
+func (p *Proxy) Pipes() []PipeStats {
+	p.mu.Lock()
+	pipes := append([]*pipeStat(nil), p.pipes...)
+	p.mu.Unlock()
+	t := func(ns int64) time.Time {
+		if ns == 0 {
+			return time.Time{}
+		}
+		return time.Unix(0, ns)
+	}
+	out := make([]PipeStats, len(pipes))
+	for i, s := range pipes {
+		st := s.state.Load()
+		out[i] = PipeStats{Conn: s.conn, Dir: s.dir, Read: s.read.Load(), Written: s.written.Load(),
+			LastRead: t(s.lastRead.Load()), LastWrite: t(s.lastWrite.Load()),
+			State: pipeStates[st>>56], Since: t(st & (1<<56 - 1) << 8)}
+	}
+	return out
 }
 
 // NewProxy listens on loopback and relays each connection to target; the
@@ -123,19 +185,25 @@ func (p *Proxy) accept() {
 		a, b := nc.(*net.TCPConn), tc.(*net.TCPConn)
 		p.mu.Lock()
 		p.conns = append(p.conns, a, b)
+		n := len(p.pipes)/2 + 1
+		up, down := &pipeStat{conn: n, dir: "dialer>target"}, &pipeStat{conn: n, dir: "target>dialer"}
+		up.set(pipeRead)
+		down.set(pipeRead)
+		p.pipes = append(p.pipes, up, down)
 		p.mu.Unlock()
 		if f := linkhook.TraceRelay; f != nil {
 			f(a, b)
 		}
 		var ended atomic.Int32 // both directions ended: close both
-		go p.pipe(b, a, &ended)
-		go p.pipe(a, b, &ended)
+		go p.pipe(b, a, &ended, up)
+		go p.pipe(a, b, &ended, down)
 	}
 }
 
 // pipe relays src to dst. Once holed it parks: it neither reads nor
 // closes anything.
-func (p *Proxy) pipe(dst, src *net.TCPConn, ended *atomic.Int32) {
+func (p *Proxy) pipe(dst, src *net.TCPConn, ended *atomic.Int32, st *pipeStat) {
+	defer st.set(pipeEnded)
 	buf := make([]byte, 16<<10)
 	read := src.Read
 	if d := p.deep.Load(); d > 0 {
@@ -144,13 +212,19 @@ func (p *Proxy) pipe(dst, src *net.TCPConn, ended *atomic.Int32) {
 	var due time.Time // when the bytes relayed so far are due at the rate
 	for {
 		n, err := read(buf)
+		if n > 0 {
+			st.read.Add(int64(n))
+			st.lastRead.Store(time.Now().UnixNano())
+		}
 		select {
 		case <-p.hole:
+			st.set(pipeHoled)
 			<-p.stop
 			return
 		default:
 		}
 		if n > 0 {
+			st.set(pipeHold)
 			if d := p.delay.Load(); d > 0 {
 				time.Sleep(time.Duration(d))
 			}
@@ -169,7 +243,11 @@ func (p *Proxy) pipe(dst, src *net.TCPConn, ended *atomic.Int32) {
 				due = due.Add(time.Duration(n) * time.Second / time.Duration(r))
 				time.Sleep(due.Sub(now))
 			}
-			if _, werr := dst.Write(buf[:n]); werr != nil {
+			st.set(pipeWrite)
+			k, werr := dst.Write(buf[:n])
+			st.written.Add(int64(k))
+			st.lastWrite.Store(time.Now().UnixNano())
+			if werr != nil {
 				err = werr
 			}
 		}
@@ -179,6 +257,7 @@ func (p *Proxy) pipe(dst, src *net.TCPConn, ended *atomic.Int32) {
 			_ = src.Close()
 			_ = dst.Close()
 		}
+		st.set(pipeRead)
 		if err != nil {
 			if ended.Add(1) == 2 {
 				_ = src.Close()

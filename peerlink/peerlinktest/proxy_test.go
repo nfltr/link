@@ -156,3 +156,61 @@ func TestUDPProxyStallDelay(t *testing.T) {
 		t.Fatalf("echo %v after %v with 100 ms each way", ok, d)
 	}
 }
+
+// TestProxyPipes: a target that stops reading shows in Pipes as the
+// dialer's pipe writing since then, bytes held, its last write long ago;
+// the other direction reads, and both end once the connection does.
+func TestProxyPipes(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close() //nolint:errcheck
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			accepted <- c // never read
+		}
+	}()
+	p := peerlinktest.NewProxy(t, ln.Addr().String())
+	c, err := net.Dial("tcp", p.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = c.Write(make([]byte, 64<<20)) }() // more than every buffer on the way holds
+	tc := <-accepted
+	var up, down peerlinktest.PipeStats
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		ps := p.Pipes()
+		if len(ps) != 2 {
+			t.Fatalf("pipes %+v, want both directions of one connection", ps)
+		}
+		up, down = ps[0], ps[1]
+		if up.State == "write" && time.Since(up.Since) > 300*time.Millisecond {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the dialer's pipe never stayed writing: %+v", up)
+		}
+	}
+	if up.Conn != 1 || up.Dir != "dialer>target" || down.Dir != "target>dialer" {
+		t.Fatalf("pipes %+v %+v", up, down)
+	}
+	if up.Read <= up.Written || up.Written == 0 || up.LastRead.IsZero() || time.Since(up.LastWrite) < 300*time.Millisecond {
+		t.Fatalf("a stopped reader's pipe: %+v", up)
+	}
+	if down.State != "read" || down.Read != 0 || !down.LastRead.IsZero() {
+		t.Fatalf("the quiet direction: %+v", down)
+	}
+	_ = c.Close()
+	_ = tc.Close()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		ps := p.Pipes()
+		if ps[0].State == "ended" && ps[1].State == "ended" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pipes did not end: %+v", ps)
+		}
+	}
+}

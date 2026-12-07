@@ -249,7 +249,7 @@ soak-nightly:
 # The soak module builds and vets, its plans replay from their seeds, and
 # the recorded runs' clean hours are reported (soak/results).
 check-soak:
-	cd soak && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -run '^TestPlanReplay$$' . && GOWORK=off go test -count=1 ./cmd/soakhours && GOWORK=off go run ./cmd/soakhours results/*.json
+	cd soak && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -run '^(TestPlanReplay|TestDiagnoseSilent)$$' . && GOWORK=off go test -count=1 ./cmd/soakhours && GOWORK=off go run ./cmd/soakhours results/*.json
 
 CI_WORKFLOW_FILE := .github/workflows/check.yml
 # ci: what the GitHub workflow runs on a push (CI_WORKFLOW_FILE), run here.
