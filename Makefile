@@ -195,6 +195,16 @@ bench:
 		GOWORK=off go test -run '^$$' -bench "$$p" -benchmem -count $(BENCH_COUNT) -timeout 30m . >>"$(BENCH_OUT)" || { cat "$(BENCH_OUT)"; exit 1; }; \
 	done; cat "$(BENCH_OUT)"; echo "bench: $(BENCH_OUT)"
 
+# measure-peerconns (Linux, no root, ~15 min): throughput of 1 and 4
+# parallel 1 GiB transfers, relayed (link on one TCP connection, as the
+# agent link; on 4; on one QUIC connection) and direct (quiclink on one
+# QUIC connection; on 4, Config.Conns) at 50 ms RTT with 0 and 1 % loss
+# under netem
+# (scripts/measure-peerconns.sh; a measurement, not in make ci).
+.PHONY: measure-peerconns
+measure-peerconns:
+	./scripts/measure-peerconns.sh
+
 # bench-ab-quiclink: quiclink's benchmarks AB_BENCH at AB_OLD against
 # AB_NEW (HEAD^ and HEAD: a change of one commit, e.g. a quic-go fork
 # bump), 6 runs each, old and new alternating (scripts/perf.sh ab), into
