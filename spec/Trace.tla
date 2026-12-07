@@ -62,7 +62,7 @@ LateAcceptSend(p, s) ==
     /\ LateAccept(p, s)
     /\ ss' = [ss EXCEPT ![p][s].acc = TRUE]
     /\ Send(p, Frame("accept", s, 0))
-    /\ UNCHANGED <<cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 \* LateClose: Session.Close, Reset or CloseWrite of a session the peer's
 \* reset or both halves' CLOSEs ended here: its frame goes (Conn.sendClose
@@ -74,7 +74,7 @@ CutAborted(p, s) == ss[p][s].code = DDL /\ ~cr[p][s].on /\ ss[p][s].closing = 0 
 LateClose(p, s, code) ==
     /\ LateAbort(p, s) \/ CutAborted(p, s)
     /\ SendClose(p, s, code)
-    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 \* LateAcquire: a Write after the connection's end cut its session (Down)
 \* takes credit (Session.acquire looks at the session's own close only,
@@ -84,7 +84,7 @@ LateAcquire(p, s, n) ==
     /\ cr[p][s].on /\ n > 0 /\ cr[p][s].n >= n
     /\ cr' = [cr EXCEPT ![p][s].n = @ - n]
     /\ pend' = [pend EXCEPT ![p][s] = n]
-    /\ UNCHANGED <<out, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 \* LateRefusal: Mux.refuse of a session the peer opened whose whole CLOSE
 \* (or reset) the receive loop read first, ending it here: its Forget
@@ -105,7 +105,7 @@ Lines(p, ev, t) == Cardinality({i \in 1..(l - 1) : Log[i].side = p /\ Log[i].ev 
 PongAgain(p) ==
     /\ pong[p] = 0 /\ Lines(p, "Pong", "") < Lines(p, "Recv", "ping")
     /\ Send(p, Frame("pong", NoSid, 0))
-    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 \* LateWait: a Write's check passed under wmu (Conn.sendData), then the
 \* receive loop, which does not take wmu, read the peer's ABORT and dropped
@@ -114,7 +114,7 @@ PongAgain(p) ==
 LateWait(p, s) ==
     /\ pend[p][s] > 0 /\ wt[p][s] = "no" /\ ~cr[p][s].on /\ ss[p][s].st = "gone"
     /\ wt' = [wt EXCEPT ![p][s] = "data"]
-    /\ UNCHANGED <<out, cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err>>
 \* CutAbortClosing: Session.Abort (a joint's AbortWith) of a session the
 \* drain deadline's cut aborted (its ABORT buffered: code DDL), answered
@@ -124,7 +124,7 @@ LateWait(p, s) ==
 CutAbortClosing(p, s) ==
     /\ ss[p][s].st = "open" /\ ss[p][s].closing = 0 /\ ss[p][s].code = DDL /\ ~cr[p][s].on
     /\ ss' = [ss EXCEPT ![p][s].closing = ABT + 1, ![p][s].own = Own(p, s, ABT)]
-    /\ UNCHANGED <<out, cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, cr, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 \* Session.Write calls at once (the Write/Write pair, spec/README.md
@@ -140,19 +140,19 @@ AcquireMore(p, s, n) ==
     /\ cr[p][s].on /\ n > 0 /\ cr[p][s].n >= n
     /\ cr' = [cr EXCEPT ![p][s].n = @ - n]
     /\ more' = [more EXCEPT ![p][s] = Append(@, n)]
-    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
 SendMore(p, s, n) ==
     /\ \E i \in DOMAIN more[p][s] : more[p][s][i] = n /\ more' = [more EXCEPT ![p][s] = Remove(@, i)]
     /\ wt[p][s] = "no" /\ DataOK(p, s)
     /\ Send(p, Frame("data", s, n))
     /\ sent' = [sent EXCEPT ![p][s] = @ + (IF CanSend(p) THEN n ELSE 0)]
-    /\ UNCHANGED <<cr, ss, pend, gpend, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<cr, ss, pend, gpend, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
 RefundMore(p, s, n) ==
     /\ \E i \in DOMAIN more[p][s] : more[p][s][i] = n /\ more' = [more EXCEPT ![p][s] = Remove(@, i)]
     /\ cr' = IF cr[p][s].on THEN [cr EXCEPT ![p][s].n = @ + n] ELSE cr
-    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt, cut>>
 \* A further Write waiting for its turn (frameWaitLocked's turns: its
 \* session's frame, an earlier Write's, already in the buffer while
@@ -164,7 +164,7 @@ WaitMore(p, s) ==
         /\ pend' = [pend EXCEPT ![p][s] = more[p][s][i]]
         /\ more' = [more EXCEPT ![p][s] = Remove(@, i)]
     /\ wt' = [wt EXCEPT ![p][s] = "data"]
-    /\ UNCHANGED <<out, cr, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+    /\ UNCHANGED <<out, cr, ss, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, cut>>
 MoreStep ==
     CASE E.ev = "Acquire" -> AcquireMore(P, S, E.n) /\ cr'[P][S].n = E.credit
