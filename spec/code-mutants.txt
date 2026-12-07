@@ -81,14 +81,14 @@ new 		_ = id // before its ABORT ends its credit (writeErr)
 mutant goaway-not-going Trace.tla:GoAway
 run ^(TestGoAwayDrainKeepsTails|TestMuxV2GoAway)$
 file conn.go
-old 	c.goingAway.Store(true)\n\tb := binary
-new 	b := binary
+old 	c.goingAway.Store(true)\n\tga := c.sentGA.Load()
+new 	ga := c.sentGA.Load()
 
 mutant recv-goaway-not-going Trace.tla:Recv
 run ^(TestMuxV2GoAway|TestOpenParkedPastPeerGoAwayIsNotSent)$
 file conn.go
-old 			c.goingAway.Store(true)\n\t\t\ttraceEv(c.credit.tr, traceEvent{ev: "Recv", t: "goaway"})\n\t\t\tc.wmu.Unlock()\n\t\t} else {\n\t\t\tc.goingAway.Store(true)\n\t\t}
-new 			traceEv(c.credit.tr, traceEvent{ev: "Recv", t: "goaway"})\n\t\t\tc.wmu.Unlock()\n\t\t}
+old 			c.goingAway.Store(true)\n\t\t\ttraceEv(c.credit.tr, traceEvent{ev: "Recv", t: "goaway", n: int(ga.Reason)})\n\t\t\tc.wmu.Unlock()\n\t\t} else {\n\t\t\tc.goingAway.Store(true)\n\t\t}
+new 			traceEv(c.credit.tr, traceEvent{ev: "Recv", t: "goaway", n: int(ga.Reason)})\n\t\t\tc.wmu.Unlock()\n\t\t}
 
 mutant pong-no-drained Trace.tla:Recv
 run ^(TestPingBeforeGoAwayIsNotTheBarrier|TestGoAwayDrainKeepsTails)$

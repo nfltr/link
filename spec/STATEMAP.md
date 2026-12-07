@@ -42,6 +42,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Conn.muteEndAck` | field | `EndAckLeg.tla`: RMute |
 | `link.Conn.nc` | field | none: underlying net conn transport |
 | `link.Conn.peerFeatures` | field | `Link.tla`: Chain |
+| `link.Conn.peerGA` | field | `Link.tla`: gaWhy |
 | `link.Conn.peerGoAway` | field | `Link.tla`: peerGA |
 | `link.Conn.peerGoAwayOnce` | field | none: once guard for channel close |
 | `link.Conn.peerMaxSessions` | field | `Link.tla`: MaxSess |
@@ -57,6 +58,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Conn.rx` | field | none: stats counter |
 | `link.Conn.rxAt` | field | `Liveness.tla`: rx |
 | `link.Conn.serving` | field | none: write ticket queue order |
+| `link.Conn.sentGA` | field | `Link.tla`: gaWhy |
 | `link.Conn.smu` | field | none: a lock, no protocol state |
 | `link.Conn.spare` | field | none: waiter reuse pool |
 | `link.Conn.syncs` | field | `Join.tla`: d0 |
