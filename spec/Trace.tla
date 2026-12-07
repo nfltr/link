@@ -106,6 +106,15 @@ PongAgain(p) ==
     /\ Send(p, Frame("pong", NoSid, 0))
     /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
+\* LateWait: a Write's check passed under wmu (Conn.sendData), then the
+\* receive loop, which does not take wmu, read the peer's ABORT and dropped
+\* the session, then the Write's wait was logged; its recheck fails before
+\* any frame (Refund) (C18, as C12 b).
+LateWait(p, s) ==
+    /\ pend[p][s] > 0 /\ wt[p][s] = "no" /\ ~cr[p][s].on /\ ss[p][s].st = "gone"
+    /\ wt' = [wt EXCEPT ![p][s] = "data"]
+    /\ UNCHANGED <<out, cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err>>
 \* CutAbortClosing: Session.Abort (a joint's AbortWith) of a session the
 \* drain deadline's cut aborted (its ABORT buffered: code DDL), answered
 \* (CutAborted: unanswered): the cut forgot the credit, so Closing's ABT
@@ -188,7 +197,7 @@ LinkStep ==
       [] E.ev = "OpenRefused" -> OpenRefused(P, S)
       [] E.ev = "Accept" -> IF LateAccept(P, S) THEN LateAcceptSend(P, S) ELSE Accept(P, S)
       [] E.ev = "Acquire" -> (Acquire(P, S, E.n) \/ LateAcquire(P, S, E.n)) /\ cr'[P][S].n = E.credit
-      [] E.ev = "SendWait" -> SendCheck(P, S)
+      [] E.ev = "SendWait" -> SendCheck(P, S) \/ LateWait(P, S)
       [] E.ev = "SendData" -> pend[P][S] = E.n /\ IF wt[P][S] = "data" THEN SendBuffer(P, S) ELSE SendData(P, S)
       [] E.ev = "Refund" -> pend[P][S] = E.n /\ Refund(P, S) /\ (E.credit >= 0 => cr'[P][S].n = E.credit)
       \* A refusal (code 4): the answer taken (RefuseMark, not logged), its ABORT forgets.
@@ -205,7 +214,10 @@ LinkStep ==
                                       ELSE ss[P][S].closing = ABT + 1 /\ End(P, S)
       \* A joint's Abort of a session already gone here (LateAbort).
       \* A Close or Reset of a session already gone here (LateClose).
-      [] E.ev = "Forget" /\ E.n \notin {4, DDL} -> IF LateAbort(P, S) THEN LateAbortForget(P, S)
+      \* A second end's forget (Session.nack's reset after an Abort) while the
+      \* first's frame failed on the closed connection: nothing goes (C18).
+      [] E.ev = "Forget" /\ E.n \notin {4, DDL} -> IF closed[P] /\ ss[P][S].closing # 0 THEN UNCHANGED vars
+                                                ELSE IF LateAbort(P, S) THEN LateAbortForget(P, S)
                                                 ELSE IF CutAborted(P, S) THEN UNCHANGED vars
                                                 ELSE IF E.n = ABT /\ ss[P][S].code = DDL /\ ~cr[P][S].on THEN CutAbortClosing(P, S)
                                                 ELSE Closing(P, S, E.n)

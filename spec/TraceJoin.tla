@@ -40,7 +40,9 @@ Step ==
       [] E.ev = "CloseWrite" -> CloseWrite
       \* the peer's FIN read: held while the sync waits (n = 1), else passed on
       [] E.ev = "Fin" -> toR # <<>> /\ Head(toR) = "fin" /\ RRecv /\ ((E.n = 1) = (d1' = "held"))
-      [] E.ev = "Synced" -> toR # <<>> /\ Head(toR) = "pong" /\ RRecv /\ ackw' = (E.n = 1)
+      \* the receipt after the client's Lost (C18): it ends nothing more
+      [] E.ev = "Synced" -> IF cend = "reset" THEN UNCHANGED vars /\ ackw' = ackw
+                            ELSE toR # <<>> /\ Head(toR) = "pong" /\ RRecv /\ ackw' = (E.n = 1)
       [] E.ev = "Finish" -> Finish
       [] E.ev = "Lost" -> Lost \/ AckLost
       [] OTHER -> Print(<<"unknown event", E>>, FALSE)
