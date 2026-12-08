@@ -755,6 +755,9 @@ func (j *joint) sync(src, dst net.Conn, ds endSyncer) {
 			}
 		}
 		j.unhold(err == nil, false)
+		if h := linkhook.Joint.Load(); h != nil {
+			(*h)("synced", src)
+		}
 		j.finish()
 	}()
 }
