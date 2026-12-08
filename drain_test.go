@@ -695,3 +695,56 @@ func TestOpenRacingThePeersDrainFailsGoAway(t *testing.T) {
 		t.Fatalf("Open racing the peer's drain: %v, want ErrGoAway", err)
 	}
 }
+
+// TestLeavingConnectionWaitsForAHeldEndAck: a join (HoldEndAck) passes
+// the far end's END on before the far end's ENDACK of the opener's END
+// comes back; the opener takes that END and acknowledges it, so the
+// session ended here and no ENDACK of this side's is awaited. A leaving
+// connection closed then lost the held ENDACK: the opener's
+// CloseWriteSync failed though every byte arrived (a relayed pipe
+// across a replica's drain exited as reset with the whole stream back). It closes
+// once the held ENDACK went (mutant leave-ignores-held-ack).
+func TestLeavingConnectionWaitsForAHeldEndAck(t *testing.T) {
+	for i := range 50 {
+		accepted := make(chan *Session, 1)
+		dm, lm := v2muxPair(t, func(_ []byte, s *Session) { s.HoldEndAck(); accepted <- s }, v2cfg, v2cfg)
+		o, err := openV2(dm, "x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := o.Write([]byte("tail")); err != nil {
+			t.Fatal(err)
+		}
+		synced := make(chan error, 1)
+		go func() { synced <- o.CloseWriteSync() }()
+		s := <-accepted
+		if b, err := io.ReadAll(s); err != nil || string(b) != "tail" { // the opener's END taken, its ENDACK held
+			t.Fatalf("read %q, %v", b, err)
+		}
+		drained := make(chan error, 1)
+		go func() { drained <- lm.Drain(context.Background()) }()
+		waitUntil(t, func() bool { return closed(lm.c.drained) }) // the peer read the GOAWAY
+		if err := s.CloseWrite(); err != nil {                    // the far end's END passed on: the session ended here
+			t.Fatal(err)
+		}
+		if b, err := io.ReadAll(o); err != nil || len(b) != 0 { // the opener's ENDACK of it goes
+			t.Fatalf("the opener's read: %q, %v", b, err)
+		}
+		waitUntil(t, func() bool { return lm.Sessions() == 0 })
+		select {
+		case <-lm.c.Done():
+			t.Fatalf("round %d: the leaving connection closed with a held ENDACK owed", i)
+		case err := <-synced:
+			t.Fatalf("round %d: CloseWriteSync returned %v before the held ENDACK went", i, err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		s.AckEnd() // the far end's ENDACK came back: the join passes it on
+		if err := <-synced; err != nil {
+			t.Fatalf("round %d: CloseWriteSync: %v", i, err)
+		}
+		if err := <-drained; err != nil {
+			t.Fatalf("Drain: %v", err)
+		}
+		_ = dm.Close()
+	}
+}

@@ -52,6 +52,7 @@ type Mux struct {
 	mu   sync.Mutex
 	sess map[string]*Session
 	acks map[string]*ackWait // half closes awaiting their ENDACK (FeatureEndAck)
+	owed int                 // dropped sessions whose held ENDACK has not gone (Session.owe)
 	done bool                // Serve returned: no more sessions
 	// leaving: this side sent GOAWAY; the connection closes once its last
 	// session ended and the peer read the GOAWAY (Conn.Drained).
@@ -199,6 +200,7 @@ func (m *Mux) add(sid string, header []byte, c Chain, accepter bool) (*Session, 
 // drop forgets s: its writes and pending credit waits fail, its reads
 // return what is queued, then io.EOF.
 func (m *Mux) drop(s *Session) {
+	s.owe()
 	m.mu.Lock()
 	if m.sess[s.id] == s {
 		delete(m.sess, s.id)
@@ -216,7 +218,7 @@ func (m *Mux) drop(s *Session) {
 // peer read the GOAWAY, after the frames buffered for it went out.
 func (m *Mux) leave() {
 	m.mu.Lock()
-	last := m.leaving && !m.left && len(m.sess) == 0 && len(m.acks) == 0 && closed(m.c.drained)
+	last := m.leaving && !m.left && len(m.sess) == 0 && len(m.acks) == 0 && m.owed == 0 && closed(m.c.drained)
 	if last {
 		// a Sync's pong still to come (CloseWriteSync's: the session ended
 		// with its CLOSE): the peer's close would lose it (spec/Join.tla
@@ -693,6 +695,7 @@ type Session struct {
 	heldAck    atomic.Bool             // HoldEndAck: a join sends the ENDACK (AckEnd)
 	ackMu      sync.Mutex              // the ENDACK goes once, before any close after it
 	acked      bool                    // the ENDACK went (ackMu)
+	owed       bool                    // counted in Mux.owed (ackMu)
 	ack        atomic.Pointer[ackWait] // this side's half close's wait for the peer's ENDACK
 	peerHalf   atomic.Bool             // the peer closed its write side
 	wrote      atomic.Bool             // a byte of this side was sent (emptyEnd)
