@@ -59,3 +59,39 @@ func TestEndAckTraceOneFileThroughAProxy(t *testing.T) {
 		t.Fatalf("the trace holds one end's lines only:\n%s", f)
 	}
 }
+
+// TestEndAckTraceNoAnswerAfterTheCut: the peer's 'E' handed to a session
+// whose wait the connection's end already ended is no SRecv: S's wait
+// returned the cut's error, and "SRecv eack" before "Cut" "SRet err" is
+// no behaviour of spec/EndAckLeg.tla (TestChainMiddleHopFaultsMixed's
+// rejected trace, spec/traces/endackleg-eack-then-cut.ndjson).
+func TestEndAckTraceNoAnswerAfterTheCut(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LINKTRACE_ENDACK", dir)
+	pc := listenUDP(t)
+	b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: link.LivenessFast})
+	a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", pc.LocalAddr().String(), endAckProtos...), Liveness: link.LivenessFast})
+	acc := make(chan peerlink.Session, 1)
+	go func() { _ = b.Serve(func(_ string, _ []byte, s peerlink.Session) { acc <- s }) }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = a.Drain(ctx)
+		_ = b.Drain(ctx)
+	})
+	s, _ := openSent(t, a, acc, "x")
+	quiclink.EndAnswerAfterCutForTest(s)
+	files, err := filepath.Glob(filepath.Join(dir, "*.ndjson"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		f, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(f), `"SRecv"`) {
+			t.Fatalf("an answer after the wait ended was logged:\n%s", f)
+		}
+	}
+}

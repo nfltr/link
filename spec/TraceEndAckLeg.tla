@@ -16,7 +16,8 @@
 (* observation, no step: what S's wait returned must be the model's ret,   *)
 (* or "err" once S's own side ended the session while it waited (SGone:   *)
 (* its Close or Reset, no step of the leg). The trace is accepted when TLC *)
-(* reaches its end: TraceUnfinished violated.                              *)
+(* reaches its end: TraceUnfinished violated. R's lines after S's Cut     *)
+(* are no step (LateR).                                                    *)
 EXTENDS TraceLog, EndAckLeg, TLC
 
 VARIABLES l, gone
@@ -37,9 +38,16 @@ Other == (E.ev \in SEvents /\ E.by # SBy) \/ (E.ev \in REvents /\ E.by = SBy)
 
 Env == SWrite \/ RRecv \/ RRead \/ SReset
 
+\* R's line after the cut S saw: each end learns the connection's end on
+\* its own (a partition: its idle timeout), and what R sends then is lost
+\* (Cut emptied back): no step (TestChainMiddleHopFaultsMixed, a joint's
+\* held 'E' after S's Cut).
+LateR == cut /\ E.ev \in REvents
+
 Step ==
     \/ Other /\ UNCHANGED vars
-    \/ Mine /\
+    \/ Mine /\ LateR /\ UNCHANGED vars
+    \/ Mine /\ ~LateR /\
        CASE E.ev = "SClose" -> SClose /\ ("w" \in DOMAIN E => ((E.w = "0") = (sw = 0)))
          [] E.ev = "SRet" -> UNCHANGED vars /\ (ret = E.r \/ (gone /\ E.r = "err"))
          [] E.ev = "SGone" -> UNCHANGED vars /\ ret = "wait"

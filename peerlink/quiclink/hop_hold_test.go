@@ -224,6 +224,7 @@ func testJoinHoldsOntoAConcurrentQuicApp(t *testing.T, wrap func(*link.Session) 
 	release := func() { rel.Do(func() { close(open) }) }
 	f := func(ev string, src net.Conn) {
 		switch {
+		case ev == "synced": // not this gate's
 		case ev == "held":
 			h.Do(func() { close(held) })
 		case src == net.Conn(in):

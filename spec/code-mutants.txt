@@ -928,7 +928,7 @@ mutant eal-cut-drops-end-recheck TraceEndAckLeg.tla:Cut
 dir peerlink/quiclink
 run ^TestEndAckAnswerBeforeCutWins$
 file endack.go
-old \t\t\tselect {\n\t\t\tcase <-s.ends.end: // read before the connection's end (ErrTruth)\n\t\t\t\treturn s.waitAnswer()\n\t\t\tdefault:\n\t\t\t}\n
+old \t\t\tif !s.endDone(net.ErrClosed, "") { // read before the connection's end (ErrTruth)\n\t\t\t\treturn s.waitAnswer()\n\t\t\t}\n
 new 
 
 mutant eal-rclose-ignores-reset TraceEndAckLeg.tla:RClose
@@ -984,7 +984,7 @@ mutant eal-sgone-wait-outlives-session TraceEndAckLeg.tla:SGone
 dir peerlink/quiclink
 run ^TestEndAckOwnResetEndsTheWait$
 file endack.go
-old 	s.endDone(net.ErrClosed) // a wait in flight ends with the session
+old 	s.endDone(net.ErrClosed, "") // a wait in flight ends with the session
 
 new 
 
@@ -1006,8 +1006,8 @@ mutant eal-srecv-after-flipped TraceEndAckLeg.tla:SRecv
 dir peerlink/quiclink
 run ^(TestEndAckEmptyStreamAfterThePeersWholeClose|TestEndAckEmptyStreamPeerResetFails)$
 file endack.go
-old \t\t\tcase after:\n
-new \t\t\tcase !after:\n
+old \tcase after:\n
+new \tcase !after:\n
 
 mutant eal-sret-endErr-wrote-flipped TraceEndAckLeg.tla:SRet
 dir peerlink/quiclink

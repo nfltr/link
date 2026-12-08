@@ -51,6 +51,24 @@ func TestJoinCrossingHalfClosesEnd(t *testing.T) {
 			visitor, vRelay := tcpPair(t)
 			target, tAgent := tcpPair(t)
 			t.Cleanup(peerlink.TraceHopHold(t.Name(), tAgent, vRelay)) // -tags linktrace: spec/TraceHopHold.tla
+			// sequential: the visitor's FIN reaches the agent's joint only
+			// once its sync of the target's end ended (the hook's "synced"):
+			// the joint holds nothing then (mutant hh-synced-stays-syncing
+			// held it for ever, on every run, not on some interleavings).
+			synced, held := make(chan struct{}), make(chan struct{})
+			if !tc.crossing {
+				var once, hOnce sync.Once
+				f := func(ev string, src net.Conn) {
+					switch {
+					case ev == "synced" && src == net.Conn(tAgent):
+						once.Do(func() { close(synced) })
+					case ev == "held": // the relay's joint syncs nothing: the agent's
+						hOnce.Do(func() { close(held) })
+					}
+				}
+				linkhook.Joint.Store(&f)
+				t.Cleanup(func() { linkhook.Joint.Store(nil) })
+			}
 			rJoin := make(chan error, 1)
 			go func() {
 				c, _, err := link.Server(ctx, slowConn{ln}, link.Config{Auth: link.NoAuth, Hop: true})
@@ -98,11 +116,22 @@ func TestJoinCrossingHalfClosesEnd(t *testing.T) {
 				if err := wait(t, vEnd, "visitor's EOF"); err != nil {
 					t.Fatalf("visitor: %v", err)
 				}
+				select {
+				case <-synced:
+				case <-time.After(90 * time.Second):
+					t.Fatal("the agent's joint's sync: hang")
+				}
 			}
 			if err := visitor.CloseWrite(); err != nil {
 				t.Fatal(err)
 			}
 			tEnd := readEnd(target)
+			select {
+			case <-held:
+				t.Fatal("the agent's joint held the visitor's end after its sync ended (spec/HopHold.tla Synced)")
+			case err := <-tEnd:
+				tEnd <- err
+			}
 			if tc.crossing {
 				if err := wait(t, vEnd, "visitor's EOF"); err != nil {
 					t.Fatalf("visitor: %v after %v", err, time.Since(start))
@@ -321,6 +350,7 @@ func gateJoints(t *testing.T, app, via net.Conn) *jointGate {
 	var first, h, u sync.Once
 	f := func(ev string, src net.Conn) {
 		switch {
+		case ev == "synced": // not this gate's
 		case ev == "held":
 			h.Do(func() { close(g.held) })
 		case src == app:

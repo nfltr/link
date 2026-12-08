@@ -96,19 +96,27 @@ func (s *Session) untrack() {
 	if !s.c.endack {
 		return
 	}
-	s.endDone(net.ErrClosed) // a wait in flight ends with the session
+	s.endDone(net.ErrClosed, "") // a wait in flight ends with the session
 	e := &s.c.ec
 	e.mu.Lock()
 	delete(e.byID, s.stream.StreamID())
 	e.mu.Unlock()
 }
 
-// endDone ends this side's wait once: nil at the peer's 'E'.
-func (s *Session) endDone(err error) {
+// endDone ends this side's wait once: nil at the peer's 'E'; recv names
+// that answer in a trace (SRecv), logged only by the call that ended the
+// wait: an answer after the connection's end ended it is no step. It
+// reports whether this call ended it.
+func (s *Session) endDone(err error, recv string) (ended bool) {
 	s.ends.eOnce.Do(func() {
+		ended = true
+		if traceOn && recv != "" {
+			traceEA(s, "SRecv", "t", recv)
+		}
 		s.ends.endErr = err
 		close(s.ends.end)
 	})
+	return ended
 }
 
 // readEOF: Read returned io.EOF, the peer's FIN after every byte: the
@@ -275,10 +283,8 @@ func (s *Session) waitEnd(received func()) (err error) {
 		case <-s.ends.end:
 			return s.waitAnswer()
 		case <-s.c.q.Context().Done():
-			select {
-			case <-s.ends.end: // read before the connection's end (ErrTruth)
+			if !s.endDone(net.ErrClosed, "") { // read before the connection's end (ErrTruth)
 				return s.waitAnswer()
-			default:
 			}
 			if traceOn {
 				traceEA(s, "Cut")
@@ -415,19 +421,22 @@ func (c *conn) control() {
 			if s == nil {
 				continue
 			}
-			if traceOn && b != ctlReceipt {
-				traceEA(s, "SRecv", "t", map[byte]string{ctlEndAck: "eack", ctlAbort: map[bool]string{true: "close", false: "abort"}[after]}[b])
-			}
-			switch {
-			case b == ctlReceipt:
-				s.ends.rOnce.Do(func() { close(s.ends.rcv) })
-			case b == ctlEndAck:
-				s.endDone(nil)
-			case after:
-				s.endDone(errClosedClean)
-			default:
-				s.endDone(link.ErrReset)
-			}
+			s.takeAnswer(b, after)
 		}
+	}
+}
+
+// takeAnswer is the peer's 'R', 'E' or 'A' (after 'C' when after) for s,
+// read on the control stream.
+func (s *Session) takeAnswer(b byte, after bool) {
+	switch {
+	case b == ctlReceipt:
+		s.ends.rOnce.Do(func() { close(s.ends.rcv) })
+	case b == ctlEndAck:
+		s.endDone(nil, "eack")
+	case after:
+		s.endDone(errClosedClean, "close")
+	default:
+		s.endDone(link.ErrReset, "abort")
 	}
 }
