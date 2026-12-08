@@ -1006,8 +1006,8 @@ mutant eal-srecv-after-flipped TraceEndAckLeg.tla:SRecv
 dir peerlink/quiclink
 run ^(TestEndAckEmptyStreamAfterThePeersWholeClose|TestEndAckEmptyStreamPeerResetFails)$
 file endack.go
-old \t\t\tcase after:\n
-new \t\t\tcase !after:\n
+old \tcase after:\n
+new \tcase !after:\n
 
 mutant eal-sret-endErr-wrote-flipped TraceEndAckLeg.tla:SRet
 dir peerlink/quiclink
