@@ -100,6 +100,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Mux.cutting` | field | `Link.tla`: cut |
 | `link.Mux.done` | field | `Link.tla`: down |
 | `link.Mux.ids` | field | `Link.tla`: Owner |
+| `link.Mux.owed` | field | `HopHold.tla`: Leave, told |
 | `link.Mux.leaving` | field | `Link.tla`: sentGA, LeaveWhenDrained |
 | `link.Mux.left` | field | `Link.tla`: Leave |
 | `link.Mux.mu` | field | none: a lock, no protocol state |
@@ -125,6 +126,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Session.ack` | field | `EndAckLeg.tla`: ret |
 | `link.Session.ackMu` | field | none: a lock, no protocol state |
 | `link.Session.acked` | field | `EndAckLeg.tla`: eackSent |
+| `link.Session.owed` | field | `HopHold.tla`: Leave, told |
 | `link.Session.ans` | field | `Link.tla`: Answered, Refusing |
 | `link.Session.ansOnce` | field | none: once guard |
 | `link.Session.answered` | field | `Link.tla`: Answered |

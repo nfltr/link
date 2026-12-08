@@ -1047,3 +1047,9 @@ env TraceAutoWindow.tla:Send quic-go's qlog: data sent, not this repository's co
 env TraceAutoWindow.tla:Data quic-go's qlog: data received, not this repository's code
 env TraceAutoWindow.tla:Update quic-go's qlog: a window update, not this repository's code
 env TraceAutoWindow.tla:Hear quic-go's qlog: the peer's update heard, not this repository's code
+
+mutant leave-ignores-held-ack HopHold.tla:Leave
+run ^TestLeavingConnectionWaitsForAHeldEndAck$
+file mux.go
+old len(m.acks) == 0 && m.owed == 0 && closed(m.c.drained)
+new len(m.acks) == 0 && closed(m.c.drained)

@@ -133,17 +133,24 @@ func (s *Session) AckEnd() {
 	if s.m.c.muteEndAck {
 		return
 	}
-	if !s.peerHalf.Load() || s.err.Load() != nil || !s.m.c.endAcks() {
+	if !s.peerHalf.Load() || !s.m.c.endAcks() {
 		return
 	}
 	s.ackMu.Lock()
-	defer s.ackMu.Unlock()
 	if s.acked {
+		s.ackMu.Unlock()
 		return
 	}
-	s.acked = true
-	if s.m.c.sendEndAck(s.id) == nil {
-		_ = s.m.c.flush()
+	if s.err.Load() == nil {
+		s.acked = true
+		if s.m.c.sendEndAck(s.id) == nil {
+			_ = s.m.c.flush()
+		}
+	}
+	paid := s.paid() // sent, or failed: none goes
+	s.ackMu.Unlock()
+	if paid {
+		s.m.leave()
 	}
 }
 
@@ -258,13 +265,52 @@ func (s *Session) nack() bool {
 // ENDACK, unless the end was acknowledged (or refused) already.
 func (s *Session) sendNack() bool {
 	s.ackMu.Lock()
-	defer s.ackMu.Unlock()
 	if s.acked {
+		s.ackMu.Unlock()
 		return false
 	}
 	s.acked = true
 	if s.m.c.sendResetFrame(s.id) == nil {
 		_ = s.m.c.flush()
 	}
+	paid := s.paid()
+	s.ackMu.Unlock()
+	if paid {
+		s.m.leave()
+	}
+	return true
+}
+
+// owe counts s, as it is dropped, while its ENDACK is held (HoldEndAck: a
+// join passes it on once its onward peer acknowledged) and not yet sent:
+// a leaving connection closes only once it went (AckEnd) or never will
+// (sendNack), never with it lost (Mux.leave; spec/HopHold.tla DrainR,
+// TestLeavingConnectionWaitsForAHeldEndAck).
+func (s *Session) owe() {
+	if !s.heldAck.Load() || !s.peerHalf.Load() || !s.finSent.Load() || s.err.Load() != nil ||
+		!s.m.c.endAcks() || s.m.c.muteEndAck {
+		return
+	}
+	s.ackMu.Lock()
+	defer s.ackMu.Unlock()
+	if s.acked || s.owed {
+		return
+	}
+	s.owed = true
+	s.m.mu.Lock()
+	s.m.owed++
+	s.m.mu.Unlock()
+}
+
+// paid ends owe's count (ackMu held, after the frame was buffered): true
+// when it did, and the caller lets a leaving connection close (Mux.leave).
+func (s *Session) paid() bool {
+	if !s.owed {
+		return false
+	}
+	s.owed = false
+	s.m.mu.Lock()
+	s.m.owed--
+	s.m.mu.Unlock()
 	return true
 }

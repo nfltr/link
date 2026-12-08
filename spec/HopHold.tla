@@ -60,6 +60,16 @@
 (* waits for no exit end onto the app, whose acknowledgement is the app's  *)
 (* read (mutant hold-app-fin: a sequential app's FIN held until its own   *)
 (* read, which waits for that FIN's CloseWriteSync: NoStuck).              *)
+(*                                                                          *)
+(* DrainR (HopHoldDrain.cfg, 2026-12-08): R's app conn is a link           *)
+(* session (nfltr pipe, a ConcApp) whose connection R's side drains (a      *)
+(* replica's SIGTERM: GOAWAY). The connection leaves (Mux.leave: closes)    *)
+(* once the session ended at R's Mux (V's FIN read, up passed and its       *)
+(* ENDACK back from V) and no ENDACK is owed: R's ENDACK of V's own end,    *)
+(* which R holds until G's comes (HoldEndAck, Tell), may still be to go.    *)
+(* The code before closed without it (mutant leave-ignores-held-ack): V's  *)
+(* CloseWriteSync read the connection's end, a reset, with every byte      *)
+(* delivered (a relayed pipe across a replica's drain: exit 6).            *)
 EXTENDS Naturals, Sequences
 
 CONSTANTS
@@ -90,6 +100,9 @@ CONSTANTS
              \* once the app's own CloseWriteSync returned
     , ConcApp \* the joints whose app conn is a QUIC far end whose app reads
               \* while its own CloseWriteSync waits (acknowledged at its read too)
+    , DrainR  \* R's app conn (a link session, R in ConcApp) is on a connection
+              \* R's side may drain; mutant "leave-ignores-held-ack": it
+              \* leaves with R's ENDACK of V's end still held
 
 Dirs == {"up", "down"}
 Joints == {"G", "R"}
@@ -119,10 +132,14 @@ VARIABLES
               \* that app's own FIN was on the wire, not yet at the next hop's Mux
     heldEver, \* history: an end was held
     appClosed, \* [Joints -> BOOLEAN]: the joint closed its app's conn whole
-    closedEarly \* history: a joint closed its app's conn before the app's
+    closedEarly, \* history: a joint closed its app's conn before the app's
                 \* own end was acknowledged (a link app's wait: a reset)
+    dr,       \* DrainR: R's side drains its app's connection (GOAWAY)
+    left,     \* that connection left (Mux.leave closed it)
+    ackLost   \* history: it left with R's ENDACK of V's end not yet told
 
-vars == <<st, rcvd, acked, told, inRcv, syncing, g2r, r2g, early, heldEver, appClosed, closedEarly>>
+dv == <<dr, left, ackLost>>
+vars == <<st, rcvd, acked, told, inRcv, syncing, g2r, r2g, early, heldEver, appClosed, closedEarly, dv>>
 
 Init ==
     /\ st = [d \in Dirs |-> "open"] /\ rcvd = [d \in Dirs |-> FALSE]
@@ -130,6 +147,7 @@ Init ==
     /\ told = [d \in Dirs |-> FALSE] /\ inRcv = [j \in Joints |-> FALSE]
     /\ g2r = <<>> /\ r2g = <<>> /\ early = FALSE /\ heldEver = FALSE
     /\ appClosed = [j \in Joints |-> FALSE] /\ closedEarly = FALSE
+    /\ dr = FALSE /\ left = FALSE /\ ackLost = FALSE
 
 \* The direction joint j's app ends (it enters the session at j).
 AppDir(j) == IF j = "G" THEN "up" ELSE "down"
@@ -147,6 +165,7 @@ HoldFin(d) ==
     /\ st[d] = "open" /\ Mutant = "hold-app-fin" /\ st[Other(d)] = "passing"
     /\ st' = [st EXCEPT ![d] = "fheld"]
     /\ UNCHANGED <<rcvd, acked, told, inRcv, syncing, g2r, r2g, early, heldEver, appClosed, closedEarly>>
+    /\ UNCHANGED dv
 
 \* An app half-closes: its joint passes the FIN on and syncs.
 AppFin(d) ==
@@ -156,6 +175,7 @@ AppFin(d) ==
     /\ syncing' = [syncing EXCEPT ![Entry(d)] = TRUE]
     /\ SendFrom(Entry(d), <<"fin", d>>)
     /\ UNCHANGED <<rcvd, acked, told, inRcv, early, heldEver, appClosed, closedEarly>>
+    /\ UNCHANGED dv
 
 \* The end passes to the exit app (its kernel takes the FIN) and the exit
 \* joint sends the ENDACK (unless the mutant sent it at receipt).
@@ -190,6 +210,7 @@ Recv(j) ==
                /\ syncing' = [syncing EXCEPT ![j] = FALSE]
                /\ (IF j = "G" THEN UNCHANGED g2r ELSE UNCHANGED r2g)
                /\ UNCHANGED <<st, rcvd, told, inRcv, early, heldEver, appClosed, closedEarly>>
+       /\ UNCHANGED dv
 
 \* Mutant close-at-end: passing d to its app, the exit joint, whose own
 \* app's FIN went on (its session ended: both halves), closes the app's
@@ -210,6 +231,7 @@ ExitEnd(d) ==
        ELSE /\ Pass(d) /\ UNCHANGED heldEver /\ CloseAtEnd(d)
             /\ IF Mutant = "ack-on-receipt" \/ Exit(d) \in QuicApp THEN UNCHANGED <<g2r, r2g>> ELSE SendFrom(Exit(d), <<"eack", d>>)
     /\ UNCHANGED <<rcvd, acked, told, inRcv, syncing>>
+    /\ UNCHANGED dv
 
 \* The held end runs once the joint's sync no longer holds.
 Release(d) ==
@@ -220,6 +242,7 @@ Release(d) ==
     \* onto a conn that acknowledges at once the held end returns here
     /\ inRcv' = IF Exit(d) \in QuicApp THEN inRcv ELSE [inRcv EXCEPT ![Exit(d)] = FALSE]
     /\ UNCHANGED <<rcvd, acked, told, syncing, heldEver>>
+    /\ UNCHANGED dv
 
 \* A QuicApp's app reads the end (unless it waits in its CloseWriteSync):
 \* its conn sends the ENDACK, and the exit joint's CloseWriteSync onto it
@@ -230,6 +253,7 @@ AppRead(d) ==
     /\ IF Mutant = "ack-on-receipt" THEN UNCHANGED <<g2r, r2g>> ELSE SendFrom(Exit(d), <<"eack", d>>)
     /\ inRcv' = [inRcv EXCEPT ![Exit(d)] = FALSE]
     /\ UNCHANGED <<rcvd, acked, told, syncing, early, heldEver, appClosed, closedEarly>>
+    /\ UNCHANGED dv
 
 \* The entry joint's sync returned: it passes d's ENDACK to its app
 \* (ackEnd), unless its receipt callback still runs a held end.
@@ -237,6 +261,7 @@ Tell(d) ==
     /\ acked[d] /\ ~told[d] /\ ~inRcv[Entry(d)]
     /\ told' = [told EXCEPT ![d] = TRUE]
     /\ UNCHANGED <<st, rcvd, acked, inRcv, syncing, g2r, r2g, early, heldEver, appClosed, closedEarly>>
+    /\ UNCHANGED dv
 
 \* Both of joint j's directions ended (its app's end acknowledged, the
 \* other end passed to the app): it closes the app's conn and the session
@@ -245,15 +270,32 @@ JointDone(j) ==
     /\ ~appClosed[j] /\ told[AppDir(j)] /\ st[Other(AppDir(j))] = "passed"
     /\ appClosed' = [appClosed EXCEPT ![j] = TRUE]
     /\ UNCHANGED <<st, rcvd, acked, told, inRcv, syncing, g2r, r2g, early, heldEver, closedEarly>>
+    /\ UNCHANGED dv
+
+\* DrainR: R's side drains its app's connection, at any time.
+Drain == DrainR /\ ~dr /\ dr' = TRUE
+         /\ UNCHANGED <<st, rcvd, acked, told, inRcv, syncing, g2r, r2g, early, heldEver, appClosed, closedEarly, left, ackLost>>
+
+\* The draining connection closes (Mux.leave): the session ended at R's
+\* Mux (V's FIN read; up passed, V's ENDACK of it read: no wait left) and
+\* no ENDACK owed to V: R told V's end (Session.owe, AckEnd). A Tell
+\* after this never reaches V.
+Leave ==
+    /\ dr /\ ~left /\ st["down"] \notin {"open", "fheld"} /\ st["up"] = "passed"
+    /\ (told["down"] \/ Mutant = "leave-ignores-held-ack")
+    /\ left' = TRUE /\ ackLost' = ~told["down"]
+    /\ UNCHANGED <<st, rcvd, acked, told, inRcv, syncing, g2r, r2g, early, heldEver, appClosed, closedEarly, dr>>
 
 Next ==
     \/ \E d \in Dirs : AppFin(d) \/ HoldFin(d) \/ ExitEnd(d) \/ Release(d) \/ AppRead(d) \/ Tell(d)
     \/ \E j \in Joints : Recv(j) \/ JointDone(j)
+    \/ Drain \/ Leave
 
 \* The joints and the Muxes take their steps; the apps' FINs are theirs.
 Fairness ==
     /\ \A d \in Dirs : WF_vars(ExitEnd(d)) /\ WF_vars(Release(d)) /\ WF_vars(AppRead(d)) /\ WF_vars(Tell(d))
     /\ \A j \in Joints : WF_vars(Recv(j)) /\ WF_vars(JointDone(j))
+    /\ WF_vars(Leave)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -263,6 +305,7 @@ TypeOK ==
     /\ told \in [Dirs -> BOOLEAN] /\ inRcv \in [Joints -> BOOLEAN]
     /\ syncing \in [Joints -> BOOLEAN]
     /\ appClosed \in [Joints -> BOOLEAN] /\ closedEarly \in BOOLEAN
+    /\ dr \in BOOLEAN /\ left \in BOOLEAN /\ ackLost \in BOOLEAN
 
 \* An app's reads end (the peer's FIN) only once its own FIN, sent
 \* before, is at the next hop's Mux (Join.tla's hold, relay-core finding 2).
@@ -280,6 +323,13 @@ BothEnd == \A d \in Dirs : (st[d] # "open") ~> acked[d]
 \* (nfltr-pipe's relayed listener exited 6).
 CloseAfterAck == ~closedEarly
 
+\* A drained connection never loses an ENDACK R owes V: V's CloseWriteSync
+\* of a delivered end returns nil, never the connection's end (DrainR).
+DrainKeepsAck == ~ackLost
+
+\* A draining connection leaves once its session ended (DrainR).
+Leaves == (dr /\ st["down"] \notin {"open", "fheld"} /\ st["up"] = "passed" /\ told["down"]) ~> left
+
 \* A joint whose app's FIN and the other end both went closes its conns.
 Closed == \A j \in Joints : (st[AppDir(j)] # "open" /\ st[Other(AppDir(j))] # "open") ~> appClosed[j]
 
@@ -295,6 +345,8 @@ NoStuck == Finished \/ ENABLED Next
 WitnessHeldThenDone == ~(heldEver /\ acked["up"] /\ acked["down"])
 WitnessCrossing == ~(st["up"] = "sent" /\ st["down"] = "sent")
 WitnessClosed == ~(appClosed["G"] /\ appClosed["R"])
+\* the drained connection left after R told V's end (HopHoldDrain.cfg)
+WitnessLeft == ~(left /\ told["down"])
 \* a SeqApp's read waited for its CloseWriteSync (HopHoldSeq.cfg)
 WitnessReadAfterTell == ~(\E d \in Dirs : st[d] = "passed" /\ Exit(d) \in SeqApp /\ told[Other(d)] /\ heldEver)
 \* a ConcApp's app read a held end while its own CloseWriteSync waited (HopHoldConc.cfg)
