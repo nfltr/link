@@ -1515,6 +1515,24 @@ the `wrapped` cases of `TestJoinHoldsAnEndOntoASyncingApp`,
 `TestJoinLostWhileTheClientIsIdle` and quiclink
 `TestJoinHoldsOntoAConcurrentQuicApp`.
 
+A drained connection under a held ENDACK (2026-12-08; a relayed nfltr
+pipe across a replica's drain exited 6, reset, with every byte back,
+once). R's app conn is a link session (nfltr pipe) on a
+connection R's side drains (a replica's SIGTERM). R's ENDACK of V's end
+is held (`HoldEndAck`) until G's comes, but R passes G's end to V at
+the receipt; V acknowledges it at once, the session has ended at R's Mux
+and R awaits no ENDACK, so `Mux.leave` closed the connection with R's
+ENDACK still to go: V's `CloseWriteSync` read the connection's end.
+`HopHold.tla` `DrainR` (`HopHoldDrain.cfg`, 302 states, every action but
+the mutant's `HoldFin`): `Drain`, then `Leave` only once R told V's end;
+invariant `DrainKeepsAck`, liveness `Leaves`, witness `WitnessLeft`,
+mutant `leave-ignores-held-ack` (the code before: `DrainKeepsAck`). The
+code: `Session.owe` counts a session dropped with its held ENDACK unsent
+(`Mux.owed`); `Mux.leave` waits for it; `AckEnd` or `sendNack` settles it
+(`TestLeavingConnectionWaitsForAHeldEndAck`, failed at round 0 before;
+code mutant `leave-ignores-held-ack`). Prior art: TCP's orderly release
+(RFC 9293 3.6), a side closes only after its last ACK went.
+
 ## The end read by the far program (2026-11-27)
 
 Finding (pipe `TestReceiverStopsAfterArrival`, 100 of 100
@@ -1994,7 +2012,7 @@ holds in a `Spec-Reviewed:` trailer).
 | `Join.tla`, `TraceJoin.tla` | `peerlink.join`'s clean end (`Session.sync`, hold, the watch) | `peerlink/chain.go`, `join.go`, `peerlink/trace_on.go` |
 | `JoinClose.tla`, `TraceJoinClose.tla` | a joint's side closed whole by its peer while the other side writes: who closes the other side, and when | `join.go`, `peerlink/chain.go`, `trace_join_on.go` |
 | `RelayedClose.tla`, `TraceRelayedClose.tla` | a relayed session's Close, then the program's exit or reset: a FIN then a failure reads io.EOF, the joint passes the tail before the failure | `mux.go`, `join.go`, `endack.go`, `peerlink/chain.go`, `trace_relayed_on.go` |
-| `HopHold.tla`, `TraceHopHold.tla` | two joints on one path (the agent's, the relay's), both ends TCP apps, crossing half closes: the hold ends at the next hop's receipt, the ENDACK at the onward end | `peerlink/chain.go`, `endack.go`, `peerlink/trace_on.go` |
+| `HopHold.tla`, `TraceHopHold.tla` | two joints on one path (the agent's, the relay's), both ends TCP apps, crossing half closes: the hold ends at the next hop's receipt, the ENDACK at the onward end; `DrainR`: the relay's app connection leaves only once its held ENDACK went | `peerlink/chain.go`, `endack.go`, `mux.go`, `peerlink/trace_on.go` |
 | `EndAckLeg.tla`, `TraceEndAckLeg.tla` | one leg's end acknowledgement per transport: link, gRPC frames, TCP's kernel ACK, QUIC (reassembly, control stream); the idle bound's progress rule | `endack.go`, `peerlink/quiclink/quiclink.go`, `peerlink/quiclink/endack.go`, `peerlink/quiclink/trace_on.go`, `pathswitch/conn.go` |
 | `AckFrequency.tla`, `TraceAckFrequency.tla` | a QUIC receiver's ACK policy under ACK_FREQUENCY against the sender's loss detection (the fork's `ackhandler` and its `trace_on.go`); the policy quiclink asks for | `peerlink/quiclink/quiclink.go`, `peerlink/quiclink/knobs.go`, `peerlink/quiclink/ackfreq.go` |
 | `AckRanges.tla`, `TraceAckRanges.tla` | a QUIC receiver's bounded ACK ranges against what its ACKs report (the fork's `ackhandler`); the ACK policy quiclink asks for bounds the packets between ACKs | `peerlink/quiclink/knobs.go` |
