@@ -1725,14 +1725,22 @@ reset are not logged, TLC takes them between logged steps), with
 is taken by the six `TestEndAck*` far-end tests). Fixtures
 (`spec/traces/endackleg-*`, `make spec-mutants`): `ok`, `ok-close-first`,
 `ok-mute-idles`, `ok-fin-nowait`, `ok-held`, `ok-no-close`, `ok-gone`,
-`ok-gone-before-answer`, `ok-end-after-close` accepted; `ack-at-write` (an
+`ok-gone-before-answer`, `ok-end-after-close`, `ok-held-after-cut` (the
+far end's held 'E' after the sender saw the connection's end: each end
+learns it on its own, and a line of the receiver after S's `Cut` is no
+step, `LateR`) accepted; `ack-at-write` (an
 'E' before the far end read the end), `close-acks` ('E' after the far
 end's close), `wait-on-stream-reset` (the wait failed with its 'E' on the
 way), `idle-not-mute` (the idle bound on a far end that was not mute),
 `end-without-fin` and `held-before-fin` (an end read with no FIN sent),
 `end-unacked` (an end read without the 'E' on a live session),
 `gone-clean` and `gone-after-answer` (S's own end said clean, or came
-after its answer) and `unknown-step` rejected.
+after its answer), `eack-then-cut` (an 'E' read, then the wait failed at
+the connection's end: the recorder logged `SRecv` for an answer the
+cut's end of the wait had overtaken, TestChainMiddleHopFaultsMixed;
+`SRecv` is now logged only by the answer that ends the wait,
+`TestEndAckTraceNoAnswerAfterTheCut`), `eack-after-cut` (an 'E' read
+after the cut) and `unknown-step` rejected.
 `TestEndAckTraceEventsMapped` keeps the recorder's events and the model's
 steps the same set.
 

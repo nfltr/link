@@ -1,0 +1,5 @@
+{"by":"o","ev":"SClose","w":"1"}
+{"by":"o","ev":"Cut"}
+{"by":"a","ev":"REndHeld"}
+{"by":"o","ev":"SRecv","t":"eack"}
+{"by":"o","ev":"SRet","r":"clean"}
