@@ -6,4 +6,4 @@ go 1.27.0
 // library only.
 replace github.com/nfltr/link => ../
 
-require github.com/nfltr/link v0.14.6-0.20261207144644-e3ddba862942
+require github.com/nfltr/link v0.14.8-0.20261208053826-1ae960f81ac9
