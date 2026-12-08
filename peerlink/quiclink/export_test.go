@@ -4,6 +4,7 @@
 package quiclink
 
 import (
+	"net"
 	"time"
 
 	"github.com/nfltr/quic-go"
@@ -81,6 +82,14 @@ func CongestionControl(n *Node) quic.CongestionControl { return n.qc.CongestionC
 // EndDoneForTest is closed once s's wait for its peer's end has its
 // answer (the peer's 'E' or 'A', endDone).
 func EndDoneForTest(s *Session) <-chan struct{} { return s.ends.end }
+
+// EndAnswerAfterCutForTest: s's connection ends its wait first
+// (endDone, net.ErrClosed), then the peer's 'E' read before that end is
+// handed to s (takeAnswer): the race of TestChainMiddleHopFaultsMixed's trace.
+func EndAnswerAfterCutForTest(s *Session) {
+	s.endDone(net.ErrClosed, "")
+	s.takeAnswer(ctlEndAck, false)
+}
 
 // CloseConnForTest closes s's connection and returns its context's Done.
 func CloseConnForTest(s *Session) <-chan struct{} {
