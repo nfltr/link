@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 nfltr
+# SPDX-License-Identifier: Apache-2.0
+
 # test-clock-skew.sh [GO TEST FLAG...]: from the repository root, the tests
 # of every package whose tests name a date or an expiry (time.Date,
 # time.Unix, NotAfter, NotBefore, ExpiresAt, CRL), run with time.Now moved
