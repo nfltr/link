@@ -85,6 +85,7 @@ jobs:
           go-version-file: go.mod
       - run: make test-race
       - run: make test-linkdebug
+      - run: make test-clock-skew
   # The seeded simulator (SIM.md): 1M steps of each scenario, then 40
   # TestSimMux runs' traces checked against spec/Trace.tla.
   sim:
