@@ -5,8 +5,9 @@
 (* one side, Side: each fire at or after the model's deadline, with the    *)
 (* model's pingAt and looked, and the connection ended exactly when the   *)
 (* model says.                                                             *)
-(* Times are microseconds since the Conn's t0, floored: every comparison  *)
-(* keepAlive makes keeps its outcome (a deadline fires at or after it).    *)
+(* Times are microseconds since the Conn's t0, floored. keepAlive decides *)
+(* on the same whole microseconds (Conn.liveNow), so every comparison it  *)
+(* makes is the model's (a deadline fires at or after it).                *)
 EXTENDS TraceLog, Integers, Sequences, TLC
 
 CONSTANT Side

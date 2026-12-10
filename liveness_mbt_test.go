@@ -90,3 +90,22 @@ func TestLivenessFollowsTheModel(t *testing.T) {
 	}
 	t.Logf("%d Fire steps replayed", steps)
 }
+
+// TestLiveNowIsWholeMicroseconds: keepAlive decides on the times its
+// trace records (whole microseconds since t0, spec/TraceLive.tla), so a
+// fire with now - rx a fraction of a microsecond under Interval (here
+// now 1.5 s + 0.5 µs, rx 0.9 µs: 1.5 s - 0.4 µs in nanoseconds, idle)
+// is a ping to the code as to the model (floored: 1.5 s, the interval).
+func TestLiveNowIsWholeMicroseconds(t *testing.T) {
+	const iv = 1500 * time.Millisecond
+	c := &Conn{t0: time.Now().Add(-iv - 500*time.Nanosecond)}
+	c.rxAt.Store(int64(900 * time.Nanosecond))
+	now, rx := c.liveNow()
+	if now%time.Microsecond != 0 || rx != 0 {
+		t.Fatalf("liveNow %v, %v: want whole microseconds (rx 0)", now, rx)
+	}
+	_, ping, _, _, _ := liveFire(now, rx, -1, false, iv, 2*iv, iv/4)
+	if !ping {
+		t.Fatalf("fire at %v, last read %v: no ping; the trace's floored times make it one", now, rx)
+	}
+}

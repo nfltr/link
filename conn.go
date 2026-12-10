@@ -1509,8 +1509,7 @@ func (c *Conn) keepAlive() {
 		if h := testHookLiveFire.Load(); h != nil {
 			(*h)(c, pingAt)
 		}
-		now := time.Since(c.t0)
-		rx := time.Duration(c.rxAt.Load())
+		now, rx := c.liveNow()
 		if traceOn {
 			traceLive(c, "Fire", now, rx, pingAt, looked)
 		}
@@ -1528,6 +1527,16 @@ func (c *Conn) keepAlive() {
 		pingAt, looked = at, look
 		t.Reset(due - now)
 	}
+}
+
+// liveNow is keepAlive's clock as its timer fires: now and the last read
+// (rxAt), since the Conn's t0, in whole microseconds, the unit of its
+// trace (spec/TraceLive.tla). Decided on nanoseconds, a fire with now - rx
+// a fraction of a microsecond under Interval was idle to the code and a
+// ping to the model, which then refused the trace's next step (link
+// spec-traces, TestChainMiddleHopFaultsMixed, 2026-12-10).
+func (c *Conn) liveNow() (now, rx time.Duration) {
+	return time.Since(c.t0).Truncate(time.Microsecond), time.Duration(c.rxAt.Load()).Truncate(time.Microsecond)
 }
 
 // liveFire is one pass of keepAlive's loop once its timer fired at now,
