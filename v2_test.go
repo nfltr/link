@@ -86,18 +86,51 @@ func tcpPair(t testing.TB) (net.Conn, net.Conn) {
 		t.Fatal(err)
 	}
 	defer ln.Close() //nolint:errcheck
-	ac := make(chan net.Conn, 1)
-	go func() {
-		c, _ := ln.Accept()
-		ac <- c
-	}()
+	return tcpPairOn(t, ln)
+}
+
+// tcpPairOn dials ln and accepts that dial, not merely the first one: ln's
+// port may be one another test or process still dials (a redial after its
+// listener closed), and closing ln then resets the dial left in its queue
+// (TestChainProperty, spec-traces on a VM: "sending the hello: connection
+// reset by peer").
+func tcpPairOn(t testing.TB, ln net.Listener) (net.Conn, net.Conn) {
+	t.Helper()
 	a, err := net.Dial("tcp", ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := <-ac
-	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
-	return a, b
+	for {
+		b, err := ln.Accept()
+		if err != nil {
+			_ = a.Close()
+			t.Fatal(err)
+		}
+		if b.RemoteAddr().String() == a.LocalAddr().String() {
+			t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+			return a, b
+		}
+		_ = b.Close() // a stray dial
+	}
+}
+
+// TestTCPPairSkipsAStrayDial: a dial already queued on the listener (a
+// redial from elsewhere to the port this test got) is not taken for ours.
+func TestTCPPairSkipsAStrayDial(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close() //nolint:errcheck
+	stray, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stray.Close() //nolint:errcheck
+	a, b := tcpPairOn(t, ln)
+	if b.RemoteAddr().String() != a.LocalAddr().String() {
+		t.Fatalf("accepted %v, dialed from %v", b.RemoteAddr(), a.LocalAddr())
+	}
 }
 
 var v2cfg = Config{Window: testWindow, Auth: testToken}
