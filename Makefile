@@ -366,3 +366,11 @@ test-cicache:
 .PHONY: test-fetch-tla
 test-fetch-tla:
 	./scripts/fetch-tla_test.sh
+
+# test-clock-skew: the tests of every package whose tests name a date or an
+# expiry, with time.Now 400 days ahead (scripts/test-clock-skew.sh, the
+# same file in every Go repository): a fixture at a fixed date that the
+# code checks against the wall clock fails here, not on the day it expires.
+.PHONY: test-clock-skew
+test-clock-skew:
+	./scripts/test-clock-skew.sh
