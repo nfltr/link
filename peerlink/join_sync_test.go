@@ -76,18 +76,22 @@ func tcpPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	acc := make(chan net.Conn, 1)
-	go func() { c, _ := ln.Accept(); acc <- c }()
 	d, err := net.Dial("tcp", ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := <-acc
-	if a == nil {
-		t.Fatal("accept failed")
+	for { // that dial, not a stray one to a port reused (link's tcpPairOn)
+		a, err := ln.Accept()
+		if err != nil {
+			_ = d.Close()
+			t.Fatal(err)
+		}
+		if a.RemoteAddr().String() == d.LocalAddr().String() {
+			t.Cleanup(func() { _ = d.Close(); _ = a.Close() })
+			return d.(*net.TCPConn), a.(*net.TCPConn)
+		}
+		_ = a.Close()
 	}
-	t.Cleanup(func() { _ = d.Close(); _ = a.Close() })
-	return d.(*net.TCPConn), a.(*net.TCPConn)
 }
 
 // TestJoinCleanEndOnlyOnceThePeerReadTheFIN (relay-core finding 23,
