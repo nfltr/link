@@ -419,6 +419,13 @@ file conn.go
 old pingAt, looked := time.Duration(-1), false
 new pingAt, looked := time.Duration(0), false
 
+mutant live-nanoseconds TraceLive.tla:Fire
+dir .
+run ^TestLiveNowIsWholeMicroseconds$
+file conn.go
+old return time.Since(c.t0).Truncate(time.Microsecond), time.Duration(c.rxAt.Load()).Truncate(time.Microsecond)
+new return time.Since(c.t0), time.Duration(c.rxAt.Load())
+
 mutant read-append-past-limit TraceSessionRead.tla:Append
 dir internal/bytequeue
 run ^TestQueueAppend$
