@@ -152,6 +152,13 @@ type Config struct {
 	// one session on a 260 ms path to 0.45 Gbit/s, and a slow reader's
 	// stays small. A connection still buffers at most 16 Windows.
 	MaxWindow int
+	// ConnWindow, where set, makes a connection's receive window start at
+	// Window and grow to MaxWindow, like a session's, each growth by
+	// delta asked of ConnWindow first (quic-go's
+	// AllowConnectionWindowIncrease; false: the window stays): one budget
+	// over every connection of a relay that many parties send to. nil: a
+	// connection buffers 16 Windows, fixed. It must not call into c.
+	ConnWindow func(c *quic.Conn, delta uint64) bool
 	// MaxSessions is how many sessions the peer may have open toward this
 	// side on one connection (0: link.DefaultMaxSessions, 1024).
 	MaxSessions int

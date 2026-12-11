@@ -85,14 +85,19 @@ func (cfg Config) validateKnobs() error {
 func quicConfig(cfg Config, l link.Liveness, acks AckPolicy) *quic.Config {
 	window := uint64(max(cmpOr(cfg.Window, link.DefaultWindow), 1)) // #nosec G115 -- at least 1
 	maxWindow := max(window, uint64(max(cfg.MaxWindow, 0)))         // #nosec G115 -- non-negative; New: 0 or at least Window
+	connWindow, connMax := 16*window, 16*window
+	if cfg.ConnWindow != nil {
+		connWindow, connMax = window, maxWindow
+	}
 	return &quic.Config{
 		HandshakeIdleTimeout:           l.Interval + l.Timeout,
 		MaxIdleTimeout:                 idleBackstop * (l.Interval + l.Timeout), // watch judges; this is its backstop
 		KeepAlivePeriod:                l.Interval,
 		InitialStreamReceiveWindow:     window,
 		MaxStreamReceiveWindow:         maxWindow,
-		InitialConnectionReceiveWindow: 16 * window,
-		MaxConnectionReceiveWindow:     16 * window,
+		InitialConnectionReceiveWindow: connWindow,
+		MaxConnectionReceiveWindow:     connMax,
+		AllowConnectionWindowIncrease:  cfg.ConnWindow,
 		MaxIncomingStreams:             int64(cmpOr(cfg.MaxSessions, link.DefaultMaxSessions)),
 		MaxIncomingUniStreams:          1, // the control stream
 		// A reset delivers what was written before it (RESET_STREAM_AT)
