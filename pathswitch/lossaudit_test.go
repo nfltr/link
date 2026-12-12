@@ -18,11 +18,8 @@ func TestCloseReportsAReset(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		setup func(h *harness)
-		want  error // nil: a clean end
+		want  error
 	}{
-		{"clean", func(h *harness) {
-			go func() { _, _ = io.Copy(io.Discard, h.s); _ = h.s.Close() }()
-		}, nil},
 		{"peer gone", func(h *harness) { h.gone() }, ErrReset},
 		{"peer reader stalled", func(*harness) {}, ErrReset}, // the server reads nothing: no ACK past its gate
 		{"peer aborted", func(h *harness) {
@@ -47,12 +44,46 @@ func TestCloseReportsAReset(t *testing.T) {
 			if d := time.Since(start); d > 3*time.Second {
 				t.Fatalf("Close took %v", d)
 			}
-			if tc.want == nil && err != nil || tc.want != nil && !errors.Is(err, tc.want) {
+			if !errors.Is(err, tc.want) {
 				t.Fatalf("Close: %v, want %v", err, tc.want)
 			}
 			if err2 := h.c.Close(); err2 != err && !errors.Is(err2, err) { // a second Close says the same
 				t.Fatalf("second Close: %v, first %v", err2, err)
 			}
 		})
+	}
+}
+
+// A clean end whose peer acknowledges just inside Config.Detach is clean:
+// Close returns nil. On the fake clock (TestCloseSlowTailNotReset's), so
+// that a starved machine's late reader cannot read as the peer missing
+// Detach; on a wall clock a reset after Detach is what the spec requires.
+func TestCloseCleanAckedWithinDetach(t *testing.T) {
+	h := newHarness(t, 64<<10, false)
+	h.c.cfg.Detach = 300 * time.Millisecond
+	h.c.cfg.Linger = 2 * h.c.cfg.Detach // nothing heard until Detach: not the silence bound
+	clk := fakeClockOn(t, h.c)
+	path := h.str[0].sv.r
+	buffered := func() int { path.mu.Lock(); defer path.mu.Unlock(); return len(path.buf) }
+	until(t, func() bool { return buffered() == 0 }) // the client's OPEN, if any, taken
+	path.set(func(p *pipe) { p.metered = true })     // the peer gets nothing, acknowledges nothing
+	if _, err := h.c.Write(payload(64<<10, 9)); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, h.s); _ = h.s.Close() }()
+	errc := make(chan error, 1)
+	go func() { errc <- h.c.Close() }()
+	until(t, func() bool { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.closed }) // Close waiting
+	clk.advance(h.c.cfg.Detach - time.Nanosecond)
+	if len(errc) > 0 {
+		t.Fatalf("Close returned (%v) before Detach", <-errc)
+	}
+	path.set(func(p *pipe) { p.metered = false }) // the peer acknowledges, one tick inside Detach
+	err := <-errc
+	if err != nil {
+		t.Fatalf("Close: %v, want the clean end (acknowledged within Detach)", err)
+	}
+	if err2 := h.c.Close(); err2 != err && !errors.Is(err2, err) { // a second Close says the same
+		t.Fatalf("second Close: %v, first %v", err2, err)
 	}
 }
