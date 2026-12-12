@@ -748,3 +748,92 @@ func TestLeavingConnectionWaitsForAHeldEndAck(t *testing.T) {
 		_ = dm.Close()
 	}
 }
+
+// TestPoolDrainEndKeepsEndedSessionsTails: Pool.Drain whose ctx ends
+// while an old connection still carries an ended session's tail and
+// CLOSE in its buffer (its write held behind another) ends that
+// connection as Mux.Drain does (the cut: what is buffered goes out
+// first), so the peer reads every byte, then io.EOF. The code before
+// closed it at once: the peer read the connection's end, though the
+// session's Write and Close had returned nil.
+func TestPoolDrainEndKeepsEndedSessionsTails(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	type result struct {
+		b   []byte
+		err error
+	}
+	got := make(chan result, 1)
+	go func() {
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				c, _, err := Server(context.Background(), nc, v2cfg)
+				if err != nil {
+					return
+				}
+				m := NewMux(c)
+				defer m.Close()
+				_ = m.Serve(func(_ []byte, s *Session) {
+					b, err := io.ReadAll(s)
+					got <- result{b, err}
+				})
+			}()
+		}
+	}()
+	gc := &gatedConn{entered: make(chan struct{}), release: make(chan struct{})}
+	var dials atomic.Int32
+	p := mustPool(t, PoolConfig{Link: v2cfg, Dial: func(ctx context.Context) (net.Conn, error) {
+		nc, err := (&net.Dialer{}).DialContext(ctx, "tcp", ln.Addr().String())
+		if err != nil || dials.Add(1) > 1 {
+			return nc, err
+		}
+		gc.TCPConn = nc.(*net.TCPConn)
+		return gc, nil
+	}})
+	defer p.Close() //nolint:errcheck
+	s, err := p.Open(context.Background(), []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := p.Stats()
+	if old.Conns != 1 {
+		t.Fatalf("%d connections, want 1", old.Conns)
+	}
+	p.mu.Lock()
+	om := p.conns[0]
+	p.mu.Unlock()
+	head, tail := pattern(1000, 1), pattern(1000, 2)
+	gc.armed.Store(true)
+	go func() { _, _ = s.Write(head) }() // writes inline: held
+	<-gc.entered
+	if _, err := s.Write(tail); err != nil { // buffered behind the held write
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	drained := make(chan error, 1)
+	go func() { drained <- p.Drain(ctx) }()
+	waitUntil(t, func() bool { return om.c.isGoingAway() && dials.Load() == 2 })
+	time.AfterFunc(200*time.Millisecond, func() { close(gc.release) })
+	cancel()
+	if err := <-drained; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Drain: %v, want context.Canceled", err)
+	}
+	var r result
+	select {
+	case r = <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the peer's session never ended")
+	}
+	if r.err != nil || !bytes.Equal(r.b, append(head, tail...)) {
+		t.Fatalf("peer read %d of %d bytes, then %v; want every byte, then io.EOF",
+			len(r.b), len(head)+len(tail), r.err)
+	}
+}

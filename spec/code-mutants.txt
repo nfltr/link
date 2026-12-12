@@ -631,6 +631,12 @@ file pool.go
 old room := staying < p.cfg.Max
 new room := staying <= p.cfg.Max
 
+mutant pool-drain-end-closes Link.tla:CutFlush
+run ^TestPoolDrainEndKeepsEndedSessionsTails$
+file pool.go
+old 				wg.Go(m.cut)
+new 				wg.Go(func() { _ = m.Close() })
+
 mutant pool-place-on-ended Pool.tla:Place
 run ^TestPoolOpenPassesAConnectionThatEndedDuringItsOpen$
 file pool.go

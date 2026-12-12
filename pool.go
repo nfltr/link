@@ -557,9 +557,14 @@ func (p *Pool) Drain(ctx context.Context) error {
 		select {
 		case <-m.c.Done():
 		case <-ctx.Done():
+			// As Mux.Drain's end: the cut writes what is buffered first (an
+			// ended session's tail and CLOSE), never a bare close
+			// (TestPoolDrainEndKeepsEndedSessionsTails).
+			var wg sync.WaitGroup
 			for _, m := range old {
-				_ = m.Close()
+				wg.Go(m.cut)
 			}
+			wg.Wait()
 			return ctx.Err()
 		}
 	}

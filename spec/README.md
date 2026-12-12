@@ -1123,7 +1123,7 @@ goroutine or timer.
 
 | action | code | steps in the code | entered from | atomic in the code | in the model |
 |---|---|---|---|---|---|
-| the drain's cut | `mux.go` `Mux.cut` | `m.mu`: `cutting`, snapshot, `fail`; per session `Conn.sendAbort` (`wmu`: forget; frame, may wait); `closeFlushed` (`wmu`: flush; unlock; `CloseWrite`; wait for the peer's close, 1 s); 2 s timer; `Mux.Close`; `close(cutEnded)` | goAway's `AfterFunc` (timer goroutine), Drain's ctx | no: 6 steps, 2 callers | **split** (was: per-session `Closing(ABT)`): `CutBegin`, `CutWait`, `CutForget`, `CutSend`, `CutFlush`, `CutClose`, `CutEnd`, `CutReturn` |
+| the drain's cut | `mux.go` `Mux.cut` | `m.mu`: `cutting`, snapshot, `fail`; per session `Conn.sendAbort` (`wmu`: forget; frame, may wait); `closeFlushed` (`wmu`: flush; unlock; `CloseWrite`; wait for the peer's close, 1 s); 2 s timer; `Mux.Close`; `close(cutEnded)` | goAway's `AfterFunc` (timer goroutine), Drain's ctx (`Mux.Drain`, `Pool.Drain`) | no: 6 steps, 2 callers | **split** (was: per-session `Closing(ABT)`): `CutBegin`, `CutWait`, `CutForget`, `CutSend`, `CutFlush`, `CutClose`, `CutEnd`, `CutReturn` |
 | Drain's return | `mux.go` `Mux.Drain`, `lateErr` | `goAway`; select on `Done` or ctx; ctx: `cut` | the caller | no: returns after `cut` returns or the connection closed | **added**: `CutReturn`; `DrainReturnsAfterCut` (a return on `Done` is after `closed` by construction) |
 | goAway / drain | `mux.go` `Mux.goAway`, `conn.go` `Conn.goAway` | `goingAway` (no lock); `wmu`: GOAWAY, `goAwayAt`, flush; `ping` (`wmu`); `m.mu`: `leaving`; timer; goroutine waits for `drained` -> `leave` | Drain, `Pool.goAway` | no | already split: `GoAway`, `DrainPing`, `LeaveWhenDrained`; `goingAway` before `wmu` is the open's recheck (`OpenCheck`/`OpenBuffer`, review F2) |
 | close after GOAWAY | `mux.go` `Mux.leave`, `conn.go` `Conn.closeFlushed` | `m.mu`: decide `left`; goroutine: `wmu` flush loop, unlock, `CloseWrite`, wait | `drop`, goAway's goroutine, `closeIdle`, the cut | no: a frame buffered between unlock and `CloseWrite` goes or not | one step (`Leave`): sound, a frame's step falls before or after it as in the code; a second call (leave and the cut) does nothing more (`CutFlush` on a shut side) |
@@ -1154,6 +1154,18 @@ sides still write (a frame after the cut's shut goes nowhere: the
 crossed OPEN of `CutAbortsAll`), and `FinBeforeShut` is the graceful
 drain's (`Leave`), not the cut's: a half-closed session the cut did not
 abort loses its FIN to the cut's shut, as `CutAbortsAll` says.
+
+**Bug found (low; fixed, lane LOSSAUDIT)**: `Pool.Drain` at its ctx's
+end closed its old connections at once (`Mux.Close`), not with the cut,
+so it lost the same frames: an ended session's tail and CLOSE buffered
+behind a write in flight (the peer read `link: connection closed`, its
+Write and Close having returned nil). The model was right (`Pool.Drain`'s
+ctx is one more of the cut's callers, `CutLosesNoEnd`); the code bypassed
+the modelled action. Fix: `Pool.Drain` cuts each old connection
+(`pool.go`), and waits for the cuts. Guard
+`TestPoolDrainEndKeepsEndedSessionsTails` (failed before: the peer read 0
+of 2000 bytes, then the connection's end); code mutant
+`pool-drain-end-closes`.
 
 **Invariants.** `DrainReturnsAfterCut`: a call of cut (so Drain) returns
 only once the cut ended: its connection closed, so every ABORT it buffered
