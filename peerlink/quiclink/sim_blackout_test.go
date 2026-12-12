@@ -5,6 +5,7 @@ package quiclink_test
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -47,9 +48,10 @@ func TestSimBlackout(t *testing.T) {
 			n = 50
 		}
 	}
+	wall := simWall()
 	for seed := first; seed < first+uint64(n); seed++ { // #nosec G115 -- a count
 		synctest.Test(t, func(t *testing.T) {
-			if err := simBlackout(t, seed); err != nil {
+			if err := simBlackout(t, seed, wall); err != nil {
 				t.Fatalf("seed %d (LINKSIM_SEED=%d LINKSIM_STEPS=1): %v", seed, seed, err)
 			}
 		})
@@ -60,9 +62,10 @@ func FuzzSimBlackout(f *testing.F) {
 	for s := range uint64(8) {
 		f.Add(s)
 	}
+	wall := simWall()
 	f.Fuzz(func(t *testing.T, seed uint64) {
 		synctest.Test(t, func(t *testing.T) {
-			if err := simBlackout(t, seed); err != nil {
+			if err := simBlackout(t, seed, wall); err != nil {
 				t.Fatalf("seed %d: %v", seed, err)
 			}
 		})
@@ -78,7 +81,21 @@ func simBlackoutBound(late time.Duration) time.Duration {
 	return 6*(g+late) + d + late + 2*rtt
 }
 
-func simBlackout(t *testing.T, seed uint64) error {
+// simWall makes the test PKI at the wall clock, outside any bubble, and
+// returns that time: a bubble's clock starts in 2000, before the
+// certificates, so the sim's TLS checks them at it.
+func simWall() time.Time {
+	_ = serverTLS("b")
+	return time.Now()
+}
+
+// simTLS is c checking certificates at the wall time wall.
+func simTLS(c *tls.Config, wall time.Time) *tls.Config {
+	c.Time = func() time.Time { return wall }
+	return c
+}
+
+func simBlackout(t *testing.T, seed uint64, wall time.Time) error {
 	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 	l := link.LivenessFast
 	late := []time.Duration{0, 100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond}[rng.IntN(4)]
@@ -112,10 +129,10 @@ func simBlackout(t *testing.T, seed uint64) error {
 	nw := &memNet{inbox: map[string]chan memPacket{}}
 	pa, pb := nw.listen("a"), nw.listen("b")
 	tr := &quic.Transport{Conn: pa}
-	b := mustNew(t, quiclink.Config{PacketConn: pb, TLS: serverTLS("b"), Liveness: l})
+	b := mustNew(t, quiclink.Config{PacketConn: pb, TLS: simTLS(serverTLS("b"), wall), Liveness: l})
 	a := mustNew(t, quiclink.Config{Liveness: l,
 		Dial: func(ctx context.Context, _ string, qc *quic.Config) (*quic.Conn, error) {
-			return tr.Dial(ctx, pb.LocalAddr(), clientTLS("a", "b"), qc)
+			return tr.Dial(ctx, pb.LocalAddr(), simTLS(clientTLS("a", "b"), wall), qc)
 		}})
 	got := make(chan []byte, 1)
 	go func() {
