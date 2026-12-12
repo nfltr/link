@@ -59,7 +59,7 @@ func TestCloseReportsAReset(t *testing.T) {
 // that a starved machine's late reader cannot read as the peer missing
 // Detach; on a wall clock a reset after Detach is what the spec requires.
 func TestCloseCleanAckedWithinDetach(t *testing.T) {
-	h := newHarness(t, 64<<10, false)
+	h := newHarness(t, tracedSize(64<<10), false)
 	h.c.cfg.Detach = 300 * time.Millisecond
 	h.c.cfg.Linger = 2 * h.c.cfg.Detach // nothing heard until Detach: not the silence bound
 	clk := fakeClockOn(t, h.c)
@@ -67,7 +67,7 @@ func TestCloseCleanAckedWithinDetach(t *testing.T) {
 	buffered := func() int { path.mu.Lock(); defer path.mu.Unlock(); return len(path.buf) }
 	until(t, func() bool { return buffered() == 0 }) // the client's OPEN, if any, taken
 	path.set(func(p *pipe) { p.metered = true })     // the peer gets nothing, acknowledges nothing
-	if _, err := h.c.Write(payload(64<<10, 9)); err != nil {
+	if _, err := h.c.Write(payload(tracedSize(64<<10), 9)); err != nil {
 		t.Fatal(err)
 	}
 	go func() { _, _ = io.Copy(io.Discard, h.s); _ = h.s.Close() }()
