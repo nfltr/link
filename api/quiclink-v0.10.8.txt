@@ -1,0 +1,2 @@
+Compatible changes:
+- Config.ConnWindow: added

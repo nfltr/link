@@ -40,6 +40,15 @@ func TestMaxWindowAutoTunes(t *testing.T) {
 				qc.InitialStreamReceiveWindow, qc.MaxStreamReceiveWindow, qc.InitialConnectionReceiveWindow, qc.MaxConnectionReceiveWindow, tc.initial, tc.max, tc.cn)
 		}
 	}
+	// ConnWindow: the connection's window starts at Window and grows to
+	// MaxWindow, each growth asked of the hook.
+	asked := 0
+	qc := mustNew(t, quiclink.Config{Dial: dial, Window: mib / 2, MaxWindow: 8 * mib, ConnWindow: func(*quic.Conn, uint64) bool { asked++; return false }}).QUICConfig()
+	if qc.InitialConnectionReceiveWindow != mib/2 || qc.MaxConnectionReceiveWindow != 8*mib || qc.AllowConnectionWindowIncrease == nil {
+		t.Errorf("ConnWindow: connection %d up to %d (hook set %v); want %d up to %d, the hook set", qc.InitialConnectionReceiveWindow, qc.MaxConnectionReceiveWindow, qc.AllowConnectionWindowIncrease != nil, mib/2, 8*mib)
+	} else if qc.AllowConnectionWindowIncrease(nil, 1); asked != 1 {
+		t.Errorf("ConnWindow: quic-go's hook did not ask ConnWindow")
+	}
 	for _, cfg := range []quiclink.Config{{Dial: dial, Window: 16 * mib, MaxWindow: 8 * mib}, {Dial: dial, MaxWindow: -1}} {
 		if _, err := quiclink.New(cfg); err == nil || !strings.Contains(err.Error(), "Config.MaxWindow") {
 			t.Errorf("Window %d MaxWindow %d: New %v, want an error naming Config.MaxWindow", cfg.Window, cfg.MaxWindow, err)
