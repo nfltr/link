@@ -5,14 +5,14 @@
 # spec.sh check|mutants|traces: the TLA+ model of spec/ (spec/README.md).
 #   check    TLC on spec/Link.cfg, LinkDrain.cfg and LinkSess.cfg (no crash),
 #            LinkCrash.cfg, then spec/Pool.cfg, Liveness.cfg, Join.cfg,
-#            JoinClose.cfg and CreditWaiters.cfg, CreditGrow.cfg, CreditGrowOne.cfg, SessionRead.cfg, SessionReadWriteTo.cfg, SessionReadPump.cfg, SessionReadPumpWriteTo.cfg, SessionReadWriteTos.cfg, SessionWrite.cfg, DirectPath.cfg, DirectPathGrow.cfg, RelayedClose.cfg, RelayedCloseEmpty.cfg, HopHold.cfg, HopHoldSeq.cfg, HopHoldConc.cfg, HopHoldDrain.cfg, EndAckLeg.cfg, EndAckLegQuic.cfg, AutoWindow.cfg:
+#            JoinClose.cfg and CreditWaiters.cfg, CreditGrow.cfg, CreditGrowOne.cfg, SessionRead.cfg, SessionReadWriteTo.cfg, SessionReadPump.cfg, SessionReadPumpWriteTo.cfg, SessionReadWriteTos.cfg, SessionWrite.cfg, DirectPath.cfg, DirectPathGrow.cfg, RelayedClose.cfg, RelayedCloseEmpty.cfg, HopHold.cfg, HopHoldSeq.cfg, HopHoldConc.cfg, HopHoldDrain.cfg, EndAckLeg.cfg, EndAckLegQuic.cfg, AutoWindow.cfg, QuicDrain.cfg:
 #            every invariant and liveness property, and Refines.
 #   invariants  the same, Link's invariants only, Refines only on
 #            LinkCrash.cfg (CI's; Pool's liveness is checked too, seconds).
 #   nightly  Link.cfg with its crash: invariants and Refines.
 #   nightly-wide  the configurations wider than make spec's: PoolWide.cfg,
 #            PoolClient.cfg with a third slot, LinkBoth.cfg, LinkCutHalf.cfg.
-#   mutants  each Mutant of Link.tla, Pool.tla, Liveness.tla, Join.tla, JoinClose.tla, RelayedClose.tla, HopHold.tla and EndAckLeg.tla must be
+#   mutants  each Mutant of Link.tla, Pool.tla, Liveness.tla, Join.tla, JoinClose.tla, RelayedClose.tla, HopHold.tla, EndAckLeg.tla and QuicDrain.tla must be
 #            caught (a TLC violation); each Mutant of Link.tla must also
 #            fail the session interface alone (Refines, LinkSession.tla),
 #            each witness must be violated, and each trace fixture of
@@ -566,7 +566,7 @@ check | invariants)
 			tlcrun "$work/$cfg"
 		done
 	}
-	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges"
+	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges QuicDrain"
 	models() {
 		# PoolDrain (Min 2: a Drain failing halfway) and QuicWatchStops (two
 		# short stops, ~10 s) only in full: their mutants are CI's.
@@ -620,7 +620,7 @@ mutants)
 		else
 			sed -e "s/$2/$3/" "$(cfgpath "$1")" >"$jw/Mutant.cfg"
 		fi
-		dl=; [ "$mod" != Liveness.tla ] && [ "$mod" != QuicWatch.tla ] && [ "$mod" != Join.tla ] && [ "$mod" != JoinClose.tla ] && [ "$mod" != CreditWaiters.tla ] && [ "$mod" != SessionRead.tla ] && [ "$mod" != SessionWrite.tla ] && [ "$mod" != DirectPath.tla ] && [ "$mod" != RelayedClose.tla ] && [ "$mod" != HopHold.tla ] && [ "$mod" != EndAckLeg.tla ] && [ "$mod" != AckFrequency.tla ] && [ "$mod" != CreditGrow.tla ] && [ "$mod" != AckRanges.tla ] && [ "$1" != PoolDrain.cfg ] || dl=-deadlock
+		dl=; [ "$mod" != Liveness.tla ] && [ "$mod" != QuicWatch.tla ] && [ "$mod" != Join.tla ] && [ "$mod" != JoinClose.tla ] && [ "$mod" != CreditWaiters.tla ] && [ "$mod" != SessionRead.tla ] && [ "$mod" != SessionWrite.tla ] && [ "$mod" != DirectPath.tla ] && [ "$mod" != RelayedClose.tla ] && [ "$mod" != HopHold.tla ] && [ "$mod" != EndAckLeg.tla ] && [ "$mod" != AckFrequency.tla ] && [ "$mod" != CreditGrow.tla ] && [ "$mod" != AckRanges.tla ] && [ "$mod" != QuicDrain.tla ] && [ "$1" != PoolDrain.cfg ] || dl=-deadlock
 		if tlc "$jw/Mutant.cfg" "$mod" $dl >"$jw/m.out" 2>&1; then
 			echo "$3: not caught"
 			return 1
@@ -653,7 +653,7 @@ mutants)
 		# WitnessAct*: an action property (checked as a PROPERTY).
 		case $2 in WitnessAct*) kind=PROPERTY what="Action property" ;; *) kind=INVARIANT what=Invariant ;; esac
 		printf '%s %s\n' "$kind" "$2" >>"$jw/Witness.cfg"
-		dl=; [ "${3:-}" != Join.tla ] && [ "${3:-}" != JoinClose.tla ] && [ "${3:-}" != Liveness.tla ] && [ "${3:-}" != QuicWatch.tla ] && [ "${3:-}" != CreditWaiters.tla ] && [ "${3:-}" != SessionRead.tla ] && [ "${3:-}" != SessionWrite.tla ] && [ "${3:-}" != DirectPath.tla ] && [ "${3:-}" != RelayedClose.tla ] && [ "${3:-}" != HopHold.tla ] && [ "${3:-}" != EndAckLeg.tla ] && [ "${3:-}" != AckFrequency.tla ] && [ "${3:-}" != CreditGrow.tla ] && [ "${3:-}" != AckRanges.tla ] || dl=-deadlock
+		dl=; [ "${3:-}" != Join.tla ] && [ "${3:-}" != JoinClose.tla ] && [ "${3:-}" != Liveness.tla ] && [ "${3:-}" != QuicWatch.tla ] && [ "${3:-}" != CreditWaiters.tla ] && [ "${3:-}" != SessionRead.tla ] && [ "${3:-}" != SessionWrite.tla ] && [ "${3:-}" != DirectPath.tla ] && [ "${3:-}" != RelayedClose.tla ] && [ "${3:-}" != HopHold.tla ] && [ "${3:-}" != EndAckLeg.tla ] && [ "${3:-}" != AckFrequency.tla ] && [ "${3:-}" != CreditGrow.tla ] && [ "${3:-}" != AckRanges.tla ] && [ "${3:-}" != QuicDrain.tla ] || dl=-deadlock
 		if tlc "$jw/Witness.cfg" "${3:-MCLink.tla}" $dl >"$jw/m.out" 2>&1; then
 			echo "$2: never violated (vacuous)"
 			return 1
@@ -1057,6 +1057,14 @@ mutants)
 		job mutant AckRanges.cfg 'Mutant = "none"' "Mutant = \"$m\"" AckRanges.tla
 	done
 	for w in WitnessEvicted WitnessFull WitnessOrphanAcked; do job witness AckRanges.cfg $w AckRanges.tla; done
+	# quiclink's drain of one connection (QuicDrain.tla): the close on the
+	# peer's DONE not waiting for a stream being accepted (pending), or
+	# for the streams the 'N' count says are still on their way (the code
+	# before 4c19c6f: both).
+	for m in no-pending no-opened; do
+		job mutant QuicDrain.cfg 'Mutant = "none"' "Mutant = \"$m\"" QuicDrain.tla
+	done
+	for w in WitnessClosedOnDone WitnessDoneBeforeArrival WitnessPendingAtDone WitnessBothDone WitnessDrainReturned; do job witness QuicDrain.cfg $w QuicDrain.tla; done
 	# Credit's waiters (CreditWaiters.tla): the one-slot
 	# wake (the code before) strands a waiter and leaves its Acquire for
 	# good; passing the token on strands one that needs less (a stall

@@ -1041,6 +1041,20 @@ file endack.go
 old \tif s.wrote.Load() {\n\t\treturn link.ErrReset
 new \tif !s.wrote.Load() {\n\t\treturn link.ErrReset
 
+mutant qd-close-ignores-pending QuicDrain.tla:CloseCheck
+dir peerlink/quiclink
+run ^TestDrainKeepsAnUnacceptedSession$
+file quiclink.go
+old c.active == 0 && c.pending == 0 && (
+new c.active == 0 && (
+
+mutant qd-done-without-count QuicDrain.tla:SendDone
+dir peerlink/quiclink
+run ^TestDrainKeepsAnUnacceptedSession$
+file quiclink.go
+old \t\t\t\tc.sendCtl(ctlOpened, 0)\n
+new 
+
 mutant aw-read-opener-skips-answer TraceAutoWindow.tla:Read
 dir peerlink/quiclink
 run ^TestMutAutoWindowOpenerReadsAnswerFirst$

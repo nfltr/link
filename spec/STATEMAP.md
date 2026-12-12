@@ -318,19 +318,19 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `quiclink.Session.reset` | field | `EndAckLeg.tla`: sreset, rfail |
 | `quiclink.Session.stream` | field | none: quic stream handle |
 | `quiclink.Session.wrote` | field | `EndAckLeg.tla`: sw |
-| `quiclink.conn.active` | field | gap: quiclink's session count gating the close after DONE (waitIdle) is not modelled |
-| `quiclink.conn.accepted` | field | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2, 2 hand mutants) |
-| `quiclink.conn.opened` | field | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2, 2 hand mutants) |
-| `quiclink.conn.peerOpened` | field | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2, 2 hand mutants) |
-| `quiclink.conn.pending` | field | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2, 2 hand mutants) |
+| `quiclink.conn.active` | field | `QuicDrain.tla`: active, Idle |
+| `quiclink.conn.accepted` | field | `QuicDrain.tla`: accepted, Arrive |
+| `quiclink.conn.opened` | field | `QuicDrain.tla`: opened, OpenStream, SendDone |
+| `quiclink.conn.peerOpened` | field | `QuicDrain.tla`: peerOpened, Recv |
+| `quiclink.conn.pending` | field | `QuicDrain.tla`: pending, Arrive, Count, Refuse |
 | `quiclink.conn.chain` | field | none: negotiated option |
 | `quiclink.conn.ctl` | field | none: control stream handle |
 | `quiclink.conn.dOnce` | field | none: once guard |
 | `quiclink.conn.dg` | field | none: datagram receivers |
-| `quiclink.conn.done` | field | gap: quiclink's peer DONE ('D') and the close once idle are not modelled |
+| `quiclink.conn.done` | field | `QuicDrain.tla`: done, CloseCheck |
 | `quiclink.conn.ec` | field | none: stream id registry |
 | `quiclink.conn.endack` | field | `EndAckLeg.tla`: Kind |
-| `quiclink.conn.gone` | field | gap: quiclink's received peer GOAWAY ('G') is not modelled |
+| `quiclink.conn.gone` | field | `QuicDrain.tla`: gone, Pick |
 | `quiclink.conn.idle` | field | none: wake channel |
 | `quiclink.conn.n` | field | none: node pointer |
 | `quiclink.conn.peer` | field | none: peer name |
@@ -338,7 +338,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `quiclink.ctlAbort` | frame | `EndAckLeg.tla`: back, sfail |
 | `quiclink.ctlClean` | frame | `EndAckLeg.tla`: back, RClose |
 | `quiclink.ctlEndAck` | frame | `EndAckLeg.tla`: eackSent, back |
-| `quiclink.ctlOpened` | frame | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2) |
+| `quiclink.ctlOpened` | frame | `QuicDrain.tla`: ctl, SendDone, Recv |
 | `quiclink.ctlReceipt` | frame | `HopHold.tla`: rcvd, Recv |
 | `quiclink.endState.ackMu` | field | none: a lock, no protocol state |
 | `quiclink.endState.acked` | field | `EndAckLeg.tla`: eackSent |

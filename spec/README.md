@@ -2036,6 +2036,79 @@ write (quiclink requires fork `v0.63.1-nfltr.10`, whose Ack lines carry
 records the sender's losses by cause, each acknowledged later, and each
 range the receiver's history drops: the measurements above.
 
+## quiclink's drain (QuicDrain.tla, 2026-12-12)
+
+Finding (the link audit, L2, fixed in 4c19c6f): a draining quiclink Node sent
+DONE ('D') once its own sessions on a connection ended, and a peer holding
+DONE closed the connection (CONNECTION_CLOSE, code 0) once it had no
+session there. A session the drainer opened, wrote and closed just before
+its Drain (its Close returns once the FIN is queued) was not one yet: its
+stream still on its way, or accepted with its preamble read and not yet
+counted. The close dropped it whole; the opener's Close and Drain returned
+nil. The control stream and each session's stream are independent QUIC
+streams: DONE may arrive before them.
+
+Design. The peer counts a stream as pending from the moment
+`AcceptStream` returns it until `addLocked` counts it or it is refused
+(`conn.accepted`, `conn.pending`); the drainer sends 'N' with the count of
+streams it opened on the connection (`conn.opened`) before 'D'; the peer
+closes on DONE only once it has no session there, none pending, and
+`accepted >= peerOpened` (`waitIdle(ctx, true)`). Prior art: HTTP/2 and
+HTTP/3 GOAWAY's last stream ID (RFC 9113 6.8, RFC 9114 5.2): the
+receiver of the drain learns which of the sender's streams it must still
+process before it closes.
+
+`QuicDrain.tla` models one connection between Nodes A and B, either or
+both draining: each side's `Open` (`Pick`: counted, not while draining or
+after the peer's GOAWAY; `OpenStream`: `conn.opened`; `Close`), each
+stream's arrival at the other side (`Arrive`: accepted and pending) in
+any order with the control messages, `Count` or `Refuse`, the served
+session's `End`, `DrainStart` ('G'), `SendDone` ('N' count, 'D'), `Recv`
+(the control stream, in order), `CloseCheck` (run's `waitIdle`),
+`CloseConn`, `DrainReturn`, and `Cut` (Drain's ctx ends: CodeDrainDeadline).
+
+| Invariant / property | Meaning | Mutant that breaks it |
+| --- | --- | --- |
+| `NoSessionLost` | the connection never closes on a DONE while a stream whose Close returned nil is still to be read: served, or on its way to (or being accepted by) a receiver not draining (a draining one refuses it; its opener reads the reset) | `no-pending` (the close does not wait for a stream being accepted), `no-opened` (no 'N' count: the close on DONE once idle, a stream still on its way); the code before 4c19c6f had both |
+| `CountsMatch` | `opened`, `accepted`, `pending` are what the streams say; `peerOpened` never exceeds the peer's `opened` | |
+| `DrainEnds` (liveness, weak fairness on every step but `Pick`, `DrainStart` and `Cut`) | every Drain returns: nil once the connection closed, or ctx's error at `Cut` | |
+
+Witnesses (each violated): `WitnessClosedOnDone` (the connection closed
+on a DONE), `WitnessDoneBeforeArrival` (DONE read before a stream the
+drainer closed arrived), `WitnessPendingAtDone` (DONE held with a stream
+pending), `WitnessBothDone` (both sides drained), `WitnessDrainReturned`
+(a Drain returned on a DONE close).
+`QuicDrain.cfg` (A opens up to 2 sessions, B 1, either or both drain):
+204,707 distinct states, 4 min on the Mac (2 workers), every action taken
+(`-coverage 1`), `DrainEnds` included; each mutant violates
+`NoSessionLost` (`make spec-mutants`).
+
+| Environment assumption | Source |
+| --- | --- |
+| each QUIC stream delivers its bytes in order; distinct streams (the control stream, each session's) are independent: one may arrive before another sent earlier | RFC 9000 2.2, 2.4 |
+| `AcceptStream` returns a peer's stream once a frame of it arrived (a stream opened and written always sends one: the preamble) | RFC 9000 3.2; quic-go `AcceptStream` |
+| a stream's `Close` returns once its FIN is queued, before the peer read it; CONNECTION_CLOSE drops whatever is still on its way | RFC 9000 10.2 |
+| the apps close the sessions they hold, and read what they serve to its end (the Drain waits for them, as documented) | `Drain`'s doc |
+| one connection: a peer that read GOAWAY dials a new one for its next `Open` (not modelled) | `pick`, `usable` |
+
+Code: `peerlink/quiclink/quiclink.go` (`conn.run`, `waitIdle`,
+`acceptStream`, `Open`, `Drain`), `endack.go` (`sendCtl`, `control`).
+Conformance: `TestDrainKeepsAnUnacceptedSession` (stages `arrived`: the
+stream not yet accepted, as if its frames came after DONE; `preamble`:
+accepted, not yet counted) fails with either code mutant in
+(`qd-close-ignores-pending`, `CloseCheck`; `qd-done-without-count`,
+`SendDone`). No trace recorder.
+
+Compatibility: a peer older than 4c19c6f reads 'N' as an unknown control
+byte (ignored) and its varint count (every stream opened in the
+connection's life) as control bytes: a count below 64 is one byte under
+0x40 and harmless; a larger count's bytes may read as 'G',
+'D', 'C' or, on an ALPNEndAck connection, 'R', 'E' or 'A' followed by a
+stream id, which can swallow the 'D' after it (the old peer never closes;
+the drainer's Drain waits until its ctx ends). A drainer older than
+4c19c6f sends no 'N': the new peer's `peerOpened` stays 0 and it closes
+as before (with the pending count).
+
 ## Code map
 
 The files each model stands for (`scripts/check-spec-drift.sh`: a commit
@@ -2062,6 +2135,7 @@ holds in a `Spec-Reviewed:` trailer).
 | `SessionWrite.tla`, `TraceSessionWrite.tla` | `Session.Write` waiting for credit while `SetWriteDeadline` and its timer run | `mux.go`, `credit.go`, `trace_write_on.go` |
 | `DirectPath.tla`, `TraceDirectPath.tla` | the path layer: OPEN, RESUME, ACK, END, ABORT, the window and its growth, `Move` and `Attach` | `pathswitch/conn.go`, `pathswitch/config.go`, `pathswitch/grow.go`, `pathswitch/frame.go`, `pathswitch/trace_on.go` |
 | `AutoWindow.tla`, `TraceAutoWindow.tla` | a stream's receive window auto-tuned up to `MaxWindow` (the fork's flow controller); the windows quiclink asks for | `peerlink/quiclink/knobs.go`, `peerlink/quiclink/trace_autowin_on.go` |
+| `QuicDrain.tla` | quiclink's drain of one connection: GOAWAY, the streams each side opened in flight, pending and served, 'N' and DONE, the close once idle, Drain's return | `peerlink/quiclink/quiclink.go`, `peerlink/quiclink/endack.go` |
 
 ## Action map
 
