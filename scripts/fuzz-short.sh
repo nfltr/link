@@ -23,6 +23,7 @@ TARGETS=(
 	". FuzzSessionAPI"
 	"peerlink/quiclink FuzzPreamble"
 	"peerlink/quiclink FuzzAnswer"
+	"peerlink/quiclink FuzzSimBlackout"
 	"pathswitch FuzzReadFrame"
 )
 # Every fuzz target of the repository, by directory, is in TARGETS and
