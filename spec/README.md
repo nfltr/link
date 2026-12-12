@@ -2731,7 +2731,13 @@ racing `maintain`, three connection slots, two environment events; about
   and is dropped); `MinHeld` holds until `Close`. Mutants
   `drain-counts-takes` (M1), `drain-fail-keeps` (M2, on `PoolDrain.cfg`:
   Min = Max = 2, no `Open`, invariants only, full run in `make spec`),
-  `dial-no-closed-check`, `snapshot-before-cancel` (M3). Witnesses, each
+  `dial-no-closed-check`, `snapshot-before-cancel` (M3), `place-after-close`
+  (link audit L5: an Open whose OPEN went once Close cancelled `p.ctx`
+  returned its session on a connection Close shuts; `NoSessionOnLeaving`).
+  A dial in flight at `Close` ends with it (`connect` runs on the caller's
+  ctx and `p.ctx`; code mutant `pool-dial-outlives-close`): the model
+  cannot show that one, as every dial in it ends (a peer that never
+  answers is outside its environment). Witnesses, each
   violated by TLC (`make spec-mutants`): `WitnessOpen`, `WitnessWait`,
   `WitnessReplaced`, `WitnessPastMax`, `WitnessClosed`. `-coverage 1` on
   `Pool.cfg`: every action taken but the mutants' own (`MaintainReserve`,

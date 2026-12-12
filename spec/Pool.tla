@@ -34,7 +34,7 @@ VARIABLES
     pc,      \* Close: "open" | "cancelled" (p.ctx) | "done" (conns closed)
              \* (| "snapped": snapshot-before-cancel's snapshot taken first)
     env,     \* environment events so far (bounded by MaxEnv)
-    bad,     \* a session placed on a connection already going away or closed
+    bad,     \* a session placed on a connection already going away or closed, or after Close
     gr       \* Pool.growing: the Open whose pick asked for a background growth
              \* dial (PoolConfig.Grow) in flight, 0 when none (review r2 M5)
 
@@ -175,13 +175,18 @@ Pick(o) ==
     /\ UNCHANGED <<cs, ga, dead, sess, mtw, mt, dr, pc, env, bad>>
 
 \* OpenChain: ErrGoAway, ErrFull or net.ErrClosed send the Open back to pick.
+\* Its check after the OPEN (under p.mu) fails it once Close cancelled p.ctx
+\* too: Close found the connection idle and shuts it, so the session would
+\* die at its first use (link audit L5; mutant place-after-close, the code
+\* before).
 Place(o) ==
     /\ op[o].st = "place"
     /\ LET c == op[o].c IN
        IF Up(c) /\ (~ga[c] \/ Mutant = "open-on-goaway") /\ sess[c] < Cap
+          /\ (pc = "open" \/ Mutant = "place-after-close")
        THEN /\ sess' = [sess EXCEPT ![c] = @ + 1]
             /\ op' = [op EXCEPT ![o].st = "open"]
-            /\ bad' = (bad \/ ga[c])
+            /\ bad' = (bad \/ ga[c] \/ pc # "open")
        ELSE /\ op' = [op EXCEPT ![o].st = "pick"]
             /\ UNCHANGED <<sess, bad>>
     /\ UNCHANGED <<cs, ga, dead, dials, mtw, opw, mt, dr, pc, env, gr>>
@@ -388,7 +393,8 @@ TypeOK ==
     /\ dials \in Nat /\ env \in 0..MaxEnv
     /\ gr \in Opens \cup {0}
 
-\* No session goes on a connection that is going away or closed.
+\* No session goes on a connection that is going away or closed, nor once
+\* Close began.
 NoSessionOnLeaving == ~bad
 
 \* Concurrent Opens and maintain never dial past Max; only Drain's

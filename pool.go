@@ -298,8 +298,10 @@ func (p *Pool) Open(ctx context.Context, header []byte) (s *Session, err error) 
 			// m ended once the OPEN went (the Pool may have seen it end
 			// already): pick again, as for a failed OPEN, never a session
 			// on an ended connection (spec/Pool.tla Place needs it up, C18).
+			// Nor once Close ran (it found m idle and shuts it): Open fails
+			// from then on (TestPoolOpenRacingCloseFails, link audit L5).
 			p.mu.Lock()
-			if ended(m) {
+			if ended(m) || p.ctx.Err() != nil {
 				err = net.ErrClosed
 			}
 			if traceOn && o != 0 {
@@ -411,7 +413,14 @@ func (p *Pool) dial(ctx context.Context, next bool) (*Mux, error) {
 	return m, nil
 }
 
+// connect dials on ctx until Close: Open's and Drain's dials run on their
+// caller's ctx, and Close ends them too (a dial or handshake the peer
+// never finishes would hold its connection, and its caller, past Close:
+// TestPoolCloseEndsTheDialsInFlight).
 func (p *Pool) connect(ctx context.Context) (*Mux, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(p.ctx, cancel)()
 	nc, err := p.cfg.Dial(ctx)
 	if err != nil {
 		return nil, err

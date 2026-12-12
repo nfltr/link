@@ -645,8 +645,20 @@ new 				wg.Go(func() { _ = m.Close() })
 mutant pool-place-on-ended Pool.tla:Place
 run ^TestPoolOpenPassesAConnectionThatEndedDuringItsOpen$
 file pool.go
-old 			if ended(m) {\n\t\t\t\terr = net.ErrClosed
-new 			if false && ended(m) {\n\t\t\t\terr = net.ErrClosed
+old 			if ended(m) || p.ctx.Err() != nil {\n\t\t\t\terr = net.ErrClosed
+new 			if false && ended(m) || p.ctx.Err() != nil {\n\t\t\t\terr = net.ErrClosed
+
+mutant pool-place-after-close Pool.tla:Place
+run ^TestPoolOpenRacingCloseFails$
+file pool.go
+old 			if ended(m) || p.ctx.Err() != nil {
+new 			if ended(m) {
+
+mutant pool-dial-outlives-close Pool.tla:CloseStart
+run ^TestPoolCloseEndsTheDialsInFlight$
+file pool.go
+old 	defer context.AfterFunc(p.ctx, cancel)()
+new 	_ = context.AfterFunc
 
 mutant pool-goaway-not-repicked TracePool.tla:Start
 dir .
