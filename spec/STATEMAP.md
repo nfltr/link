@@ -318,6 +318,10 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `quiclink.Session.stream` | field | none: quic stream handle |
 | `quiclink.Session.wrote` | field | `EndAckLeg.tla`: sw |
 | `quiclink.conn.active` | field | gap: quiclink's session count gating the close after DONE (waitIdle) is not modelled |
+| `quiclink.conn.accepted` | field | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2, 2 hand mutants) |
+| `quiclink.conn.opened` | field | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2, 2 hand mutants) |
+| `quiclink.conn.peerOpened` | field | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2, 2 hand mutants) |
+| `quiclink.conn.pending` | field | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2, 2 hand mutants) |
 | `quiclink.conn.chain` | field | none: negotiated option |
 | `quiclink.conn.ctl` | field | none: control stream handle |
 | `quiclink.conn.dOnce` | field | none: once guard |
@@ -333,6 +337,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `quiclink.ctlAbort` | frame | `EndAckLeg.tla`: back, sfail |
 | `quiclink.ctlClean` | frame | `EndAckLeg.tla`: back, RClose |
 | `quiclink.ctlEndAck` | frame | `EndAckLeg.tla`: eackSent, back |
+| `quiclink.ctlOpened` | frame | gap: quiclink's DONE close is not modelled; guarded by TestDrainKeepsAnUnacceptedSession (LOSSAUDIT L2) |
 | `quiclink.ctlReceipt` | frame | `HopHold.tla`: rcvd, Recv |
 | `quiclink.endState.ackMu` | field | none: a lock, no protocol state |
 | `quiclink.endState.acked` | field | `EndAckLeg.tla`: eackSent |

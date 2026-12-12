@@ -14,11 +14,12 @@
 // (STOP_SENDING); Reset cancels both sides with an error code, so the peer
 // reads an error, never io.EOF. A Node's Drain opens a unidirectional
 // control stream on each of its connections and sends GOAWAY ('G') on it,
-// then DONE ('D') once its own sessions on that connection ended; a peer
+// then DONE ('D') once its own sessions on that connection ended, after
+// 'N' and the count of the streams it opened there; a peer
 // opens nothing more on a connection it got GOAWAY on, and the connection
-// closes (CONNECTION_CLOSE, code 0) once one side has the other's DONE and
-// no session of its own left on it: nothing either side still reads is in
-// flight then. A draining Node refuses new connections (CONNECTION_REFUSED)
+// closes (CONNECTION_CLOSE, code 0) once one side has the other's DONE,
+// every stream the other opened arrived, and no session of its own left
+// on it: nothing either side still reads is in flight then. A draining Node refuses new connections (CONNECTION_REFUSED)
 // and resets the streams peers open (code 1).
 //
 // Chaining (since v0.4.0): a connection that negotiated ALPNChain
@@ -304,10 +305,21 @@ type conn struct {
 	endack bool    // ALPNEndAck negotiated (endack.go)
 	ec     endConn // its sessions by stream id, the control stream's writer
 
+	opened atomic.Uint64 // streams this side opened on it (Open): its 'N' before DONE
+
 	// under n.mu
 	active int
-	idle   chan struct{} // closed when active drops to 0
+	idle   chan struct{} // closed (and replaced) when active, pending, accepted or peerOpened change
 	ctl    *quic.SendStream
+	// The peer's streams: accepted (AcceptStream returned them), pending
+	// (accepted, not yet counted in active or refused), and peerOpened,
+	// how many the peer opened (its 'N' before its DONE): the connection
+	// closes on DONE only once every one of them arrived and ended, so a
+	// session the peer opened and closed before its Drain is not dropped
+	// in flight (TestDrainKeepsAnUnacceptedSession; HTTP/2 and HTTP/3
+	// GOAWAY's last stream ID, RFC 9113 6.8, RFC 9114 5.2).
+	accepted, peerOpened uint64
+	pending              int
 
 	dg dgrams // datagram receivers (datagram.go)
 }
@@ -332,12 +344,15 @@ func (c *conn) addLocked() bool {
 func (c *conn) end() {
 	c.n.mu.Lock()
 	c.active--
-	if c.active == 0 {
-		close(c.idle)
-		c.idle = make(chan struct{})
-	}
+	c.changedLocked()
 	c.n.mu.Unlock()
 	c.n.sessions.Done()
+}
+
+// changedLocked wakes the waiters of c's idle state (under n.mu).
+func (c *conn) changedLocked() {
+	close(c.idle)
+	c.idle = make(chan struct{})
 }
 
 // watch closes c once no packet arrived for DeadAfter. QUIC's idle timer
@@ -450,13 +465,22 @@ func keepAliveAfter(iv time.Duration, st quic.ConnectionStats) time.Duration {
 // it reads the clock, with the connection's peer.
 var testHookWatchTick atomic.Pointer[func(peer string)]
 
-// waitIdle waits until c has no session of this Node's, or ctx ends.
-func (c *conn) waitIdle(ctx context.Context) bool {
+// testHookAccepting, set by a test, runs as a peer's stream arrived
+// (stage "arrived": AcceptStream returned it, nothing counted yet, as if
+// its frames were still in flight) and once its preamble was read
+// ("preamble": before the session is counted on its connection)
+// (TestDrainKeepsAnUnacceptedSession).
+var testHookAccepting atomic.Pointer[func(stage string)]
+
+// waitIdle waits until c has no session of this Node's, none of the
+// peer's still being accepted and (peer: after its DONE) every stream the
+// peer opened arrived, or ctx ends.
+func (c *conn) waitIdle(ctx context.Context, peer bool) bool {
 	for {
 		c.n.mu.Lock()
-		active, idle := c.active, c.idle
+		ok, idle := c.active == 0 && c.pending == 0 && (!peer || c.accepted >= c.peerOpened), c.idle
 		c.n.mu.Unlock()
-		if active == 0 {
+		if ok {
 			return true
 		}
 		select {
@@ -491,7 +515,7 @@ func (c *conn) run() {
 		case <-c.q.Context().Done():
 			return
 		}
-		if c.waitIdle(c.q.Context()) {
+		if c.waitIdle(c.q.Context(), true) {
 			_ = c.q.CloseWithError(CodeDone, "done")
 		}
 	}()
@@ -500,6 +524,14 @@ func (c *conn) run() {
 		if err != nil {
 			return
 		}
+		if h := testHookAccepting.Load(); h != nil {
+			(*h)("arrived")
+		}
+		c.n.mu.Lock()
+		c.accepted++
+		c.pending++
+		c.changedLocked()
+		c.n.mu.Unlock()
 		go c.n.acceptStream(c, st)
 	}
 }
@@ -532,6 +564,7 @@ func (n *Node) Open(ctx context.Context, peer string, header []byte) (peerlink.S
 		}
 		st, err := c.q.OpenStreamSync(ctx)
 		if err == nil {
+			c.opened.Add(1)
 			s := &Session{stream: st, c: c}
 			s.track()
 			var pre []byte
@@ -622,6 +655,12 @@ func readPreamble(r io.Reader) ([]byte, error) {
 // acceptStream reads a stream's preamble and hands it to Serve's accept;
 // before Serve, while draining or on a bad preamble, it is reset.
 func (n *Node) acceptStream(c *conn, st *quic.Stream) {
+	defer func() { // pending until counted in active (addLocked) or refused
+		n.mu.Lock()
+		c.pending--
+		c.changedLocked()
+		n.mu.Unlock()
+	}()
 	refuse := func() {
 		st.CancelRead(CodeRefused)
 		st.CancelWrite(CodeRefused)
@@ -642,6 +681,9 @@ func (n *Node) acceptStream(c *conn, st *quic.Stream) {
 	}
 	traceAWRead(c.q, st, preambleLen(c.chain, h))
 	_ = st.SetReadDeadline(time.Time{})
+	if h := testHookAccepting.Load(); h != nil {
+		(*h)("preamble")
+	}
 	n.mu.Lock()
 	accept, draining := n.accept, n.draining
 	ok := accept != nil && c.addLocked()
@@ -850,7 +892,8 @@ func (n *Node) Drain(ctx context.Context) error {
 	for _, c := range conns {
 		go func() {
 			c.send('G')
-			if c.waitIdle(ctx) {
+			if c.waitIdle(ctx, false) {
+				c.sendCtl(ctlOpened, 0)
 				c.send('D')
 			}
 		}()

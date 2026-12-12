@@ -45,6 +45,7 @@ const (
 	ctlEndAck  = 'E'
 	ctlAbort   = 'A'
 	ctlClean   = 'C' // before an 'A': a clean Close's (emptyEnd)
+	ctlOpened  = 'N' // before 'D': how many streams this side opened on the connection (varint)
 )
 
 // errClosedClean is a wait's end at the peer's 'C' 'A' (endErr maps it).
@@ -353,7 +354,7 @@ func (s *Session) OnGrant(f func(n int)) {
 
 // sendCtl writes a control message to the peer (opening the control
 // stream): b's bytes, then, when b is 'R', 'E' or 'A', sid's (each
-// such byte followed by it).
+// such byte followed by it), when 'N' the count of streams opened.
 func (c *conn) sendCtl(b0 byte, sid quic.StreamID, more ...byte) {
 	var p []byte
 	for _, b := range append([]byte{b0}, more...) {
@@ -361,6 +362,8 @@ func (c *conn) sendCtl(b0 byte, sid quic.StreamID, more ...byte) {
 		case 0:
 		case ctlReceipt, ctlEndAck, ctlAbort:
 			p = quicvarint.Append(append(p, b), uint64(sid)) // #nosec G115 -- a stream id is under 2^62
+		case ctlOpened:
+			p = quicvarint.Append(append(p, b), c.opened.Load())
 		default:
 			p = append(p, b)
 		}
@@ -405,6 +408,15 @@ func (c *conn) control() {
 		case 'G':
 			c.gone.Store(true)
 			c.n.changedNow()
+		case ctlOpened: // the streams the peer opened, before its DONE
+			k, err := quicvarint.Read(r)
+			if err != nil {
+				return
+			}
+			c.n.mu.Lock()
+			c.peerOpened = k
+			c.changedLocked()
+			c.n.mu.Unlock()
 		case 'D':
 			c.dOnce.Do(func() { close(c.done) })
 		case ctlReceipt, ctlEndAck, ctlAbort:

@@ -366,11 +366,19 @@ func (c *Conn) CloseWrite() error {
 // at most Config.Linger with nothing heard from the peer (it is gone: spec
 // LingerOut). If the wait ran out, the session is reset (an ABORT, as
 // TCP's RST); otherwise its streams end cleanly. After this end's Abort
-// it returns at once and the reset lingers as Abort's.
-func (c *Conn) Close() error {
+// it returns at once and the reset lingers as Abort's. It returns nil
+// only for a clean end, the peer holding every byte and the END; else
+// why not (ErrReset, ErrDetached, ...): a nil Close after a reset told
+// the writer its bytes arrived (TestCloseReportsAReset).
+func (c *Conn) Close() (err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closeRead()
+	defer func() {
+		if !c.left() {
+			err = c.err
+		}
+	}()
 	if c.gone {
 		return nil
 	}

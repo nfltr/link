@@ -167,10 +167,13 @@ What it costs, and when not to use it:
   would time out late by as long as it could not send
   (`TestDeadPeerSendStalled`: 5.4 s before, within 4.5 s now).
 - Drain: refuses new connections (CONNECTION_REFUSED) and new streams
-  (code 1); sends GOAWAY on each connection's control stream, then DONE
-  once its own sessions there ended; a connection closes once one side
-  holds the other's DONE and has no session left on it, so nothing either
-  side still reads is in flight. A peer that got GOAWAY dials a new
+  (code 1); sends GOAWAY on each connection's control stream, then, once
+  its own sessions there ended, 'N' with the count of streams it opened
+  there and DONE; a connection closes once one side holds the other's
+  DONE, every stream the other opened arrived, and it has no session left
+  on it, so nothing either side still reads is in flight
+  (`TestDrainKeepsAnUnacceptedSession`: a session opened and closed just
+  before the Drain was dropped whole before). A peer that got GOAWAY dials a new
   connection for its next `Open`.
 - The reverse direction (peers behind NAT): a Node without `Config.Dial`
   opens its sessions on the connections peers dialled in; a Node listing a

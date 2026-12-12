@@ -151,6 +151,13 @@ file conn.go
 old k := min(uint64(len(p)-n), c.w-(c.hi-c.acked))
 new k := min(uint64(len(p)-n), c.w-(c.hi-c.acked)+1)
 
+mutant close-reset-nil TraceDirectPath.tla:Abort
+dir pathswitch
+run ^(TestCloseReportsAReset)$
+file conn.go
+old 		if !c.left() {\n\t\t\terr = c.err
+new 		if false {\n\t\t\terr = c.err
+
 mutant read-no-wake TraceDirectPath.tla:Read
 dir pathswitch
 run ^(TestReadSendsTheAckDue)$

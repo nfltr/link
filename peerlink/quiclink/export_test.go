@@ -116,3 +116,14 @@ func ReadEOFAfterAckForTest(s *Session) {
 // SameConnForTest reports whether x and y are on one connection (one
 // control stream).
 func SameConnForTest(x, y *Session) bool { return x.c == y.c }
+
+// SetAcceptingHook makes f run as a peer's stream arrived (stage
+// "arrived") and after its preamble was read ("preamble"), before its
+// session is counted; nil removes it.
+func SetAcceptingHook(f func(stage string)) {
+	if f == nil {
+		testHookAccepting.Store(nil)
+		return
+	}
+	testHookAccepting.Store(&f)
+}

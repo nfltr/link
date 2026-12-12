@@ -5,6 +5,7 @@ package pathswitch
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -43,7 +44,10 @@ func TestEndAckedOnlyOnceRead(t *testing.T) {
 			if _, err := c.Read(make([]byte, 1)); err != nil {
 				return err
 			}
-			return c.Close()
+			if err := c.Close(); !errors.Is(err, ErrReset) { // it dropped bytes unread: the reset, reported
+				return fmt.Errorf("Close: %v, want %v", err, ErrReset)
+			}
+			return nil
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
