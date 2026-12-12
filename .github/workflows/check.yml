@@ -75,7 +75,7 @@ jobs:
   race:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +86,9 @@ jobs:
       - run: make test-race
       - run: make test-linkdebug
       - run: make test-clock-skew
+      # a data-path change on a starved machine (scripts/data-load.sh):
+      # after the race tests, so its load does not starve them
+      - run: make data-load
   # The seeded simulator (SIM.md): 1M steps of each scenario, then 40
   # TestSimMux runs' traces checked against spec/Trace.tla.
   sim:

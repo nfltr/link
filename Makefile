@@ -105,6 +105,13 @@ LOAD_COUNT ?= 5
 test-under-load:
 	@test -n "$(PKGS)" || { echo "test-under-load: PKGS='<packages>' is required" >&2; exit 2; }
 	@./scripts/test-under-load.sh $(LOAD_COUNT) $(PKGS)
+# data-load (make ci's race job, last; on Linux): when the commits since
+# origin/main change a data-path file, the session's, peerlink's,
+# pathswitch's and quiclink's tests under test-under-load and pathswitch's
+# under -race again (scripts/data-load.sh); else it says why it skipped.
+.PHONY: data-load
+data-load:
+	./scripts/data-load.sh
 # stress-race: PKGS (go test arguments: packages, -run) with -race -count
 # COUNT (20) (`make stress-race PKGS='-run TestX ./peerlink/'`);
 # a nested module's: PKGS='-C peerlink/quiclink -run TestX .'.
