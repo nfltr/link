@@ -78,7 +78,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Credit.flush` | field | none: flush hook callback |
 | `link.Credit.grant` | field | `Link.tla`: SendWindow |
 | `link.Credit.grown` | field | `CreditGrow.tla`: grown |
-| `link.Credit.grows` | field | gap: FeatureGrow negotiation is not modelled (CreditGrow.tla assumes it on, Link.tla off) |
+| `link.Credit.grows` | field | gap: FeatureGrow negotiation is not modelled (CreditGrow.tla assumes it on, Link.tla off); cannot lose/dup/reorder/hang: set once at the handshake from features&peerFeatures (conn.go:272), the same on both ends; each mode is checked (CreditGrow.tla on, Link.tla off) and no session sees a switch |
 | `link.Credit.growths` | field | none: stats counter |
 | `link.Credit.gt` | field | none: trace hook |
 | `link.Credit.mu` | field | none: a lock, no protocol state |
@@ -186,7 +186,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.joint.done` | field | none: completion callback |
 | `link.joint.err` | field | `RelayedClose.tla`: cabort |
 | `link.joint.first` | field | none: observer timing |
-| `link.joint.held` | field | gap: Forward's wait for the onward answer (direction 0's failure held until it comes) is not modelled |
+| `link.joint.held` | field | gap: Forward's wait for the onward answer (direction 0's failure held until it comes) is not modelled; cannot lose/hang: held only defers direction 0's same ended() call until answered(), which every Forward path calls once (join.go answered(true) / answered(false) after each error case); Answered ends with in, out or AnswerTimeout |
 | `link.joint.jtr` | field | none: trace hook |
 | `link.joint.left` | field | `JoinClose.tla`: d0, d1 |
 | `link.joint.moved` | field | none: stats counter |
@@ -194,7 +194,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.joint.n` | field | none: stats counter |
 | `link.joint.obs` | field | none: observer callback |
 | `link.joint.over` | field | `JoinClose.tla`: d0, d1 |
-| `link.joint.pending` | field | gap: Forward's wait for the onward answer before direction 1 starts is not modelled |
+| `link.joint.pending` | field | gap: Forward's wait for the onward answer before direction 1 starts is not modelled; cannot lose/hang: cleared under j.mu by answered(), called once on every Forward path; held runs after it, so direction 0's end is decided once |
 | `link.joint.s` | field | none: handles of the two joined sessions |
 | `link.joint.taking` | field | `RelayedClose.tla`: d1 |
 | `link.joint.whole` | field | `JoinClose.tla`: whole |
@@ -216,8 +216,8 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.sessionCredit.win` | field | `CreditGrow.tla`: win |
 | `link.sessionCredit.wt` | field | none: trace hook |
 | `link.sessionCredit.wtr` | field | none: trace hook |
-| `link.statusBound` | state | gap: the hello handshake (admission) is not modelled; the spec starts at Up |
-| `link.statusRefused` | state | gap: the hello handshake (admission) is not modelled; the spec starts at Up |
+| `link.statusBound` | state | gap: the hello handshake (admission) is not modelled; the spec starts at Up; cannot lose: the handshake ends before any Conn or session exists, so no session byte can be in flight |
+| `link.statusRefused` | state | gap: the hello handshake (admission) is not modelled; the spec starts at Up; cannot lose: refusal is ErrRefused before any Conn exists (handshake.go readReplyV2), so there are no sessions to lose |
 | `link.typeAbort` | frame | `Link.tla`: ABT, Closing |
 | `link.typeAccept` | frame | `Link.tla`: RecvAccept |
 | `link.typeChainOpen` | frame | `Link.tla`: RecvOpen |
@@ -225,7 +225,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.typeData` | frame | `Link.tla`: RecvData |
 | `link.typeEndAck` | frame | `EndAckLeg.tla`: SRecv |
 | `link.typeGoAway` | frame | `Link.tla`: GoAway |
-| `link.typeMsg` | frame | gap: message frames are not modelled (README "What is abstracted"); a Mux drops them |
+| `link.typeMsg` | frame | gap: message frames are not modelled (README "What is abstracted"); a Mux drops them; cannot lose session data: message frames carry no session bytes and take no credit; a Mux drops them by contract (sendMsg doc) |
 | `link.typeOpen` | frame | `Link.tla`: RecvOpen |
 | `link.typePing` | frame | `Link.tla`: Ping |
 | `link.typePong` | frame | `Link.tla`: Pong |
@@ -288,25 +288,25 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `peerlink.joint.err` | field | none: error report |
 | `peerlink.joint.fin` | field | `Join.tla`: d1 |
 | `peerlink.joint.first` | field | none: stats timestamp |
-| `peerlink.joint.held` | field | gap: direction 0's failed end held while Forward awaits the onward answer is not modelled |
+| `peerlink.joint.held` | field | gap: direction 0's failed end held while Forward awaits the onward answer is not modelled; cannot lose/hang: as link.joint.held; peerlink/chain.go calls answered(true) or answered(false) on every Forward path |
 | `peerlink.joint.left` | field | `Join.tla`: d0, d1 |
 | `peerlink.joint.moved` | field | none: byte stats |
 | `peerlink.joint.mu` | field | none: a lock, no protocol state |
 | `peerlink.joint.n` | field | none: byte stats |
 | `peerlink.joint.obs` | field | none: observer hook |
 | `peerlink.joint.over` | field | `Join.tla`: d0, d1 |
-| `peerlink.joint.pending` | field | gap: Forward's wait for the onward answer (which holds direction 0's failure) is not modelled |
+| `peerlink.joint.pending` | field | gap: Forward's wait for the onward answer (which holds direction 0's failure) is not modelled; cannot lose/hang: as link.joint.pending (peerlink/chain.go answered) |
 | `peerlink.joint.syncing` | field | `HopHold.tla`: syncing |
 | `peerlink.joint.tr` | field | none: trace hook |
 | `peerlink.session.Session` | field | none: embedded session |
 | `peerlink.session.done` | field | none: drain callback |
 | `peerlink.session.once` | field | none: once guard |
-| `quiclink.Session.aDone` | field | gap: chain answer read state not modeled; quiclink chain answers have no spec |
-| `quiclink.Session.aErr` | field | gap: chain answer error not modeled; quiclink chain answers have no spec |
+| `quiclink.Session.aDone` | field | gap: chain answer read state not modeled; quiclink chain answers have no spec; cannot lose/reorder: the answer is read once under amu, reading at most parseAnswer's need, so no session byte is consumed; a deadline keeps abuf and the read resumes |
+| `quiclink.Session.aErr` | field | gap: chain answer error not modeled; quiclink chain answers have no spec; cannot lose: the answer's sticky result under amu; the stream is cancelled only for a refusal (no data follows) |
 | `quiclink.Session.abuf` | field | none: answer read buffer |
 | `quiclink.Session.accepter` | field | none: role flag |
 | `quiclink.Session.amu` | field | none: a lock, no protocol state |
-| `quiclink.Session.ans` | field | gap: chain answer sent flag not modeled; quiclink chain answers have no spec |
+| `quiclink.Session.ans` | field | gap: chain answer sent flag not modeled; quiclink chain answers have no spec; cannot reorder: the accepter's answer is written inside ansOnce before any data (autoAccept); ans is only a fast path, and a racing writer blocks in ansOnce until the answer is written |
 | `quiclink.Session.ansOnce` | field | none: once guard |
 | `quiclink.Session.c` | field | none: conn pointer |
 | `quiclink.Session.chain` | field | none: chain metadata |
