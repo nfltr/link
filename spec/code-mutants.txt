@@ -4,7 +4,12 @@
 # then dir (module directory, default .), run (the -run pattern), file,
 # old (text that is in the file exactly once) and new (in both, \n is a
 # newline and \t a tab), and optionally open: a known survivor and why
-# (an open finding: reported, not failed).
+# (an open finding: reported, not failed). A mutant with a trace line
+# (trace <checker>: scripts/spec.sh check1's, e.g. live, eatrace, dtrace,
+# ptrace) is a trace mutant (trace_mutants_test.go, `make
+# spec-trace-mutants`), the reverse: its run tests must PASS with it in,
+# plainly and traced, and the checker must reject a trace of that run
+# (with no mutant in, the same run's traces all accepted).
 
 mutant open-past-max Trace.tla:Open
 run ^(TestSendOpenHoldsThePeersMaxSessions|TestMuxMaxSessions)$
@@ -1087,3 +1092,27 @@ run ^TestCloseWaitsForALivePeerPastLinger$
 file conn.go
 old 		if c.heard == h && c.acked == a && !ok() {
 new 		if c.acked == a && !ok() {
+
+# Trace mutants (TestTraceMutants, make spec-trace-mutants): the tests pass
+# with each in; the trace check (spec.sh check1 <trace>) rejects its run.
+mutant live-fire-early TraceLive.tla:Fire
+run ^TestSlowFrameIsNoDeadPeer$/^2048$
+trace live
+file conn.go
+old t.Reset(due - now)
+new t.Reset((due - now) / 2)
+
+mutant eal-final-word-twice TraceEndAckLeg.tla:RClose
+dir peerlink/quiclink
+run ^TestEndAckEmptyStreamAfterThePeersWholeClose$
+trace eatrace
+file endack.go
+old \tif s.ends.acked {\n\t\treturn\n\t}\n\ts.ends.acked = true\n\tif traceOn && ev != ""
+new \ts.ends.acked = true\n\tif traceOn && ev != ""
+
+mutant live-first-fire-early TraceLive.tla:Fire
+run ^TestSlowFrameIsNoDeadPeer$/^2048$
+trace live
+file conn.go
+old t := time.NewTimer(iv)\n\tdefer t.Stop()\n\tpingAt, looked
+new t := time.NewTimer(iv / 2)\n\tdefer t.Stop()\n\tpingAt, looked

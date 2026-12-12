@@ -35,6 +35,7 @@ import (
 type codeMutant struct {
 	name, action, dir, run, file, old, new string
 	open                                   string // a known survivor: why (an open finding), reported, not failed
+	trace                                  string // a trace mutant: the checker (spec.sh check1) that must reject its run's trace
 }
 
 // codeEnv: the traced actions spec/code-mutants.txt declares no code of
@@ -82,13 +83,13 @@ func parseCodeMutants(text string) ([]codeMutant, map[string]string, error) {
 		case "old", "new": // \n and \t: a newline and a tab
 			val = strings.NewReplacer(`\n`, "\n", `\t`, "\t").Replace(val)
 			fallthrough
-		case "dir", "run", "file", "open":
+		case "dir", "run", "file", "open", "trace":
 			if m == nil {
 				return nil, nil, fmt.Errorf("spec/code-mutants.txt:%d: %s outside a mutant: start one with `mutant <name> <Spec.tla>:<Action>`", i+1, key)
 			}
-			*map[string]*string{"dir": &m.dir, "run": &m.run, "file": &m.file, "old": &m.old, "new": &m.new, "open": &m.open}[key] = val
+			*map[string]*string{"dir": &m.dir, "run": &m.run, "file": &m.file, "old": &m.old, "new": &m.new, "open": &m.open, "trace": &m.trace}[key] = val
 		default:
-			return nil, nil, fmt.Errorf("spec/code-mutants.txt:%d: unknown key %q (mutant, dir, run, file, old, new, open, env)", i+1, key)
+			return nil, nil, fmt.Errorf("spec/code-mutants.txt:%d: unknown key %q (mutant, dir, run, file, old, new, open, trace, env)", i+1, key)
 		}
 	}
 	names := map[string]bool{}
@@ -104,6 +105,9 @@ func parseCodeMutants(text string) ([]codeMutant, map[string]string, error) {
 		if m.dir == "" {
 			m.dir = "."
 		}
+		if _, ok := traceCheckers[m.trace]; m.trace != "" && (!ok || m.open != "") {
+			return nil, nil, fmt.Errorf("spec/code-mutants.txt: mutant %q: trace %q is no checker of TestTraceMutants (or has an open line)", m.name, m.trace)
+		}
 	}
 	return out, env, nil
 }
@@ -117,6 +121,7 @@ func TestCodeMutantsRefuses(t *testing.T) {
 		{"mutant a Trace.tla:Open\nwhat x\n", "unknown key \"what\""},
 		{"mutant a Trace.tla:Open\nrun .\nfile conn.go\nold x\nnew x\n", "needs an action, run, file, old and a different new"},
 		{ok + ok, "two mutants named \"a\": rename one"},
+		{ok + "trace nope\n", "is no checker of TestTraceMutants"},
 	} {
 		if _, _, err := parseCodeMutants(c.text); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q: %v, want an error with %q", c.text, err, c.want)
@@ -167,6 +172,7 @@ func TestCodeMutants(t *testing.T) {
 		t.Skip("CODE_MUTANTS=1 runs each mutant's tests (make spec-mutants)")
 	}
 	ms := readCodeMutants(t)
+	ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return m.trace != "" }) // TestTraceMutants'
 	if only := os.Getenv("CODE_MUTANTS_ONLY"); only != "" {
 		re := regexp.MustCompile(only)
 		ms = slices.DeleteFunc(ms, func(m codeMutant) bool { return !re.MatchString(m.name) })

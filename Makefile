@@ -314,6 +314,18 @@ check-spec-map:
 test-traces-all:
 	./scripts/traces-all_test.sh
 
+# spec-traces-ci, make ci's share of spec-traces: every recorder's tests
+# run traced (spec.sh traces), and of each checker's distinct traces
+# TRACE_SAMPLE (2) are checked, rotated daily; plus one trace per checker
+# with a line no action maps, which must be rejected. spec-trace-mutants:
+# the trace mutants of spec/code-mutants.txt (tests pass, the trace check
+# rejects).
+.PHONY: spec-traces-ci spec-trace-mutants
+spec-traces-ci:
+	t0=$$(date +%s); TRACE_SAMPLE=$${TRACE_SAMPLE:-2} ./scripts/spec.sh traces && echo "spec-traces-ci: $$(($$(date +%s) - t0)) s"
+spec-trace-mutants:
+	t0=$$(date +%s); TRACE_MUTANTS=1 go test -count=1 -timeout 20m -run '^TestTraceMutants$$' -v . >$${TMPDIR:-/tmp}/trace-mutants.out 2>&1; st=$$?; grep -E 'trace_mutants_test.go:[0-9]+: |^(ok|FAIL)' $${TMPDIR:-/tmp}/trace-mutants.out; echo "spec-trace-mutants: $$(($$(date +%s) - t0)) s"; exit $$st
+
 spec-traces: test-traces-all
 	t0=$$(date +%s); ./scripts/spec.sh traces && echo "traces: $$(($$(date +%s) - t0)) s"
 	TLC_JOBS=$(TLC_JOBS) ./scripts/spec.sh traces-all

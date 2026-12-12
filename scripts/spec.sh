@@ -75,6 +75,13 @@ CFG
 	META=$work/states-live-$(basename "$1")-$2 TLC_WORKERS=1 tlc "${jw:-$work}/live.cfg" TraceLive.tla -deadlock
 }
 
+# neg FILE CHECKER:ARG: CHECKER (ARG - for none) must reject FILE (a
+# trace with a line no action of its model maps: traces' honesty check).
+neg() {
+	nc=${2%%:*} na=${2#*:}
+	if [ "$na" = - ]; then ! $nc "$1"; else ! $nc "$1" "$na"; fi
+}
+
 # trace FILE: TLC on one recorded trace (spec/Trace.tla).
 trace() {
 	cfg=$work/$(basename "$1").cfg
@@ -1328,6 +1335,33 @@ traces)
 		echo
 		echo "$k events no trace took:${gap:- none}"
 	done
+	if [ -n "${TRACE_SAMPLE:-}" ]; then
+		# make ci's share (spec-traces-ci): every test above ran and wrote
+		# its traces; of each checker's (and argument's) distinct traces
+		# TRACE_SAMPLE are checked, picked by TRACE_SEED (default: the day,
+		# so the days go round them all). Then the check's honesty: the
+		# group's shortest picked trace with a line no action maps added
+		# must be rejected (neg).
+		seed=${TRACE_SEED:-$(($(date -u +%s) / 86400))}
+		while IFS='	' read -r l f o c a; do
+			printf '%s:%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$c" "$a" "$(cksum <"$f" | tr ' ' _)" "$(wc -l <"$f" | tr -d ' ')" "$l" "$f" "$o" "$c" "$a"
+		done <"$work/checks" | sort -t'	' -k1,1 -k2,2 -u >"$work/distinct"
+		awk -F'\t' -v n="$TRACE_SAMPLE" -v seed="$seed" '
+			{ g[$1] = g[$1] + 1; it[$1, g[$1]] = $0 }
+			END { for (k in g) { m = g[k]; s = seed % m
+				for (i = 0; i < n && i < m; i++) print it[k, (s + i * int((m + n - 1) / n)) % m + 1] } }' "$work/distinct" |
+			sort -u >"$work/sample"
+		cp "$work/checks" "$work/checks.all"
+		cut -f4- "$work/sample" >"$work/checks"
+		sort -t'	' -k1,1 -k3,3n "$work/sample" | awk -F'\t' '!seen[$1]++' | while IFS='	' read -r g k z l f o c a; do
+			x=$o.unmapped
+			cp "$f" "$x"
+			s=; [ "$c" != live ] || s=",\"side\":\"$a\""
+			printf '{"ev":"NoStepMapsThis"%s}\n' "$s" >>"$x"
+			chk "unmapped $l" "$x" "$x" neg "$c:$a"
+		done
+		echo "traces: TRACE_SAMPLE=$TRACE_SAMPLE TRACE_SEED=$seed: $(grep -vc '^unmapped' "$work/checks") picked of $(wc -l <"$work/distinct" | tr -d ' ') distinct ($(wc -l <"$work/checks.all" | tr -d ' ') in all), $(grep -c '^unmapped' "$work/checks") honesty checks (a line no action maps: rejected)"
+	fi
 	tj=${TLC_JOBS:-$(scripts/jobcpus.sh)}
 	rm -f "$work/tok"
 	mkfifo "$work/tok"
@@ -1351,10 +1385,10 @@ traces)
 	while IFS='	' read -r l f o c a; do
 		n=$((n + 1))
 		if [ -f "$o.ok" ]; then
-			echo "$l: $(wc -l <"$f" | tr -d ' ') lines: accepted"
+			echo "$l: $(wc -l <"$f" | tr -d ' ') lines: $([ "$c" = neg ] && echo "rejected, as it must be" || echo accepted)"
 		else
 			bad=$((bad + 1))
-			echo "$l: $(wc -l <"$f" | tr -d ' ') lines: REJECTED"
+			echo "$l: $(wc -l <"$f" | tr -d ' ') lines: $([ "$c" = neg ] && echo "ACCEPTED, a line no action maps: the check is no check" || echo REJECTED)"
 			grep -E -B2 -A12 'rejected at|unknown event|Error' "$o.out" | head -24
 			tail -5 "$o.out"
 			[ -z "${TRACE_KEEP:-}" ] || cp "$f" "$TRACE_KEEP/"
