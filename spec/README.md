@@ -3044,6 +3044,7 @@ waiting, the keep-alive due).
 |---|---|
 | `NoFalseDead` | a live peer is never closed, by the watch or the backstop, for any keep-alive period K and any stop of MinSleep..MaxSleep |
 | `DetectBound` | a running process closes a silent connection within Quiet + Timeout/2 + D + 2 Late of the later of its last packet and its last start (Interval + 17/16 Timeout + 2 Late when K = Interval; `WitnessTight`: reached) |
+| `LoadBound` | a starved process (every tick late, `QuicWatchLoad.cfg`) closes a dead peer's connection within LoadTicks x (G + MaxSleep + Late) + D + MaxSleep + Late of its last packet |
 | `WatchFirst` | on a running process the watch closes before the idle timeout: the peer is told (CONNECTION_CLOSE), it does not wait out its own bound |
 | ASSUMEs | B > K + Timeout + D + 3 Late (the backstop past the watch's bound); MaxSleep + K + Rtt + Late < B: a stop longer than B - (K + Rtt + Late) lets the backstop close a live peer silently, the ceiling (with B = 4 x (Interval + Timeout): about 18 s at `fast`, 60 s at `default`) |
 
@@ -3055,7 +3056,25 @@ the backstop's close is reached; every action taken there, `-coverage
 1`; the first two take no `Sleep`, `Wake`, discounted gap or `IdleClose`),
 `QuicWatchStops.cfg` (two stops of 0..5, each unseen in the tick gaps, Rtt
 6, the code's backstop; `make spec` only, about 12 s: its mutants are CI's;
-no `IdleClose`).
+no `IdleClose`), `QuicWatchLoad.cfg` (DIRECTBACK, 2026-12-12: a starved
+process, up to 8 stops of 2..3, each tick late past 1.25 G; the peer dies
+by G, the state constraint `DiesEarly`; `LoadBound`: the watch closes
+within LoadTicks = ceil(Quiet/G) + 2 ticks of the last packet, each at most
+G + MaxSleep + Late apart, plus its second look; at `fast` with ticks up to
+500 ms late about 8.2 s, before the 18 s backstop).
+
+DIRECTBACK (UNDERLOAD's finding, nfltr's direct path under load: a 6 s
+blackout never read as one, the transfer stalled 35 s): a late tick moved
+`seen` on by its whole gap and took no verdict, so a process whose every
+other tick came 1.25 G late saw a dead peer only at the backstop (18 s at
+`fast`), past a 6 s blackout: the connection lived, QUIC's backed-off
+probes stalled it. A late tick now discounts the gap less the tick's own
+G and judges: a stop's silence is still not the peer's (`NoFalseDead` on
+every configuration), and late ticks add up to a verdict. The ASSUME
+`Late <= G/4` stays: what is later is a stop. Sim:
+`peerlink/quiclink/sim_blackout_test.go` (`TestSimBlackout`,
+`FuzzSimBlackout`: two Nodes in a synctest bubble, a seeded blackout and
+tick lateness; seed 12 fails the code before).
 
 Mutants (`make spec-mutants`): `quiet-ignores-pto` (Quiet = Interval +
 Timeout/2 without the idle start, the code before QW1: `NoFalseDead` on
@@ -3066,14 +3085,17 @@ code before LIVESTARVE: `WatchFirst`), `never-close` (`DetectBound`),
 `ignores-idle-start` (the code before QW2: `NoFalseDead` on
 `QuicWatchStops.cfg`), `one-look` (the code before QW4: the verdict closes
 at once) and `look-at-once` (D = 0: a second look with no time for quic-go's
-run loop), both `NoFalseDead` there.
+run loop), both `NoFalseDead` there; `whole-gap` (the code before
+DIRECTBACK: `LoadBound` on `QuicWatchLoad.cfg`; code mutant
+`qwatch-whole-gap`).
 Witnesses: `WitnessWatch`,
 `WitnessTight` (both configurations), `WitnessStarvedLive` (a live peer's
 tick due with nothing processed for Quiet: only with `Sleep`),
 `WitnessIdle` (the backstop's close), `WitnessLateKeepAlive` (a live
 peer's tick with Quiet passed, no gap seen, the keep-alive sent late: the
 verdict the idle start withholds, `QuicWatchStops.cfg`),
-`WitnessSecondLook` (a verdict the second look took back, there).
+`WitnessSecondLook` (a verdict the second look took back, there),
+`WitnessLoadClose` (the watch closes after 3 stops, `QuicWatchLoad.cfg`).
 
 **Action map.**
 
