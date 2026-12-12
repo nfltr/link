@@ -1155,7 +1155,7 @@ crossed OPEN of `CutAbortsAll`), and `FinBeforeShut` is the graceful
 drain's (`Leave`), not the cut's: a half-closed session the cut did not
 abort loses its FIN to the cut's shut, as `CutAbortsAll` says.
 
-**Bug found (low; fixed, lane LOSSAUDIT)**: `Pool.Drain` at its ctx's
+**Bug found (data loss; fixed in the link audit)**: `Pool.Drain` at its ctx's
 end closed its old connections at once (`Mux.Close`), not with the cut,
 so it lost the same frames: an ended session's tail and CLOSE buffered
 behind a write in flight (the peer read `link: connection closed`, its
