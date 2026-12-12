@@ -2099,15 +2099,18 @@ accepted, not yet counted) fails with either code mutant in
 (`qd-close-ignores-pending`, `CloseCheck`; `qd-done-without-count`,
 `SendDone`). No trace recorder.
 
-Compatibility: a peer older than 4c19c6f reads 'N' as an unknown control
-byte (ignored) and its varint count (every stream opened in the
-connection's life) as control bytes: a count below 64 is one byte under
-0x40 and harmless; a larger count's bytes may read as 'G',
-'D', 'C' or, on an ALPNEndAck connection, 'R', 'E' or 'A' followed by a
-stream id, which can swallow the 'D' after it (the old peer never closes;
-the drainer's Drain waits until its ctx ends). A drainer older than
-4c19c6f sends no 'N': the new peer's `peerOpened` stays 0 and it closes
-as before (with the pending count).
+Compatibility (an assumption of the model: every peer parses 'N'; a peer
+that predates it is the old close rule on DONE): the count is decimal
+digits and ';', bytes a peer that predates 'N' skips (it acts only on 'G',
+'D', 'R', 'E' and 'A'), so it reads the 'D' after them and closes as
+before (`TestDrainCountIsInvisibleToAnOldPeer`, code mutant
+qd-count-varint). The count was first a varint: on an ALPNEndAck
+connection a byte of it read as 'R', 'E' or 'A' made such a peer take the
+next bytes as a stream id, swallowing the 'D' (the drainer's Drain waited
+until its ctx ended) or answering one of its sessions; the hosted agent
+link (relay and nfltr released apart) mixes the two. A drainer that
+predates 'N' sends none: the new peer's `peerOpened` stays 0 and it
+closes as before (with the pending count).
 
 ## Code map
 

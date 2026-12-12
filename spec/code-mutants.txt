@@ -1048,6 +1048,13 @@ file quiclink.go
 old c.active == 0 && c.pending == 0 && (
 new c.active == 0 && (
 
+mutant qd-count-varint QuicDrain.tla:SendDone
+dir peerlink/quiclink
+run ^TestDrainCountIsInvisibleToAnOldPeer$
+file endack.go
+old return append(strconv.AppendUint(p, n, 10), ';')
+new return append(quicvarint.Append(p, n), ';')
+
 mutant qd-done-without-count QuicDrain.tla:SendDone
 dir peerlink/quiclink
 run ^TestDrainKeepsAnUnacceptedSession$

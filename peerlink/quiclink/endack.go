@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -45,7 +46,7 @@ const (
 	ctlEndAck  = 'E'
 	ctlAbort   = 'A'
 	ctlClean   = 'C' // before an 'A': a clean Close's (emptyEnd)
-	ctlOpened  = 'N' // before 'D': how many streams this side opened on the connection (varint)
+	ctlOpened  = 'N' // before 'D': how many streams this side opened on the connection (decimal, then ';')
 )
 
 // errClosedClean is a wait's end at the peer's 'C' 'A' (endErr maps it).
@@ -363,7 +364,7 @@ func (c *conn) sendCtl(b0 byte, sid quic.StreamID, more ...byte) {
 		case ctlReceipt, ctlEndAck, ctlAbort:
 			p = quicvarint.Append(append(p, b), uint64(sid)) // #nosec G115 -- a stream id is under 2^62
 		case ctlOpened:
-			p = quicvarint.Append(append(p, b), c.opened.Load())
+			p = appendOpened(append(p, b), c.opened.Load())
 		default:
 			p = append(p, b)
 		}
@@ -409,7 +410,7 @@ func (c *conn) control() {
 			c.gone.Store(true)
 			c.n.changedNow()
 		case ctlOpened: // the streams the peer opened, before its DONE
-			k, err := quicvarint.Read(r)
+			k, err := readOpened(r)
 			if err != nil {
 				return
 			}
@@ -451,4 +452,22 @@ func (s *Session) takeAnswer(b byte, after bool) {
 	default:
 		s.endDone(link.ErrReset, "abort")
 	}
+}
+
+// appendOpened appends the count n that follows 'N': decimal digits and
+// ';'. A peer that predates 'N' acts on no such byte (only 'G', 'D', 'R',
+// 'E' and 'A'), so it skips the count and reads the 'D' after it
+// (TestDrainCountIsInvisibleToAnOldPeer); a varint's bytes it read as
+// 'A', 'E' or 'R' and a stream id, swallowing the 'D'.
+func appendOpened(p []byte, n uint64) []byte {
+	return append(strconv.AppendUint(p, n, 10), ';')
+}
+
+// readOpened reads the count that follows 'N' (appendOpened).
+func readOpened(r *bufio.Reader) (uint64, error) {
+	s, err := r.ReadSlice(';')
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseUint(string(s[:len(s)-1]), 10, 64)
 }
