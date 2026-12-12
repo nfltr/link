@@ -1,0 +1,322 @@
+// Copyright 2026 nfltr
+// SPDX-License-Identifier: Apache-2.0
+
+package quiclink_test
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net"
+	"os"
+	"strconv"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/nfltr/link"
+	"github.com/nfltr/link/peerlink"
+	"github.com/nfltr/link/peerlink/quiclink"
+	quic "github.com/nfltr/quic-go"
+)
+
+// TestSimBlackout (DIRECTBACK, UNDERLOAD's finding: under load a 6 s
+// blackout of nfltr's direct path never read as one): seeded runs of two
+// Nodes at LivenessFast over an in-memory UDP network in a synctest bubble,
+// a stream of bytes from a to b, then a blackout (every packet both ways
+// dropped) of a seeded length, with each watch tick late by a seeded
+// amount up to a seeded starvation (a loaded machine's late timers: at
+// random, or every other tick). The
+// oracle: a blackout longer than the starved watch's bound closes a's
+// stream within that bound of its start (spec/QuicWatch.tla's LoadBound);
+// one shorter than DeadAfter closes nothing and b reads every byte a
+// wrote, in order; no run hangs (the bubble ends). LINKSIM_SEED and
+// LINKSIM_STEPS (runs, default 200) pick the seeds; FuzzSimBlackout
+// searches further.
+func TestSimBlackout(t *testing.T) {
+	first, err := strconv.ParseUint(os.Getenv("LINKSIM_SEED"), 10, 64)
+	if err != nil {
+		first = 1
+	}
+	n, err := strconv.Atoi(os.Getenv("LINKSIM_STEPS"))
+	if err != nil {
+		n = 200
+		if testing.Short() {
+			n = 50
+		}
+	}
+	for seed := first; seed < first+uint64(n); seed++ { // #nosec G115 -- a count
+		synctest.Test(t, func(t *testing.T) {
+			if err := simBlackout(t, seed); err != nil {
+				t.Fatalf("seed %d (LINKSIM_SEED=%d LINKSIM_STEPS=1): %v", seed, seed, err)
+			}
+		})
+	}
+}
+
+func FuzzSimBlackout(f *testing.F) {
+	for s := range uint64(8) {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, seed uint64) {
+		synctest.Test(t, func(t *testing.T) {
+			if err := simBlackout(t, seed); err != nil {
+				t.Fatalf("seed %d: %v", seed, err)
+			}
+		})
+	})
+}
+
+// simBlackoutBound is the starved watch's bound from the last packet to
+// the close (QuicWatch.tla's LoadBound at LivenessFast: G = 750 ms, Quiet
+// = Interval + Timeout/2 = 3 s, LoadTicks = 6, each tick late by up to
+// late), plus the path's round trip.
+func simBlackoutBound(late time.Duration) time.Duration {
+	const g, d, rtt = 750 * time.Millisecond, 750 * time.Millisecond / 4, 10 * time.Millisecond
+	return 6*(g+late) + d + late + 2*rtt
+}
+
+func simBlackout(t *testing.T, seed uint64) error {
+	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
+	l := link.LivenessFast
+	late := []time.Duration{0, 100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond}[rng.IntN(4)]
+	bound := simBlackoutBound(late)
+	var off time.Duration // the blackout's length
+	switch rng.IntN(3) {
+	case 0: // short: nothing may close
+		off = time.Duration(rng.Int64N(int64(l.Interval)))
+	case 1: // past the bound: must close
+		off = bound + time.Duration(rng.Int64N(int64(10*time.Second)))
+	default: // between: either, but never a hang or a wrong byte
+		off = l.Interval + time.Duration(rng.Int64N(int64(bound)))
+	}
+	// each tick late by up to late: at random, or every other tick by all
+	// of it (a process starved in bursts: every second tick a gap)
+	alternate := rng.IntN(2) == 0
+	var tickMu sync.Mutex
+	ticks := map[string]int{}
+	quiclink.SetWatchTickHook(func(peer string) {
+		tickMu.Lock()
+		ticks[peer]++
+		d := time.Duration(rng.Int64N(int64(late) + 1))
+		if alternate {
+			d = late * time.Duration(ticks[peer]%2)
+		}
+		tickMu.Unlock()
+		time.Sleep(d)
+	})
+	defer quiclink.SetWatchTickHook(nil)
+
+	nw := &memNet{inbox: map[string]chan memPacket{}}
+	pa, pb := nw.listen("a"), nw.listen("b")
+	tr := &quic.Transport{Conn: pa}
+	b := mustNew(t, quiclink.Config{PacketConn: pb, TLS: serverTLS("b"), Liveness: l})
+	a := mustNew(t, quiclink.Config{Liveness: l,
+		Dial: func(ctx context.Context, _ string, qc *quic.Config) (*quic.Conn, error) {
+			return tr.Dial(ctx, pb.LocalAddr(), clientTLS("a", "b"), qc)
+		}})
+	got := make(chan []byte, 1)
+	go func() {
+		_ = b.Serve(func(_ string, _ []byte, s peerlink.Session) {
+			buf, _ := io.ReadAll(s)
+			got <- buf
+			_ = s.Close()
+		})
+	}()
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = a.Drain(ctx)
+		_ = b.Drain(ctx)
+		_ = tr.Close()
+		_ = pa.Close()
+		_ = pb.Close()
+		time.Sleep(time.Minute) // every goroutine of the bubble ends (a tick's late sleep, quic-go's timers)
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s, err := a.Open(ctx, "b", nil)
+	if err != nil {
+		return fmt.Errorf("open: %w", err)
+	}
+	defer s.Reset() //nolint:errcheck // before the Drains: b's handler ends
+	// a writes a numbered byte every 10 ms; its read side sees the close
+	var sent []byte
+	werr := make(chan error, 1)
+	closed := make(chan time.Time, 1)
+	go func() { // a's read side ends with an error only when the connection closed
+		if _, err := io.Copy(io.Discard, s); err != nil {
+			closed <- time.Now()
+		}
+	}()
+	start := time.Now().Add(2 * time.Second)
+	go func() {
+		for i := 0; time.Now().Before(start.Add(off + 3*time.Second)); i++ {
+			if _, err := s.Write([]byte{byte(i)}); err != nil {
+				werr <- err
+				return
+			}
+			sent = append(sent, byte(i))
+			time.Sleep(10 * time.Millisecond)
+		}
+		werr <- s.CloseWrite()
+	}()
+	time.Sleep(time.Until(start))
+	nw.setDown(true)
+	time.AfterFunc(off, func() { nw.setDown(false) })
+	cut := start.Add(bound)
+	select {
+	case at := <-closed:
+		<-werr
+		if off < l.Interval {
+			return fmt.Errorf("a blackout of %v (under Interval %v, ticks late up to %v) closed the stream %v after it began", off, l.Interval, late, at.Sub(start))
+		}
+		if at.After(cut) {
+			return fmt.Errorf("a blackout of %v closed the stream %v after it began, want within %v (ticks late up to %v)", off, at.Sub(start), bound, late)
+		}
+		return nil
+	case <-time.After(time.Until(cut.Add(time.Millisecond))):
+	}
+	if off > bound {
+		after := "never"
+		select {
+		case at := <-closed:
+			after = at.Sub(start).String()
+		case <-time.After(time.Minute):
+		}
+		return fmt.Errorf("a blackout of %v (ticks late up to %v): the stream still open %v after it began, want closed within %v (the watch's verdict); it closed after %s", off, late, bound, bound, after)
+	}
+	// it lived: every byte a wrote reaches b, in order, after the blackout
+	if err := <-werr; err != nil {
+		return fmt.Errorf("a blackout of %v the connection lived through: a's write: %w", off, err)
+	}
+	select {
+	case buf := <-got:
+		if string(buf) != string(sent) {
+			return fmt.Errorf("a blackout of %v: b read %d bytes, a wrote %d (or not the same)", off, len(buf), len(sent))
+		}
+	case at := <-closed:
+		if off < l.Interval {
+			return fmt.Errorf("a blackout of %v (under Interval %v) closed the stream %v after it began", off, l.Interval, at.Sub(start))
+		}
+	case <-time.After(30 * time.Second):
+		return fmt.Errorf("a blackout of %v the connection lived through: b has not read a's end 30 s on (hung)", off)
+	}
+	return nil
+}
+
+// memNet is an in-memory UDP network for a synctest bubble: each packet
+// arrives 5 ms after it was sent, unless the network is down (dropped).
+type memNet struct {
+	mu    sync.Mutex
+	down  bool
+	inbox map[string]chan memPacket
+}
+
+type memPacket struct {
+	b    []byte
+	from net.Addr
+}
+
+type memAddr string
+
+func (a memAddr) Network() string { return "udp" }
+func (a memAddr) String() string  { return string(a) }
+
+func (n *memNet) setDown(v bool) {
+	n.mu.Lock()
+	n.down = v
+	n.mu.Unlock()
+}
+
+func (n *memNet) listen(name string) *memPC {
+	ch := make(chan memPacket, 1024)
+	n.mu.Lock()
+	n.inbox[name] = ch
+	n.mu.Unlock()
+	return &memPC{n: n, addr: memAddr(name), in: ch, done: make(chan struct{})}
+}
+
+// memPC is one end's socket on a memNet.
+type memPC struct {
+	n        *memNet
+	addr     memAddr
+	in       chan memPacket
+	done     chan struct{}
+	once     sync.Once
+	mu       sync.Mutex
+	deadline time.Time
+	moved    chan struct{} // closed when the deadline moves
+}
+
+func (c *memPC) ReadFrom(b []byte) (int, net.Addr, error) {
+	c.mu.Lock()
+	dl := c.deadline
+	if c.moved == nil {
+		c.moved = make(chan struct{})
+	}
+	moved := c.moved
+	c.mu.Unlock()
+	var tc <-chan time.Time
+	if !dl.IsZero() {
+		tm := time.NewTimer(time.Until(dl))
+		defer tm.Stop()
+		tc = tm.C
+	}
+	select {
+	case p := <-c.in:
+		return copy(b, p.b), p.from, nil
+	case <-c.done:
+		return 0, nil, net.ErrClosed
+	case <-tc:
+		return 0, nil, os.ErrDeadlineExceeded
+	case <-moved:
+		return c.ReadFrom(b)
+	}
+}
+
+func (c *memPC) WriteTo(b []byte, to net.Addr) (int, error) {
+	select {
+	case <-c.done:
+		return 0, net.ErrClosed
+	default:
+	}
+	c.n.mu.Lock()
+	down, ch := c.n.down, c.n.inbox[to.String()]
+	c.n.mu.Unlock()
+	if down || ch == nil {
+		return len(b), nil
+	}
+	p := memPacket{b: append([]byte(nil), b...), from: c.addr}
+	time.AfterFunc(5*time.Millisecond, func() {
+		select {
+		case ch <- p:
+		default: // a full socket buffer drops it
+		}
+	})
+	return len(b), nil
+}
+
+func (c *memPC) Close() error {
+	c.once.Do(func() { close(c.done) })
+	return nil
+}
+
+func (c *memPC) LocalAddr() net.Addr { return c.addr }
+func (c *memPC) SetDeadline(t time.Time) error {
+	return c.SetReadDeadline(t)
+}
+
+func (c *memPC) SetReadDeadline(t time.Time) error {
+	c.mu.Lock()
+	c.deadline = t
+	if c.moved != nil {
+		close(c.moved)
+		c.moved = nil
+	}
+	c.mu.Unlock()
+	return nil
+}
+func (c *memPC) SetWriteDeadline(time.Time) error { return nil }

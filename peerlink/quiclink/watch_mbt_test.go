@@ -40,7 +40,7 @@ func TestWatchFollowsTheModel(t *testing.T) {
 	if dir == "" {
 		dir = filepath.Join("..", "..", "testdata", "mbt")
 	}
-	quiet := map[string]int{"QuicWatch": 16, "QuicWatchPTO": 20, "QuicWatchStarve": 16, "QuicWatchStops": 16} // spec/QuicWatch*.cfg
+	quiet := map[string]int{"QuicWatch": 16, "QuicWatchPTO": 20, "QuicWatchStarve": 16, "QuicWatchStops": 16, "QuicWatchLoad": 16} // spec/QuicWatch*.cfg
 	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
 	t0 := time.Unix(0, 0)
 	steps, verdicts, gaps, withheld, looks := 0, 0, 0, 0, 0

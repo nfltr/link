@@ -1126,6 +1126,13 @@ file conn.go
 old 		if c.heard == h && c.acked == a && !ok() {
 new 		if c.acked == a && !ok() {
 
+mutant qwatch-whole-gap QuicWatch.tla:WatchAt
+dir peerlink/quiclink
+run ^(TestSimBlackout|TestWatchFollowsTheModel)$
+file quiclink.go
+old w.seen = w.seen.Add(gap - g)
+new w.seen = w.seen.Add(gap)
+
 # Trace mutants (TestTraceMutants, make spec-trace-mutants): the tests pass
 # with each in; the trace check (spec.sh check1 <trace>) rejects its run.
 mutant live-fire-early TraceLive.tla:Fire
