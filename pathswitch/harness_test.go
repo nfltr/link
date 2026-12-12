@@ -26,6 +26,8 @@ type pipe struct {
 	stalled bool
 	slow    time.Duration // each read takes at most 1 KiB (chunk, if set), then waits this long: a slow path
 	chunk   int
+	metered bool // the reader takes at most allow bytes more (a test steps the path)
+	allow   int
 }
 
 func newPipe() *pipe { p := &pipe{}; p.cond = sync.NewCond(&p.mu); return p }
@@ -33,7 +35,7 @@ func newPipe() *pipe { p := &pipe{}; p.cond = sync.NewCond(&p.mu); return p }
 func (p *pipe) read(b []byte) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for !p.broken && (p.stalled || len(p.buf) == 0) && !(p.fin && len(p.buf) == 0) {
+	for !p.broken && (p.stalled || len(p.buf) == 0 || p.metered && p.allow == 0) && !(p.fin && len(p.buf) == 0) {
 		p.cond.Wait()
 	}
 	if p.broken {
@@ -50,8 +52,12 @@ func (p *pipe) read(b []byte) (int, error) {
 		b = b[:min(len(b), c)]
 		time.Sleep(p.slow)
 	}
+	if p.metered {
+		b = b[:min(len(b), p.allow)]
+	}
 	n := copy(b, p.buf)
 	p.buf = p.buf[n:]
+	p.allow -= n
 	return n, nil
 }
 

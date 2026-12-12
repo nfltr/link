@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 )
@@ -127,40 +128,127 @@ func TestWaitAckedGonePeerWithinLinger(t *testing.T) {
 	}
 }
 
+// fakeClock: the clock of c's waits' bounds (Conn.clk), stepped by the
+// test (advance): a bound passes when the test says so, never because a
+// loaded machine ran the test slowly. At the test's end c's clock is the
+// real one again and every fake timer fires (a wait left waits no more).
+type fakeClock struct {
+	mu     sync.Mutex
+	now    time.Time
+	timers []*fakeTimer
+}
+
+type fakeTimer struct {
+	at   time.Time
+	f    func()
+	done bool
+}
+
+func fakeClockOn(t *testing.T, c *Conn) *fakeClock {
+	k := &fakeClock{now: time.Unix(1, 0)}
+	c.mu.Lock()
+	c.clk = k
+	c.mu.Unlock()
+	t.Cleanup(func() {
+		c.mu.Lock()
+		c.clk = realClock{}
+		c.mu.Unlock()
+		k.fire(func(*fakeTimer) bool { return true })
+	})
+	return k
+}
+
+func (k *fakeClock) Now() time.Time { k.mu.Lock(); defer k.mu.Unlock(); return k.now }
+
+func (k *fakeClock) AfterFunc(d time.Duration, f func()) func() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	tm := &fakeTimer{at: k.now.Add(d), f: f}
+	k.timers = append(k.timers, tm)
+	return func() bool {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		was := !tm.done
+		tm.done = true
+		return was
+	}
+}
+
+// advance moves the clock d on and runs the timers due.
+func (k *fakeClock) advance(d time.Duration) {
+	k.mu.Lock()
+	k.now = k.now.Add(d)
+	now := k.now
+	k.mu.Unlock()
+	k.fire(func(tm *fakeTimer) bool { return !tm.at.After(now) })
+}
+
+func (k *fakeClock) fire(due func(*fakeTimer) bool) {
+	k.mu.Lock()
+	var run []func()
+	left := k.timers[:0]
+	for _, tm := range k.timers {
+		switch {
+		case tm.done:
+		case due(tm):
+			tm.done = true
+			run = append(run, tm.f)
+		default:
+			left = append(left, tm)
+		}
+	}
+	k.timers = left
+	k.mu.Unlock()
+	for _, f := range run {
+		f()
+	}
+}
+
+// until waits for ok, polling; a bound only against a hang.
+func until(t *testing.T, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still waiting after a minute")
+		}
+	}
+}
+
 // A Close waits for a live peer that keeps answering, past Linger: the
-// bound is on silence, not on the close's length.
+// bound is on silence, not on the close's length. On a fake clock the
+// peer sends a frame per half Linger, for 3 Linger, each once this end
+// took the last. Paced by real sleeps instead (a frame every 100 ms,
+// Linger 300 ms), a loaded Mac under taskpolicy -b ran a 100 ms sleep
+// 1.5 s late, the peer was silent past Linger and the Close reset (3/5
+// under make test-under-load).
 func TestCloseWaitsForALivePeerPastLinger(t *testing.T) {
 	h := newHarness(t, 64<<10, false)
-	h.c.cfg.Linger = 300 * time.Millisecond
-	h.s.cfg.Linger = 300 * time.Millisecond
+	h.c.cfg.Linger = time.Second
+	h.c.cfg.Detach = time.Minute // the bound with nothing acknowledged: not this test's
+	clk := fakeClockOn(t, h.c)
+	heard := func() uint64 { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.heard }
 	rs := readAll(h.s)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for range 10 { // the peer's direction ends 1 s later, a frame every 100 ms
-			time.Sleep(100 * time.Millisecond)
-			if _, err := h.s.Write([]byte{1}); err != nil {
-				return
-			}
+	errc := make(chan error, 1)
+	go func() { errc <- h.c.Close() }()
+	for range 6 {
+		n := heard()
+		if _, err := h.s.Write([]byte{1}); err != nil {
+			t.Fatalf("the live peer's write: %v (reset by the Close's bound)", err)
 		}
-		_ = h.s.CloseWrite()
-	}()
-	h.c.Close()
-	select {
-	case <-done:
-	default:
-		t.Fatal("Close returned before the live peer's END: its bound was on the close's length")
+		until(t, func() bool { return heard() != n || len(errc) > 0 }) // this end took it
+		if len(errc) > 0 {
+			t.Fatalf("Close returned (%v) while the peer was live, before its END: its bound was on the close's length", <-errc)
+		}
+		clk.advance(h.c.cfg.Linger / 2)
+	}
+	_ = h.s.CloseWrite()
+	// The bytes that came after the Close were dropped unread: a reset,
+	// not the clean end (spec RCloseReset).
+	if err := <-errc; !errors.Is(err, ErrReset) {
+		t.Fatalf("Close ended with %v, want a reset (bytes dropped)", err)
 	}
 	if err := <-rs; err != nil {
 		t.Fatalf("the peer's read: %v (reset by the Close's bound)", err)
-	}
-	// The bytes that came after the Close were dropped unread: a reset,
-	// not the clean end (spec RCloseReset).
-	h.c.mu.Lock()
-	err := h.c.err
-	h.c.mu.Unlock()
-	if !errors.Is(err, ErrReset) {
-		t.Fatalf("Close ended with %v, want a reset (bytes dropped)", err)
 	}
 }
 
@@ -289,47 +377,53 @@ func TestWaitAckedLivePeerWithoutProgress(t *testing.T) {
 // (spec/DirectPath.tla CloseKeepsLive, mutant total-bound; link
 // spec/EndAckLeg.tla IdleTruth). Before, the Close reset a tail still
 // being acknowledged once Detach passed.
+//
+// On a fake clock the test steps the path: half a Detach passes, then one
+// DATA frame reaches the peer and its ACK comes back; 6 frames, 3 Detach
+// in all. Paced by real sleeps on the path instead (10 ms per KiB, an ACK
+// per 16 KiB frame), a loaded Mac under taskpolicy -b ran sleeps up to 15
+// times late, a frame outlasted Detach and the Close reset (5/5 under
+// make test-under-load). Traced (-tags linktrace) the frames are 32 bytes:
+// spec/DirectPath.tla is one step per byte.
 func TestCloseSlowTailNotReset(t *testing.T) {
-	// An ACK comes per 16 KiB frame, 16 sleeps of the slow path: 160 ms
-	// asked, up to 1.7 times that on a loaded Mac under taskpolicy -b
-	// (timer slack). Detach stays well above it and well below the tail:
-	// with 5 ms sleeps and Detach 300 ms a frame outlasted Detach under
-	// load and the Close reset (r97 link make ci).
-	//
-	// Traced (-tags linktrace), the same shape at a 512th of the bytes:
-	// spec/DirectPath.tla is one step per byte, and the full tail's trace
-	// (922k lines) never finished TLC's 300 s, the recorder's per-byte
-	// lock slowing the run past Detach besides. 512 bytes in 32-byte frames,
-	// each read 2 bytes at a time: 16 frames of 16 reads, as untraced.
-	size, chunk := 256<<10, 1<<10
-	if traced {
-		size, chunk = 512, 2
-	}
-	h := newHarness(t, size, false)
+	const frames = 6
 	if traced {
 		traceSmallFrames(t, 32)
 	}
+	fsize := int(dataMax())                          // #nosec G115 -- maxFrame at most
+	flen := len(appendData(nil, nil, fsize)) + fsize // one DATA frame on the path
+	size := frames * fsize
+	h := newHarness(t, size, false)
 	h.c.cfg.Detach = time.Second
-	h.str[0].sv.r.set(func(p *pipe) { p.slow, p.chunk = 10*time.Millisecond, chunk }) // the tail takes at least 2.6 s
-	if err := h.s.CloseWrite(); err != nil {                                          // the peer sends nothing
+	clk := fakeClockOn(t, h.c)
+	path := h.str[0].sv.r
+	buffered := func() int { path.mu.Lock(); defer path.mu.Unlock(); return len(path.buf) }
+	until(t, func() bool { return buffered() == 0 }) // the client's OPEN, if any, taken
+	path.set(func(p *pipe) { p.metered = true })
+	if err := h.s.CloseWrite(); err != nil { // the peer sends nothing
 		t.Fatal(err)
 	}
 	tail := payload(size, 7)
 	if _, err := h.c.Write(tail); err != nil {
 		t.Fatal(err)
 	}
+	until(t, func() bool { return buffered() == frames*flen }) // the tail's frames, before the Close's
 	rs := make(chan []byte, 1)
 	go func() { b, _ := io.ReadAll(h.s); rs <- b }()
-	start := time.Now()
-	h.c.Close()
-	h.c.mu.Lock()
-	err := h.c.err
-	h.c.mu.Unlock()
-	if !errors.Is(err, io.ErrClosedPipe) {
-		t.Fatalf("Close after %v ended with %v, want the clean end (Detach is 1 s, the tail was acknowledged throughout)", time.Since(start), err)
+	acked := func() uint64 { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.acked }
+	errc := make(chan error, 1)
+	go func() { errc <- h.c.Close() }()
+	for i := 1; i <= frames; i++ {
+		clk.advance(h.c.cfg.Detach / 2)
+		path.set(func(p *pipe) { p.allow += flen })
+		until(t, func() bool { return acked() >= uint64(i*fsize) || len(errc) > 0 }) // #nosec G115 -- > 0
+		if len(errc) > 0 {
+			t.Fatalf("Close returned (%v) after %d of %d frames, each acknowledged within Detach/2", <-errc, i-1, frames)
+		}
 	}
-	if d := time.Since(start); d <= h.c.cfg.Detach {
-		t.Fatalf("Close returned after %v, within Detach: the tail was not slow enough to test the bound", d)
+	path.set(func(p *pipe) { p.metered = false }) // the END
+	if err := <-errc; err != nil {
+		t.Fatalf("Close ended with %v, want the clean end (the tail was acknowledged throughout)", err)
 	}
 	if b := <-rs; !bytes.Equal(b, tail) {
 		t.Fatalf("the peer read %d of %d bytes", len(b), len(tail))

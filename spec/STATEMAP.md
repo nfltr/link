@@ -234,6 +234,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `pathswitch.Conn.acked` | field | `DirectPath.tla`: acked |
 | `pathswitch.Conn.buf` | field | none: send buffer abstracted |
 | `pathswitch.Conn.cfg` | field | none: configuration, fixed at start |
+| `pathswitch.Conn.clk` | field | none: the clock its waits' bounds read (a test's is fake) |
 | `pathswitch.Conn.client` | field | `DirectPath.tla`: decider |
 | `pathswitch.Conn.closed` | field | `DirectPath.tla`: hi, Sendable |
 | `pathswitch.Conn.cond` | field | none: condition variable |

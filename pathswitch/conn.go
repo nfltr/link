@@ -32,11 +32,27 @@ const (
 	abPeer  // the peer's ABORT taken
 )
 
+// clock: the time waitHeard and waitFor bound their waits by: the real
+// one, or a test's that it steps (fakeClock), so that a test of a bound
+// does not depend on how fast a loaded machine runs it.
+type clock interface {
+	Now() time.Time
+	AfterFunc(d time.Duration, f func()) (stop func() bool)
+}
+
+type realClock struct{}
+
+func (realClock) Now() time.Time { return time.Now() }
+func (realClock) AfterFunc(d time.Duration, f func()) func() bool {
+	return time.AfterFunc(d, f).Stop
+}
+
 // Conn is one end of a session's byte stream over a sequence of path
 // streams (doc.go). Read, Write, CloseWrite, Close and Abort are safe for
 // concurrent use; Move (client) and Attach (server) are the switch.
 type Conn struct {
 	cfg    Config
+	clk    clock  // the time Close's and WaitAcked's bounds run on (waitHeard)
 	w      uint64 // the window: Config.Window, grown to Config.MaxWindow (spec w)
 	grow   growth
 	client bool
@@ -98,7 +114,7 @@ func start(first Stream, path string, cfg Config, client bool) *Conn {
 	if cfg.Linger <= 0 {
 		cfg.Linger = 5 * time.Second
 	}
-	c := &Conn{cfg: cfg, w: uint64(cfg.Window), client: client, ep: 1, done: make(chan struct{})} // #nosec G115 -- Window > 0 above
+	c := &Conn{cfg: cfg, clk: realClock{}, w: uint64(cfg.Window), client: client, ep: 1, done: make(chan struct{})} // #nosec G115 -- Window > 0 above
 	c.cond = sync.NewCond(&c.mu)
 	c.buf.max = cfg.MaxWindow                 // hi - acked <= w <= MaxWindow
 	c.rbuf.max = cfg.MaxWindow + cfg.Window/2 // an ACK goes out while it holds at most Window/2
@@ -422,15 +438,15 @@ const noBound = time.Duration(math.MaxInt64)
 // with no frame heard from the peer, and (stall > 0) at most stall with
 // no acknowledgement advancing; it reports ok().
 func (c *Conn) waitHeard(d time.Duration, ok func() bool, stall time.Duration) bool {
-	end := time.Now().Add(d)
-	a, since := c.acked, time.Now()
+	end := c.clk.Now().Add(d)
+	a, since := c.acked, c.clk.Now()
 	for !ok() {
-		left := time.Until(end)
+		left := end.Sub(c.clk.Now())
 		if c.acked != a {
-			a, since = c.acked, time.Now()
+			a, since = c.acked, c.clk.Now()
 		}
 		if stall > 0 {
-			left = min(left, stall-time.Since(since))
+			left = min(left, stall-c.clk.Now().Sub(since))
 		}
 		if left <= 0 {
 			return false // d passed, or nothing acknowledged for stall
@@ -454,8 +470,8 @@ func (c *Conn) waitFor(d time.Duration, ok func() bool) {
 		return
 	}
 	expired := false // under c.mu
-	t := time.AfterFunc(d, func() { c.mu.Lock(); expired = true; c.cond.Broadcast(); c.mu.Unlock() })
-	defer t.Stop()
+	stop := c.clk.AfterFunc(d, func() { c.mu.Lock(); expired = true; c.cond.Broadcast(); c.mu.Unlock() })
+	defer stop()
 	for !ok() && !expired {
 		c.cond.Wait()
 	}

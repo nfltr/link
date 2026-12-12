@@ -1073,3 +1073,17 @@ run ^TestLeavingConnectionWaitsForAHeldEndAck$
 file mux.go
 old len(m.acks) == 0 && m.owed == 0 && closed(m.c.drained)
 new len(m.acks) == 0 && closed(m.c.drained)
+
+mutant close-stall-from-start DirectPath.tla:CloseGiveUp
+dir pathswitch
+run ^TestCloseSlowTailNotReset$
+file conn.go
+old 			a, since = c.acked, c.clk.Now()
+new 			a = c.acked
+
+mutant close-linger-ignores-heard DirectPath.tla:LingerOut
+dir pathswitch
+run ^TestCloseWaitsForALivePeerPastLinger$
+file conn.go
+old 		if c.heard == h && c.acked == a && !ok() {
+new 		if c.acked == a && !ok() {
