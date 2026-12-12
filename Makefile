@@ -141,6 +141,12 @@ fuzz-short:
 fuzz-long:
 	FUZZTIME=$(or $(FUZZTIME),30m) ./scripts/fuzz-short.sh
 
+# pathswitch's FuzzPathswitch (fault schedules over its paths) for
+# FUZZTIME (default 10m); its seeds run in check-pathswitch.
+.PHONY: fuzz-pathswitch
+fuzz-pathswitch:
+	cd pathswitch && GOWORK=off go test -run '^$$' -fuzz '^FuzzPathswitch$$' -fuzztime $(or $(FUZZTIME),10m) $(if $(FUZZPARALLEL),-parallel $(FUZZPARALLEL)) .
+
 # Pinned SAST gated by scripts/{gosec,semgrep}-baseline.txt (semgrep needs docker).
 check-gosec:
 	./scripts/check-gosec.sh

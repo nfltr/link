@@ -25,6 +25,7 @@ TARGETS=(
 	"peerlink/quiclink FuzzAnswer"
 	"peerlink/quiclink FuzzSimBlackout"
 	"pathswitch FuzzReadFrame"
+	"pathswitch FuzzPathswitch"
 )
 # Every fuzz target of the repository, by directory, is in TARGETS and
 # nothing else is: go test -fuzz passes on a name that matches nothing.
