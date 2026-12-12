@@ -32,10 +32,10 @@ func TestCloseReportsAReset(t *testing.T) {
 		}, ErrReset},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t, 64<<10, false)
+			h := newHarness(t, tracedSize(64<<10), false)
 			h.c.cfg.Linger = 200 * time.Millisecond
 			h.c.cfg.Detach = 300 * time.Millisecond
-			if _, err := h.c.Write(payload(64<<10, 9)); err != nil {
+			if _, err := h.c.Write(payload(tracedSize(64<<10), 9)); err != nil {
 				t.Fatal(err)
 			}
 			tc.setup(h)

@@ -1349,7 +1349,7 @@ traces)
 		# TRACE_SAMPLE are checked, picked by TRACE_SEED (default: the day,
 		# so the days go round them all). Then the check's honesty: the
 		# group's shortest picked trace with a line no action maps added
-		# must be rejected (neg).
+		# as its second line must be rejected (neg).
 		seed=${TRACE_SEED:-$(($(date -u +%s) / 86400))}
 		while IFS='	' read -r l f o c a; do
 			printf '%s:%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$c" "$a" "$(cksum <"$f" | tr ' ' _)" "$(wc -l <"$f" | tr -d ' ')" "$l" "$f" "$o" "$c" "$a"
@@ -1363,9 +1363,11 @@ traces)
 		cut -f4- "$work/sample" >"$work/checks"
 		sort -t'	' -k1,1 -k3,3n "$work/sample" | awk -F'\t' '!seen[$1]++' | while IFS='	' read -r g k z l f o c a; do
 			x=$o.unmapped
-			cp "$f" "$x"
 			s=; [ "$c" != live ] || s=",\"side\":\"$a\""
-			printf '{"ev":"NoStepMapsThis"%s}\n' "$s" >>"$x"
+			# line 2, after the first (Init): every check reads it; at
+			# the end a check that stops early (TraceDirectPath.tla's
+			# OtherReset) never did and accepted it
+			{ head -1 "$f"; printf '{"ev":"NoStepMapsThis"%s}\n' "$s"; tail -n +2 "$f"; } >"$x"
 			chk "unmapped $l" "$x" "$x" neg "$c:$a"
 		done
 		echo "traces: TRACE_SAMPLE=$TRACE_SAMPLE TRACE_SEED=$seed: $(grep -vc '^unmapped' "$work/checks") picked of $(wc -l <"$work/distinct" | tr -d ' ') distinct ($(wc -l <"$work/checks.all" | tr -d ' ') in all), $(grep -c '^unmapped' "$work/checks") honesty checks (a line no action maps: rejected)"
