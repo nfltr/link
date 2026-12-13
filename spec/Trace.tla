@@ -222,8 +222,9 @@ LinkStep ==
       \* A joint's Abort of a session already gone here (LateAbort).
       \* A Close or Reset of a session already gone here (LateClose).
       \* A second end's forget (Session.nack's reset after an Abort) while the
-      \* first's frame failed on the closed connection: nothing goes (C18).
-      [] E.ev = "Forget" /\ E.n \notin {4, DDL} -> IF closed[P] /\ ss[P][S].closing # 0 THEN UNCHANGED vars
+      \* first's frame failed on the closed connection or after its write
+      \* side shut (Leave; closeFlushed refuses frames first): nothing goes (C18 h, l).
+      [] E.ev = "Forget" /\ E.n \notin {4, DDL} -> IF ~CanSend(P) /\ ss[P][S].closing # 0 THEN UNCHANGED vars
                                                 ELSE IF LateAbort(P, S) THEN LateAbortForget(P, S)
                                                 ELSE IF CutAborted(P, S) THEN UNCHANGED vars
                                                 ELSE IF E.n = ABT /\ ss[P][S].code = DDL /\ ~cr[P][S].on THEN CutAbortClosing(P, S)
