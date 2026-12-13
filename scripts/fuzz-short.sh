@@ -7,7 +7,9 @@
 # per target (default: GOMAXPROCS). A crasher fails the run and go writes
 # it to <package>/testdata/fuzz/<Target>/; commit it with the fix as a
 # regression seed (it then runs in every plain `go test`). FUZZING.md
-# records the long runs.
+# records the long runs. SHARD=i/n (1 <= i <= n) runs only every n-th
+# target from the i-th (a long run split across CI jobs: SHARD=1/5 ...
+# SHARD=5/5 together run every target once); the list check runs either way.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 TARGETS=(
@@ -37,8 +39,18 @@ if [ "$want" != "$have" ]; then
 	diff <(echo "$have") <(echo "$want") >&2
 	exit 1
 fi
-failed=0
+shard_i=1 shard_n=1
+if [ -n "${SHARD:-}" ]; then
+	if ! [[ "$SHARD" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ]; then
+		echo "fuzz-short: SHARD='$SHARD': i/n with 1 <= i <= n (e.g. make fuzz-long SHARD=1/5); fix it and run again" >&2
+		exit 2
+	fi
+	shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
+fi
+failed=0 k=0
 for t in "${TARGETS[@]}"; do
+	k=$((k + 1))
+	[ $(((k - shard_i) % shard_n)) -eq 0 ] || continue
 	read -r dir name <<<"$t"
 	echo "── ${dir} ${name} (${FUZZTIME:-10s})"
 	start=$(date +%s)

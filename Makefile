@@ -134,12 +134,16 @@ test-linkdebug:
 	go test -count=1 -race -tags linkdebug -run TestDebug .
 
 # FUZZTIME per target (default 10s); FUZZPARALLEL caps the workers.
+# SHARD=i/n runs every n-th target from the i-th (fuzz-long split across
+# CI jobs: SHARD=1/5 ... SHARD=5/5, 3 targets each, cover all 15 once);
+# scripts/fuzz-short_test.sh checks that selection and its refusals.
 fuzz-short:
-	./scripts/fuzz-short.sh
+	./scripts/fuzz-short_test.sh
+	SHARD=$(SHARD) ./scripts/fuzz-short.sh
 
 # Every target for FUZZTIME (default 30m) each; record the run in FUZZING.md.
 fuzz-long:
-	FUZZTIME=$(or $(FUZZTIME),30m) ./scripts/fuzz-short.sh
+	SHARD=$(SHARD) FUZZTIME=$(or $(FUZZTIME),30m) ./scripts/fuzz-short.sh
 
 # pathswitch's FuzzPathswitch (fault schedules over its paths) for
 # FUZZTIME (default 10m); its seeds run in check-pathswitch.

@@ -5,7 +5,8 @@ Every decoder has a Go fuzz target, seeded from the wire vectors
 `testdata/fuzz/<Target>/` (and `peerlink/quiclink/testdata/fuzz/`), which
 every plain `go test` runs. `make fuzz-short` runs each target for
 `FUZZTIME` (default 10 s, part of `make check`); `make fuzz-long` for 30
-minutes each; GitHub Actions for 5 minutes each, weekly. A crasher is
+minutes each (`SHARD=i/n` runs every n-th target from the i-th, so
+`SHARD=1/5` ... `SHARD=5/5` split it across five CI jobs); GitHub Actions for 5 minutes each, weekly. A crasher is
 committed with its fix as a regression input. `fuzz-short` fails when its
 list and the repository's `func Fuzz*` differ (`go test -fuzz` passes on a
 name that matches nothing).
