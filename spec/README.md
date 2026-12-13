@@ -1650,7 +1650,10 @@ nil, and after `OtherReset` both ends' Close return the reset
 bug each after the reset, which the check before accepted:
 `path-data-after-reset`, `path-read-untaken-after-reset`,
 `path-ack-after-reset`, `path-reset-twice`, `path-fin-after-reset`,
-`path-close-nil-after-reset`, `path-close-error-after-reset`.
+`path-close-nil-after-reset`, `path-close-error-after-reset`. Code mutant `close-reset-nil` (Close returns nil after a reset) now
+names `Close`; trace mutant `close-reset-nil-traced`: with it,
+`TestCloseReadDropsAndResets` (which does not look at its Close's
+error) passes and its trace is rejected.
 
 Specs (checked with `-coverage 1`, every action taken): `EndAckLeg.tla`
 (R's application `RRead`, `REof`; invariant `ReadTruth`, mutant
