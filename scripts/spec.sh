@@ -566,7 +566,7 @@ check | invariants)
 			tlcrun "$work/$cfg"
 		done
 	}
-	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges QuicDrain"
+	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchLoad Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges QuicDrain"
 	models() {
 		# PoolDrain (Min 2: a Drain failing halfway) and QuicWatchStops (two
 		# short stops, ~10 s) only in full: their mutants are CI's.
@@ -917,9 +917,12 @@ mutants)
 	# never closing; stops under 1.25 ticks counted (QW2: the watch
 	# without quic-go's idle start); a verdict taken at the tick a stop
 	# ended, its packet still in the socket (QW4: one look, or a second
-	# look with no time for quic-go's run loop).
+	# look with no time for quic-go's run loop); a late tick's whole gap
+	# discounted and not judged (the code before DIRECTBACK: a loaded
+	# machine never saw a dead peer before the backstop).
 	job mutant QuicWatchPTO.cfg 'Mutant = "none"' 'Mutant = "quiet-ignores-pto"' QuicWatch.tla
 	job mutant QuicWatchStarve.cfg 'Mutant = "none"' 'Mutant = "count-gap"' QuicWatch.tla
+	job mutant QuicWatchLoad.cfg 'Mutant = "none"' 'Mutant = "whole-gap"' QuicWatch.tla
 	job mutant QuicWatch.cfg 'Mutant = "none"' 'Mutant = "backstop-low"' QuicWatch.tla
 	job mutant QuicWatch.cfg 'Mutant = "none"' 'Mutant = "never-close"' QuicWatch.tla
 	job mutant QuicWatchStops.cfg 'Mutant = "none"' 'Mutant = "ignores-idle-start"' QuicWatch.tla
@@ -929,6 +932,7 @@ mutants)
 	for w in WitnessWatch WitnessTight; do job witness QuicWatch.cfg $w QuicWatch.tla; done
 	job witness QuicWatchPTO.cfg WitnessTight QuicWatch.tla
 	job witness QuicWatchStarve.cfg WitnessStarvedLive QuicWatch.tla
+	job witness QuicWatchLoad.cfg WitnessLoadClose QuicWatch.tla
 	job witness QuicWatchStarve.cfg WitnessIdle QuicWatch.tla
 	for w in WitnessLateKeepAlive WitnessSecondLook; do job witness QuicWatchStops.cfg $w QuicWatch.tla; done
 	# peerlink.Join's clean end (Join.tla, relay-core finding 23).
@@ -1636,7 +1640,7 @@ behaviours)
 	gen Liveness.cfg MBTLive.tla live 60 '' $((${MBT_NUM:-4} * 8))
 	gen LivenessStarve.cfg MBTLive.tla live-starve 60 '' $((${MBT_NUM:-4} * 8))
 	# quiclink's watch (MBTWatch.tla; peerlink/quiclink/watch_mbt_test.go)
-	for c in QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchStops; do
+	for c in QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchStops QuicWatchLoad; do
 		gen $c.cfg MBTWatch.tla qwatch-$c 300 '' $((${MBT_NUM:-4} * 4))
 	done
 	;;

@@ -4,7 +4,8 @@
 (* packets received; a tick that finds no new packet for Quiet closes the  *)
 (* connection (CONNECTION_CLOSE, CodeDeadPeer); a tick more than 1.25 G    *)
 (* after the one before came to a process that did not run, and moves     *)
-(* seen on by that gap (not silence seen). quic-go's own idle timer is the *)
+(* seen on by that gap less the tick's own G, then judges (DIRECTBACK: a   *)
+(* starved process's late ticks add up). quic-go's own idle timer is the   *)
 (* backstop: it closes silently once nothing was received for B, judged by *)
 (* the clock alone, and may run before the packets waiting in the socket   *)
 (* are read. The peer's packets come from QUIC's keep-alive: quic-go sends *)
@@ -132,6 +133,21 @@ Wake ==
 \* delays the keep-alive delays it too (finding QW2).
 IdleStart == IF ka >= 0 THEN ka ELSE rx
 
+\* a tick more than 1.25 G after the one before: the process did not run
+\* (a stop, or load); all of the gap but the tick's own G is discounted
+Gap(n) == n - prev > G + G \div 4
+
+\* the tick's judgement with seen s: no packet for Quiet and none for To/2
+\* since the idle start is the verdict (looked at again D later)
+Verdict(n, s) ==
+    /\ seen' = s
+    /\ IF n - s >= Quiet /\ Mutant # "never-close"
+          /\ (n - IdleStart >= To \div 2 \/ Mutant \in {"ignores-idle-start", "quiet-ignores-pto"})
+       THEN IF Mutant = "one-look"
+            THEN closed' = "watch" /\ UNCHANGED <<fresh, look>>
+            ELSE look' = n /\ UNCHANGED <<fresh, closed>>
+       ELSE UNCHANGED <<fresh, closed, look>>
+
 \* One tick of watch at n (watchTick): the ticker's next tick is the first
 \* multiple of G after n (a Go Ticker drops the ticks it could not deliver).
 WatchAt(n) ==
@@ -139,14 +155,13 @@ WatchAt(n) ==
     /\ prev' = n /\ due' = (n \div G + 1) * G
     /\ IF fresh
        THEN seen' = n /\ fresh' = FALSE /\ UNCHANGED <<closed, look>>
-       ELSE IF n - prev > G + G \div 4 /\ Mutant # "count-gap"
-       THEN seen' = seen + (n - prev) /\ UNCHANGED <<fresh, closed, look>>
-       ELSE IF n - seen >= Quiet /\ Mutant # "never-close"
-               /\ (n - IdleStart >= To \div 2 \/ Mutant \in {"ignores-idle-start", "quiet-ignores-pto"})
-       THEN IF Mutant = "one-look"
-            THEN closed' = "watch" /\ UNCHANGED <<seen, fresh, look>>
-            ELSE look' = n /\ UNCHANGED <<seen, fresh, closed>>
-       ELSE UNCHANGED <<seen, fresh, closed, look>>
+       ELSE IF Gap(n) /\ Mutant \in {"whole-gap", "count-gap"}
+       THEN \* the code before DIRECTBACK: the whole gap discounted, no verdict
+            \* on that tick ("count-gap": nothing discounted, judged)
+            IF Mutant = "whole-gap"
+            THEN seen' = seen + (n - prev) /\ UNCHANGED <<fresh, closed, look>>
+            ELSE Verdict(n, seen)
+       ELSE Verdict(n, IF Gap(n) THEN seen + (n - prev) - G ELSE seen)
     /\ UNCHANGED <<now, rx, pend, ka, alive, run, since, slept>>
 
 Watch == WatchAt(now)
@@ -194,6 +209,19 @@ DetectBound == run /\ ~alive /\ closed = "none" => now - Max(rx, since) <= Quiet
 \* silent idle timeout, on a process that keeps running.
 WatchFirst == closed # "idle"
 
+\* A starved process (each tick late by up to MaxSleep, Sleeps times, none
+\* of it a stop the watch can tell from load) still closes a dead peer's
+\* connection: every tick adds at least G to the silence it sees, so the
+\* verdict comes within LoadTicks ticks of the last packet, each at most
+\* G + MaxSleep + Late apart, and its second look one stop later (QuicWatchLoad.cfg; Mutant "whole-gap", the code
+\* before DIRECTBACK, waits for the backstop: a 6 s blackout then never
+\* reads as one).
+LoadTicks == (Quiet + G - 1) \div G + 2
+\* QuicWatchLoad.cfg's state constraint: the peer dies early (the bound is
+\* about a dead peer; NoFalseDead's live peers are the other configs').
+DiesEarly == now <= G \/ ~alive
+LoadBound == ~alive /\ closed = "none" => now - rx <= LoadTicks * (G + MaxSleep + Late) + D + MaxSleep + Late
+
 \* Witnesses (make spec-mutants: TLC must violate each).
 WitnessWatch == closed # "watch"
 \* A live peer's tick due with nothing processed for Quiet: the verdict the
@@ -206,6 +234,9 @@ WitnessIdle == closed # "idle"
 \* (QuicWatchStops.cfg; mutant ignores-idle-start closes here).
 WitnessLateKeepAlive == ~(run /\ alive /\ ~fresh /\ now >= due /\ now - prev <= G + G \div 4
                           /\ now - seen >= Quiet /\ now - IdleStart < To \div 2)
+\* the watch closes a dead peer's connection on a process starved through
+\* several ticks (QuicWatchLoad.cfg: LoadBound is not vacuous)
+WitnessLoadClose == ~(closed = "watch" /\ slept >= 3)
 WitnessTight == ~(run /\ ~alive /\ closed = "none" /\ now - Max(rx, since) = Quiet + To \div 2 + D + 2 * Late)
 \* a verdict the second look took back (seen moved, not by a tick): the
 \* peer's packet waited in the socket through a stop that ended at the

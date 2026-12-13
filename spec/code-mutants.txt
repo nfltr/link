@@ -156,7 +156,7 @@ file conn.go
 old k := min(uint64(len(p)-n), c.w-(c.hi-c.acked))
 new k := min(uint64(len(p)-n), c.w-(c.hi-c.acked)+1)
 
-mutant close-reset-nil TraceDirectPath.tla:Abort
+mutant close-reset-nil TraceDirectPath.tla:Close
 dir pathswitch
 run ^(TestCloseReportsAReset)$
 file conn.go
@@ -1126,6 +1126,13 @@ file conn.go
 old 		if c.heard == h && c.acked == a && !ok() {
 new 		if c.acked == a && !ok() {
 
+mutant qwatch-whole-gap QuicWatch.tla:WatchAt
+dir peerlink/quiclink
+run ^(TestSimBlackout|TestWatchFollowsTheModel)$
+file quiclink.go
+old w.seen = w.seen.Add(gap - g)
+new w.seen = w.seen.Add(gap)
+
 # Trace mutants (TestTraceMutants, make spec-trace-mutants): the tests pass
 # with each in; the trace check (spec.sh check1 <trace>) rejects its run.
 mutant live-fire-early TraceLive.tla:Fire
@@ -1149,3 +1156,11 @@ trace live
 file conn.go
 old t := time.NewTimer(iv)\n\tdefer t.Stop()\n\tpingAt, looked
 new t := time.NewTimer(iv / 2)\n\tdefer t.Stop()\n\tpingAt, looked
+
+mutant close-reset-nil-traced TraceDirectPath.tla:Close
+dir pathswitch
+run ^TestCloseReadDropsAndResets$
+trace dtrace
+file conn.go
+old 		if !c.left() {\n\t\t\terr = c.err
+new 		if false {\n\t\t\terr = c.err

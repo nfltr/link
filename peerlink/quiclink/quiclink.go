@@ -418,7 +418,7 @@ func (c *conn) watch() {
 
 // watchState is watch's: the packet count last seen, when it was seen to
 // move (or the silence before a gap the watch did not run in, moved on by
-// that gap), and the last tick (spec/QuicWatch.tla's seen and prev).
+// that gap less one tick), and the last tick (spec/QuicWatch.tla's seen and prev).
 type watchState struct {
 	last       uint64
 	seen, prev time.Time
@@ -435,12 +435,15 @@ func (w *watchState) tick(now time.Time, n uint64, idle time.Time, g, quiet time
 	switch {
 	case n != w.last:
 		w.last, w.seen = n, now
+		return false
 	case gap > g+g/4:
-		w.seen = w.seen.Add(gap)
-	case now.Sub(w.seen) >= quiet && now.Sub(idle) >= 2*g:
-		return true
+		// all of the gap but the tick's own g: a stop's silence is not
+		// the peer's, but a starved process's late ticks still add up to
+		// a verdict (QuicWatchLoad.cfg; the whole gap discounted, a dead
+		// peer was seen only at the backstop)
+		w.seen = w.seen.Add(gap - g)
 	}
-	return false
+	return now.Sub(w.seen) >= quiet && now.Sub(idle) >= 2*g
 }
 
 // look is the second look at a verdict tick took, n packets received by

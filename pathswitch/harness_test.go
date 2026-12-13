@@ -28,6 +28,8 @@ type pipe struct {
 	chunk   int
 	metered bool // the reader takes at most allow bytes more (a test steps the path)
 	allow   int
+	cutting bool // the reader takes cut bytes more, then the pipe breaks (FuzzPathswitch: a path cut mid-stream)
+	cut     int
 }
 
 func newPipe() *pipe { p := &pipe{}; p.cond = sync.NewCond(&p.mu); return p }
@@ -50,14 +52,30 @@ func (p *pipe) read(b []byte) (int, error) {
 			c = p.chunk
 		}
 		b = b[:min(len(b), c)]
+		// the wait without the lock: a writer's CloseWrite or a kill
+		// waits for none (synctest's clock moves only when every
+		// goroutine is durably blocked, a Mutex.Lock is not)
+		p.mu.Unlock()
 		time.Sleep(p.slow)
+		p.mu.Lock()
+		if p.broken {
+			return 0, errKilled
+		}
 	}
 	if p.metered {
 		b = b[:min(len(b), p.allow)]
 	}
+	if p.cutting {
+		if p.cut == 0 {
+			p.broken, p.buf = true, nil
+			return 0, errKilled
+		}
+		b = b[:min(len(b), p.cut)]
+	}
 	n := copy(b, p.buf)
 	p.buf = p.buf[n:]
 	p.allow -= n
+	p.cut -= n
 	return n, nil
 }
 
@@ -117,6 +135,13 @@ type harness struct {
 	// (spec NetChange): a stream end waits in pending until its monitor
 	// re-checks (ReCheck) or its timers fire (Expire)
 	held, pending bool
+	// beforeAttach, if set, runs in the acceptor after it read an OPEN,
+	// before Attach, under mu (FuzzPathswitch: a carrier lost mid-Move)
+	beforeAttach func(sv *memStream)
+	lastOpen     *Open // the newest OPEN the acceptor attached (FuzzPathswitch replays it)
+	// maxMoves, if set, bounds the session's moves: one more is a storm
+	// (a fallback that never takes, at no cost of the bubble's time)
+	maxMoves, moves int
 }
 
 type hstream struct {
@@ -182,6 +207,12 @@ func (h *harness) moveLocked(p string) uint64 {
 	if !h.up[p] {
 		return 0
 	}
+	if h.moves++; h.maxMoves > 0 && h.moves > h.maxMoves {
+		if h.moves == h.maxMoves+1 {
+			h.t.Errorf("a move storm: %d moves, the last to %s", h.maxMoves, p)
+		}
+		return 0
+	}
 	cl, sv := memPair()
 	e, err := h.c.Move(cl, p, token)
 	if err != nil {
@@ -199,6 +230,9 @@ func (h *harness) accept(sv *memStream, p string) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.beforeAttach != nil {
+		h.beforeAttach(sv)
+	}
 	if sv.dead() {
 		return
 	}
@@ -214,7 +248,9 @@ func (h *harness) accept(sv *memStream, p string) {
 	if !bytes.Equal(o.Token, token(o.Epoch)) {
 		h.t.Errorf("OPEN %d: token %x", o.Epoch, o.Token)
 	}
-	_ = h.s.Attach(o, p)
+	if h.s.Attach(o, p) == nil {
+		h.lastOpen = &o
+	}
 }
 
 // lose: the server loses the session (its process restarted): its

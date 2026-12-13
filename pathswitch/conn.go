@@ -394,6 +394,7 @@ func (c *Conn) Close() (err error) {
 		if !c.left() {
 			err = c.err
 		}
+		c.trace("Close", c.end(c.client), 0, 0, closeWhy(err)) // spec TraceDirectPath.tla CloseTells
 	}()
 	if c.gone {
 		return nil
@@ -420,6 +421,18 @@ func (c *Conn) Close() (err error) {
 		c.shutdown(false)
 	}
 	return nil
+}
+
+// closeWhy: the trace's x for what Close returned: "" (nil, the clean
+// end), "reset" (ErrReset) or "error" (any other).
+func closeWhy(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, ErrReset):
+		return "reset"
+	}
+	return "error"
 }
 
 // endClean ends a session clean at this end: both directions ended and
