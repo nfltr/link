@@ -32,12 +32,14 @@ import (
 //
 // The oracle: each end reads the other's bytes in order and its end, and
 // both Closes return nil; or, where the schedule may end the session (an
-// Abort, a network change never noticed), that, or the session ends loud:
-// each direction read whole with its end or a prefix and an error (never
-// a short read ending in EOF), and both Closes non-nil (a nil Close
-// after a reset told the writer its bytes arrived: TraceDirectPath
-// CloseTells). Never a hang: the run ends within the schedule's delays
-// plus twice Detach and Linger on the bubble's clock.
+// Abort, a network change never noticed, a lost server), that, or the
+// session ends loud: each direction read whole with its end or a prefix
+// and an error (never a short read ending in EOF), a Close nil only where
+// the peer read every byte and the END, never at an end whose Read saw
+// the reset (a nil Close after a reset told the writer its bytes arrived:
+// TraceDirectPath CloseTells), and at least one Close loud. Never a
+// hang: the run ends within the schedule's delays plus twice Detach and
+// Linger on the bubble's clock.
 func FuzzPathswitch(f *testing.F) {
 	for _, s := range fuzzPathSeeds {
 		f.Add(s)
@@ -331,12 +333,20 @@ func fuzzPath(t *testing.T, in []byte) {
 		t.Fatalf("hang: the run had not ended %v after its last event; events %v", bound, log)
 	}
 	ok := bytes.Equal(r.gs, a) && r.es == nil && bytes.Equal(r.gc, b) && r.ec == nil && r.cc == nil && r.cs == nil
-	// a reset session: each direction whole with its end, or a prefix and
-	// an error (never a short read ending in EOF), and both Closes loud
+	// a session the schedule may end: each direction whole with its end,
+	// or a prefix and an error (never a short read ending in EOF); a nil
+	// Close only where the peer read every byte and the END (Close's
+	// doc), never at an end whose Read saw the reset (CloseTells); a
+	// loud Close where all arrived is an end that could not learn it
+	// (a lost server never acknowledges the client's END)
 	dirOK := func(got, want []byte, err error) bool {
 		return bytes.Equal(got, want) && err == nil || bytes.HasPrefix(want, got) && err != nil
 	}
-	reset := dirOK(r.gs, a, r.es) && dirOK(r.gc, b, r.ec) && r.cc != nil && r.cs != nil
+	closeOK := func(cl error, peerGot, sent []byte, peerErr, readErr error) bool {
+		return cl != nil || bytes.Equal(peerGot, sent) && peerErr == nil && readErr == nil
+	}
+	reset := dirOK(r.gs, a, r.es) && dirOK(r.gc, b, r.ec) &&
+		closeOK(r.cc, r.gs, a, r.es, r.ec) && closeOK(r.cs, r.gc, b, r.ec, r.es) && (r.cc != nil || r.cs != nil)
 	if !ok && !(mayEnd && reset) {
 		t.Fatalf("server read %d of %d bytes (%v, prefix %v), client %d of %d (%v, prefix %v), Close client %v server %v; may end %v; events %v",
 			len(r.gs), len(a), r.es, bytes.HasPrefix(a, r.gs), len(r.gc), len(b), r.ec, bytes.HasPrefix(b, r.gc), r.cc, r.cs, mayEnd, log)
