@@ -1635,9 +1635,22 @@ Traces: pathswitch's `Abort` line carries x "unread" when the end resets
 for a peer's END its program never took; `TraceDirectPath.tla` maps it
 to `RCloseReset` at R, and at S, once this direction is Clean, the
 reset is the other direction's, outside `DirectPath.tla` (its header):
-the trace is accepted up to it (`OtherReset`); any other reset after
-Clean (fixture `path-abort-after-clean`) still maps to no action.
-`ReadEOF` maps to `AppEOF`.
+from it on every later line is still checked (`PostStep`; before
+TRACEGAP the check jumped to the trace's end and took none of them):
+no byte of the direction written, sent or taken again, R's application
+reads only bytes it took before the reset, no ACK, OPEN count or taken
+ACK past what R received, R takes the reset once, no second reset, no
+FIN, no RESUME. Any other reset after Clean (fixture
+`path-abort-after-clean`) still maps to no action. `ReadEOF` maps to
+`AppEOF`. pathswitch traces each `Close` with what it returned (x ""
+nil, "reset", "error"): an end that took part in a reset never closes
+nil, and after `OtherReset` both ends' Close return the reset
+(`CloseTells`). Fixtures: `path-ok-reset-tail` (the recorded
+`TestEndAckedOnlyOnceRead/read_a_byte,_then_Close`, accepted) and one
+bug each after the reset, which the check before accepted:
+`path-data-after-reset`, `path-read-untaken-after-reset`,
+`path-ack-after-reset`, `path-reset-twice`, `path-fin-after-reset`,
+`path-close-nil-after-reset`, `path-close-error-after-reset`.
 
 Specs (checked with `-coverage 1`, every action taken): `EndAckLeg.tla`
 (R's application `RRead`, `REof`; invariant `ReadTruth`, mutant
