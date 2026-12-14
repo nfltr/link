@@ -1164,3 +1164,31 @@ trace dtrace
 file conn.go
 old 		if !c.left() {\n\t\t\terr = c.err
 new 		if false {\n\t\t\terr = c.err
+
+# The share path's close in the path simulation (pathswitch TestSimPaths:
+# relay-core core/anonshare Stripe.Close's WaitAcked then Close, under the
+# seed's faults): its oracle (every byte read, both Closes clean within
+# the detach bound) passes with each of these in; the trace check of the
+# run's seeds (TraceDirectPath.tla, both directions) rejects them.
+mutant sim-window-overrun TraceDirectPath.tla:Write
+dir pathswitch
+run ^TestSimPaths$
+trace dtrace
+file conn.go
+old k := min(uint64(len(p)-n), c.w-(c.hi-c.acked))
+new k := min(uint64(len(p)-n), c.w-(c.hi-c.acked)+1)
+
+mutant sim-readeof-flag-dropped TraceDirectPath.tla:ReadEOF
+dir pathswitch
+run ^TestSimPaths$
+trace dtrace
+file conn.go
+old \t\t\tc.rEOF = true\n
+new 
+
+mutant left-no-answer DirectPath.tla:RLeftAnswer
+dir pathswitch
+run ^TestMoveAfterPeerLeftEndsClean$
+file conn.go
+old go answerLeft(o, appendCount(nil, fResume, c.rpos()), c.cfg.Detach)
+new _ = appendCount

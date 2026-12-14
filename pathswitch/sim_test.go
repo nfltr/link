@@ -11,6 +11,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -42,6 +43,9 @@ func TestSimPaths(t *testing.T) {
 	first, total, per := env("LINKSIM_SEED", 1), env("LINKSIM_STEPS", 4000), env("LINKSIM_RUN", 40)
 	if testing.Short() && os.Getenv("LINKSIM_STEPS") == "" {
 		total /= 4
+	}
+	if traced && os.Getenv("LINKSIM_STEPS") == "" {
+		total = 4 * per // each seed's trace is TLC's 10-20 s a direction (make sim-traces sets its own)
 	}
 	start := time.Now()
 	seed := first
@@ -155,7 +159,7 @@ func simPaths(t *testing.T, seed uint64, chunks int) uint64 {
 					st.cl.stall(false)
 				}
 			})
-		case k == 11 && h.c.Path() != "":
+		case k == 11 && h.c.Path() != "" && !h.c.isDone(): // a client that left has no stream to lose (the close phase)
 			log = append(log, "netchange")
 			h.netchange()
 			changes++
@@ -196,6 +200,57 @@ func simPaths(t *testing.T, seed uint64, chunks int) uint64 {
 	if !bytes.Equal(r.gs, a) || r.es != nil || !bytes.Equal(r.gc, b) || r.ec != nil {
 		t.Fatalf("seed %d: server read %d of %d bytes (%v, equal %v), client %d of %d (%v, equal %v); schedule hash %016x; events %v", seed,
 			len(r.gs), len(a), r.es, bytes.HasPrefix(a, r.gs), len(r.gc), len(b), r.ec, bytes.HasPrefix(b, r.gc), sh.Sum64(), log)
+	}
+	// The share's clean end (relay-core core/anonshare Stripe.Close): each
+	// end waits for the peer's acknowledgement of all it wrote, then Closes,
+	// while the network still acts (spec DirectPath.tla SFin, RFin, TakeFin,
+	// the LeftAnswers: CloseEnds, no end waits out the detach bound). Both
+	// Closes must be clean, well inside Detach of the bubble's clock.
+	// The current path is stalled first (most seeds), so the Closes'
+	// frames are in flight when the network acts; on in-memory paths an
+	// unstalled close ends before the next step.
+	var cerr [2]error
+	cdone := make(chan struct{})
+	t0 := time.Now()
+	stalled := rng.IntN(4) != 0
+	if stalled {
+		log = append(log, "stall "+h.c.Path())
+		h.stall(h.c.Path())
+	}
+	go func() {
+		defer close(cdone)
+		var wg sync.WaitGroup
+		for i, c := range []*Conn{h.c, h.s} {
+			wg.Go(func() {
+				if !c.WaitAcked(c.Written(), 5*time.Second) {
+					cerr[i] = fmt.Errorf("WaitAcked(%d) ran out", c.Written())
+					return
+				}
+				cerr[i] = c.Close()
+			})
+		}
+		wg.Wait()
+	}()
+	for k := rng.IntN(4); k > 0; k-- {
+		step(-1)
+	}
+	if stalled {
+		synctest.Wait()
+		h.mu.Lock()
+		for _, st := range h.str {
+			st.cl.stall(false)
+		}
+		h.mu.Unlock()
+	}
+	select {
+	case <-cdone:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("seed %d: the Closes never returned; events %v", seed, log)
+	}
+	took := time.Since(t0)
+	fmt.Fprintf(sh, " %q %v %v", log[len(log)-min(len(log), 4):], cerr, took)
+	if cerr[0] != nil || cerr[1] != nil || took >= 5*time.Second {
+		t.Fatalf("seed %d: client Close %v, server Close %v, after %v (detach bound 5s); schedule hash %016x; events %v", seed, cerr[0], cerr[1], took, sh.Sum64(), log)
 	}
 	return sh.Sum64()
 }
