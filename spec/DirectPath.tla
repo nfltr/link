@@ -389,11 +389,14 @@ Fallback(p) ==
 \* A move on a live stream: to the direct path once it is verified, or back
 \* (the decider's policy; bounded here; none once the session is reset),
 \* once R acknowledged the proof (decider S). Mutant "move-before-proof":
-\* right after the client's handshake.
+\* right after the client's handshake. The peer may have left cleanly (its
+\* Close returned): the decider cannot know until it takes the peer's FIN,
+\* and the peer answers the new stream (RLeftAnswer, SLeftAnswer; the share
+\* path's move during its close, pathswitch TestSimPaths seed 20633011).
 Move(p) ==
     /\ ~st[Cur].dead /\ st[Cur].path # p /\ Usable(p) /\ moves < MaxMoves
     /\ ((decider = "S" /\ Mutant # "move-before-proof") => acked >= Proof)
-    /\ SLive /\ RLive
+    /\ IF decider = "S" THEN SLive /\ ~rGone /\ RUp ELSE RLive /\ ~sGone /\ SUp
     /\ Open(p) /\ moves' = moves + 1
     /\ UNCHANGED <<decider, hi, nxt, acked, w, rcvd, rEnds, out, ab, sGone, rGone, endSends>>
     /\ UNCHANGED <<pathVars, sends>>

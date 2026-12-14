@@ -3266,7 +3266,13 @@ the peer has everything, and only then sends its own and leaves: it ends
 last. Until it took the FIN a stream that ends makes it open another
 (`Fallback` stays enabled), and an end that left answers that stream's
 OPEN with its count and FIN (`RLeftAnswer`, `SLeftAnswer`: a refusal would
-reset a session both ends had ended cleanly). Each end's other direction
+reset a session both ends had ended cleanly). A move (the decider's
+policy, `Move`) may open that stream too: the decider cannot know the peer
+left until it takes its FIN (2026-12-14: the model allowed `Move` only
+with both ends present, and rejected `pathswitch` `TestSimPaths` seed
+20633011, the share path's direct path verified during its close; guard
+`TestMoveAfterPeerLeftEndsClean`, code mutant `left-no-answer`, fixture
+`path-ok-move-after-left`). Each end's other direction
 is taken as already complete, the worst case: an end may leave as soon as
 this direction lets it. Invariant `LeaveLast` (the decider leaves only
 once the direction is clean); liveness `CloseEnds` (both ends leave, with
@@ -3275,11 +3281,11 @@ both live); `AllDelivered` and `ResetReaches` count an end that left as
 done. A reset needs both ends present (`AbortBy` only before either left).
 
 `DirectPath.cfg` (3 bytes, window 2, each path dies once, one candidate,
-two moves, either decider, no reset): 430,763 distinct states, depth 48
+two moves, either decider, no reset): 438,679 distinct states, depth 48
 (333,496 and 47 before the close), 3 min with the liveness
 properties, invariants only in `make spec-invariants`. `DirectPathReset.cfg`
 (2 bytes, window 2, each path dies once, one candidate, one move, a
-reset): 221,178 distinct states, depth 38, 1.5 min with the liveness
+reset): 221,830 distinct states, depth 38, 1.5 min with the liveness
 properties (`make spec`). `DirectPathWide.cfg` (`DirectPath.cfg` with two
 candidates, the rogue's then the peer's): 2,896,776 distinct states,
 depth 50, 2 min, invariants, in `make spec` only. `-coverage 1` takes every
@@ -3301,7 +3307,7 @@ relay `client/agent` `DirectSession.loop` calls before its first move).
 A path death or a reset before R holds the proof is the handshake's
 failure (a TLS error, the agent's bound), not this layer's: `Die` and
 `AbortBy` need `Proved`. `DirectPathProof.cfg` (2 bytes, `Proof` 1, one
-candidate, one move, each path dies once): 32,953 distinct states, 14 s
+candidate, one move, each path dies once): 33,535 distinct states, 14 s
 with the liveness properties; `WitnessDirect` holds there too (a move
 does happen). The other configurations and the trace check have `Proof`
 0 (the path layer alone has no gate).
@@ -3420,7 +3426,9 @@ and the END acknowledged with no read of it (`path-end-acked-unread`:
 `TestEndAckedOnlyOnceRead/read_to_EOF` without its `ReadEOF`, the code
 before), and an ACK of an END taken on the stream left,
 before the sender sent it again (`path-end-ack-unsent`:
-`TestEndReadAfterMove/server_reads_to_EOF` with the code before, its ACK(2) after the RESUME(1)) rejected. `path-ok-end-resent` is
+`TestEndReadAfterMove/server_reads_to_EOF` with the code before, its ACK(2) after the RESUME(1)) rejected. `path-ok-move-after-left` is `TestMoveAfterPeerLeftEndsClean`: a move
+after the peer left, answered by it (rejected by the model before).
+`path-ok-end-resent` is
 `TestEndOnceResentAcrossSwitch` recorded again: the one
 recorded before acknowledged the END at receipt.
 
@@ -3440,7 +3448,7 @@ fair. Invariant `TokenFresh`: a direct stream's tokens are made for its
 connection. Liveness `DirectAgain`: after the change, the pair is direct
 again at the new address unless `blocked`. `DirectPathRebind.cfg` (2
 bytes, window 2, no other path death, one candidate, two moves, one
-change): 157,066 distinct states, depth 37, about 2 min with liveness.
+change): 163,121 distinct states, depth 37, about 2 min with liveness.
 `-coverage 1` takes every action except `Die` and `Revive` (none here:
 `DirectPath.cfg` takes them), the reset's (`DirectPathReset.cfg`) and the
 mutant-only ones. Mutants, each caught there: `stale-token` (the client
@@ -3475,9 +3483,9 @@ connection the pair is direct again unless `blocked`, and with `Timers`
 FALSE no timer may fire, so the monitor alone must heal the session
 (`AllDelivered`, `CloseEnds` too). `DirectPathNetChange.cfg` (2 bytes,
 window 2, one candidate, two moves, one change, the monitor, unfair
-timers): 392,577 distinct states, depth 37, 30 s with liveness.
+timers): 405,363 distinct states, depth 37, 30 s with liveness.
 `DirectPathNetChangeTimers.cfg` (no monitor, fair timers; `AllDelivered`
-and `CloseEnds`): 144,102 states, depth 37. `-coverage 1` takes every
+and `CloseEnds`): 148,452 states, depth 37. `-coverage 1` takes every
 action except `Die`, `Rebind` and `RePunch` (`DirectPath.cfg`,
 `DirectPathRebind.cfg` take them), the reset's, the application's and the
 mutant-only ones (`ReCheck` too on the timers configuration). Mutants,
@@ -3566,6 +3574,15 @@ bytes stay within W, W and W/2 + W; fails with the gate at `MaxWindow`
 path, 2 KiB: 8,213 lines, accepted both directions; the same trace with
 `MaxW` = W is rejected at its first Write past 64 bytes). The trace check
 takes `MaxW` from the Init line (`x`, `Config.MaxWindow`).
+
+The share path in the simulation (2026-12-14): `pathswitch` `TestSimPaths`
+ends each seed as relay-core `core/anonshare` `Stripe.Close` does (each
+end `WaitAcked(Written())`, then `Close`) with the current path stalled
+and the seed's faults still acting; both Closes must be clean within the
+detach bound. `make sim-traces-paths` (in `sim-traces`: 4 seeds a day in
+make ci, 40 nightly) checks each seed's trace both ways against this
+model; trace mutants `sim-window-overrun` and `sim-readeof-flag-dropped`
+(the oracle passes, the trace check rejects).
 
 Not modelled: the peer vanishing while both ends' applications are open
 (link's and quiclink's liveness end the session: `Liveness.tla`,
