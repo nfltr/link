@@ -12,9 +12,9 @@ import (
 
 // TestMoveAfterPeerLeftEndsClean: the client moves the session (its
 // policy: relay-core core/anonshare's direct path verified while the share
-// closes) after the server's Close returned and before the server's FIN
-// reached it. The left server answers the new stream with its count and
-// FIN, and the client's Close is clean at once, never the detach bound
+// closes) after the server left: its Close returned and its FIN went out.
+// The left server answers the new stream with its count and FIN, and the
+// client leaves clean at once, never after the detach bound
 // (spec DirectPath.tla Move with the peer left, RLeftAnswer, SLeftAnswer;
 // TestSimPaths seed 20633011, which the model rejected before; code
 // mutant left-no-answer).
@@ -36,11 +36,11 @@ func TestMoveAfterPeerLeftEndsClean(t *testing.T) {
 		if err := <-rc; err != nil {
 			t.Fatal(err)
 		}
-		synctest.Wait()                                      // both ENDs acknowledged
-		h.cur().sv.w.set(func(p *pipe) { p.stalled = true }) // the server's FIN held
+		synctest.Wait() // both ENDs acknowledged
 		if err := h.s.Close(); err != nil {
 			t.Fatalf("the server's Close: %v", err)
 		}
+		synctest.Wait() // its FIN sent: the server left before the OPEN
 		h.directUp()
 		if h.move("direct") == 0 {
 			t.Fatal("the client did not move")
