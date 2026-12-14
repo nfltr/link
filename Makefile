@@ -129,13 +129,17 @@ data-load:
 	./scripts/data-load.sh
 # stress-race: PKGS (go test arguments: packages, -run) with -race -count
 # COUNT (20) (`make stress-race PKGS='-run TestX ./peerlink/'`);
-# a nested module's: PKGS='-C peerlink/quiclink -run TestX .'.
+# a nested module's: PKGS='-C peerlink/quiclink -run TestX .'. Through
+# ci-run.sh, whose values take no spaces: commas for spaces in PKGS, and
+# RUN=TestA,TestB for -run '^(TestA|TestB)$$' (PKGS=-C,pathswitch,. RUN=TestX).
 COUNT ?= 20
-stressC = $(if $(filter -C,$(firstword $(PKGS))),$(wordlist 1,2,$(PKGS)))
+comma := ,
+stressP = $(subst $(comma), ,$(PKGS))
+stressC = $(if $(filter -C,$(firstword $(stressP))),$(wordlist 1,2,$(stressP)))
 .PHONY: stress-race
 stress-race:
 	@test -n "$(PKGS)" || { echo "stress-race: PKGS='<packages>' is required" >&2; exit 2; }
-	go test $(stressC) -race -count=$(COUNT) $(filter-out $(stressC),$(PKGS))
+	go test $(stressC) -race -count=$(COUNT) $(if $(filter command line,$(origin RUN)),-run '^($(subst $(comma),|,$(RUN)))$$') $(filter-out $(stressC),$(stressP))
 # stress-flaky: every known-flaky test of scripts/flaky-tests.txt -race -count
 # STRESS_COUNT (10) under test-under-load (scripts/stress-flaky.sh); a release
 # candidate runs it on the Mac (`taskpolicy -b make stress-flaky`).
