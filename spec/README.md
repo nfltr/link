@@ -9,6 +9,78 @@ behaviour of `Link` that takes exactly those steps.
 
 This file is the design; it came before the spec and the recorder.
 
+## TLC bounds: what "TLC passed" means
+
+TLC explores every state of a configuration at the constants that file
+sets, and only those: a pass says no behaviour violates a property at
+these bounds, not that none does at larger ones (that would be a proof).
+Each row is generated from the configuration (`scripts/spec-bounds.sh
+write`); `make spec` and `make spec-invariants` fail on a row whose
+constants differ from its file (`scripts/spec-bounds.sh check`).
+
+<!-- spec-bounds: begin (scripts/spec-bounds.sh write) -->
+| configuration | bounds (CONSTANTS) |
+|---|---|
+| `AckFrequency.cfg` | N = 6, T = 2, R = 3, MAD = 2, S = 3, Reorder = 2, Lossy = {2}, Imm = {5}, Horizon = 6 |
+| `AckFrequencyDeep.cfg` | N = 6, T = 2, R = 3, MAD = 2, S = 3, Reorder = 3, Lossy = {2}, Imm = {}, Horizon = 6 |
+| `AckRanges.cfg` | N = 7, K = 2, T = 1, Lossy = {4} |
+| `AutoWindow.cfg` | Total = 12, W0 = 2, MaxW = 4 |
+| `CreditGrow.cfg` | Sids = {1, 2}, W = 2, Max = 4, G = 3, Total = 3, Q = 1 |
+| `CreditGrowOne.cfg` | Sids = {1}, W = 2, Max = 4, G = 10, Total = 10, Q = 1 |
+| `CreditGrowTurn.cfg` | Sids = {1, 2}, W = 2, Max = 4, G = 3, Total = 3, Q = 1 |
+| `CreditGrowWide.cfg` | Sids = {1, 2}, W = 2, Max = 4, G = 3, Total = 4, Q = 1 |
+| `CreditWaiters.cfg` | Waiters = {1, 2, 3}, Need <- CfgNeed, K = 2, W = 8 |
+| `CreditWaitersLive.cfg` | Waiters = {1, 2, 3}, Need <- CfgNeed, K = 2, W = 8 |
+| `DirectPath.cfg` | Total = 3, W = 2, MaxW = 2, MaxDie = 1, MaxPunch = 1, MaxMoves = 2, MaxAbort = 0, MaxRebind = 0, MaxNetChange = 0, Monitor = FALSE, Timers = FALSE, Proof = 0, AppSteps = FALSE, MaxVanish = 0 |
+| `DirectPathClose.cfg` | Total = 2, W = 2, MaxW = 2, MaxDie = 1, MaxPunch = 0, MaxMoves = 0, MaxAbort = 1, MaxRebind = 0, MaxNetChange = 0, Monitor = FALSE, Timers = FALSE, Proof = 0, AppSteps = TRUE, MaxVanish = 1 |
+| `DirectPathGrow.cfg` | Total = 4, W = 1, MaxW = 2, MaxDie = 0, MaxPunch = 1, MaxMoves = 1, MaxAbort = 0, MaxRebind = 0, MaxNetChange = 0, Monitor = FALSE, Timers = FALSE, Proof = 0, AppSteps = TRUE, MaxVanish = 0 |
+| `DirectPathNetChange.cfg` | Total = 2, W = 2, MaxW = 2, MaxDie = 0, MaxPunch = 1, MaxMoves = 2, MaxAbort = 0, MaxRebind = 0, MaxNetChange = 1, Monitor = TRUE, Timers = FALSE, Proof = 0, AppSteps = FALSE, MaxVanish = 0 |
+| `DirectPathNetChangeTimers.cfg` | Total = 2, W = 2, MaxW = 2, MaxDie = 0, MaxPunch = 1, MaxMoves = 2, MaxAbort = 0, MaxRebind = 0, MaxNetChange = 1, Monitor = FALSE, Timers = TRUE, Proof = 0, AppSteps = FALSE, MaxVanish = 0 |
+| `DirectPathProof.cfg` | Total = 2, W = 2, MaxW = 2, MaxDie = 1, MaxPunch = 1, MaxMoves = 1, MaxAbort = 0, MaxRebind = 0, MaxNetChange = 0, Monitor = FALSE, Timers = FALSE, Proof = 1, AppSteps = FALSE, MaxVanish = 0 |
+| `DirectPathRebind.cfg` | Total = 2, W = 2, MaxW = 2, MaxDie = 0, MaxPunch = 1, MaxMoves = 2, MaxAbort = 0, MaxRebind = 1, MaxNetChange = 0, Monitor = FALSE, Timers = FALSE, Proof = 0, AppSteps = FALSE, MaxVanish = 0 |
+| `DirectPathReset.cfg` | Total = 2, W = 2, MaxW = 2, MaxDie = 1, MaxPunch = 1, MaxMoves = 1, MaxAbort = 1, MaxRebind = 0, MaxNetChange = 0, Monitor = FALSE, Timers = FALSE, Proof = 0, AppSteps = FALSE, MaxVanish = 0 |
+| `DirectPathWide.cfg` | Total = 3, W = 2, MaxW = 2, MaxDie = 1, MaxPunch = 2, MaxMoves = 2, MaxAbort = 0, MaxRebind = 0, MaxNetChange = 0, Monitor = FALSE, Timers = FALSE, Proof = 0, AppSteps = FALSE, MaxVanish = 0 |
+| `EndAckLeg.cfg` | K = 2, Kind = "link" |
+| `EndAckLegQuic.cfg` | K = 2, Kind = "quic" |
+| `HopHold.cfg` | SeqApp = {}, ConcApp = {}, DrainR = FALSE |
+| `HopHoldConc.cfg` | SeqApp = {}, ConcApp = {"R"}, DrainR = FALSE |
+| `HopHoldDrain.cfg` | SeqApp = {}, ConcApp = {"R"}, DrainR = TRUE |
+| `HopHoldSeq.cfg` | SeqApp = {"R"}, ConcApp = {}, DrainR = FALSE |
+| `Join.cfg` | N = 2 |
+| `JoinClose.cfg` | K = 2 |
+| `Link.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCCredit, Drain = {}, Ends = {0, 1, 2}, MaxOut = 6, MaxPings = 0, Crash = 1, MaxSess = 1 |
+| `LinkBoth.cfg` | Sids = {1, 2}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCBoth, Drain = {}, Ends = {1}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 2 |
+| `LinkCrash.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCCrash, Drain = {}, Ends = {0, 1, 2}, MaxOut = 4, MaxPings = 0, Crash = 1, MaxSess = 1 |
+| `LinkCut.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCCut, Drain = {"l"}, Ends = {3, 5}, MaxOut = 4, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `LinkCutHalf.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCCut, Drain = {"l"}, Ends = {1, 3, 5}, MaxOut = 4, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `LinkDrain.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCDrain, Drain = {"l"}, Ends = {0, 1}, MaxOut = 4, MaxPings = 1, Crash = 0, MaxSess = 1 |
+| `LinkRefuse.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCRefuse, Drain = {}, Ends = {0, 3}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `LinkSess.cfg` | Sids = {1, 3}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCDrain, Drain = {}, Ends = {0, 3}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `LinkSessHalf.cfg` | Sids = {1, 3}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCDrain, Drain = {}, Ends = {1}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `Liveness.cfg` | Iv = 2, To = 4, Late = 1, Rtt = 3, Gap = 1, Sleeps = 0, Horizon = 16 |
+| `LivenessStarve.cfg` | Iv = 2, To = 4, Late = 1, Rtt = 1, Gap = 1, Sleeps = 2, Horizon = 16 |
+| `Pool.cfg` | Ids = {1, 2, 3}, Opens = {1}, Min = 1, Max = 1, Cap = 1, MaxEnv = 2 |
+| `PoolClient.cfg` | Ids = {1, 2}, Opens = {1, 2}, Min = 0, Max = 2, Cap = 1, MaxEnv = 0 |
+| `PoolClientWake.cfg` | Ids = {1, 2}, Opens = {1, 2}, Min = 0, Max = 1, Cap = 1, MaxEnv = 1 |
+| `PoolDrain.cfg` | Ids = {1, 2, 3, 4}, Opens = {}, Min = 2, Max = 2, Cap = 1, MaxEnv = 2 |
+| `PoolGrow.cfg` | Ids = {1, 2, 3}, Opens = {1}, Min = 1, Max = 2, Cap = 1, MaxEnv = 1 |
+| `PoolWide.cfg` | Ids = {1, 2, 3, 4}, Opens = {1, 2}, Min = 1, Max = 2, Cap = 1, MaxEnv = 1 |
+| `QuicDrain.cfg` | MaxA = 2, MaxB = 1 |
+| `QuicWatch.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 0, MinSleep = 0, MaxSleep = 0, Horizon = 48 |
+| `QuicWatchLoad.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 8, MinSleep = 2, MaxSleep = 3, Horizon = 60 |
+| `QuicWatchPTO.cfg` | Iv = 8, To = 16, KA = 12, Rtt = 6, Late = 1, B = 96, Sleeps = 0, MinSleep = 0, MaxSleep = 0, Horizon = 52 |
+| `QuicWatchStarve.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 30, Sleeps = 1, MinSleep = 6, MaxSleep = 12, Horizon = 44 |
+| `QuicWatchStops.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 2, MinSleep = 0, MaxSleep = 5, Horizon = 28 |
+| `RelayedClose.cfg` | K = 2 |
+| `RelayedCloseEmpty.cfg` | K = 0 |
+| `SessionRead.cfg` | Readers = {1, 2}, Slices = 2, Copier = 0, WCopier = 0, Pumps = FALSE |
+| `SessionReadPump.cfg` | Readers = {1, 2}, Slices = 2, Copier = 2, WCopier = 0, Pumps = TRUE |
+| `SessionReadPumpWriteTo.cfg` | Readers = {1, 2, 3}, Slices = 2, Copier = 2, WCopier = 3, Pumps = TRUE |
+| `SessionReadWriteTo.cfg` | Readers = {1, 2}, Slices = 2, Copier = 2, WCopier = 0, Pumps = FALSE |
+| `SessionReadWriteTos.cfg` | Readers = {1, 2, 3}, Slices = 2, Copier = 2, WCopier = 3, Pumps = FALSE |
+| `SessionWrite.cfg` | Writers = {1, 2}, Sets = 2 |
+<!-- spec-bounds: end -->
+
 ## What is modelled
 
 Two sides, `d` (the dialer) and `l` (the listener), joined by one

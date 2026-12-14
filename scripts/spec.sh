@@ -539,6 +539,7 @@ nightly-wide)
 	tlcrun "$work/LinkCutHalf.cfg"
 	;;
 check | invariants)
+	scripts/spec-bounds.sh check || exit 1
 	# Link's configurations and the other models run side by side, each
 	# group in order with its own state directory (Link.cfg alone takes
 	# minutes; the others, most of a second each, would wait behind it);
