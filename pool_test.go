@@ -616,6 +616,11 @@ func TestPoolOpenPassesAConnectionThatEndedDuringItsOpen(t *testing.T) {
 	}
 	echoOK(t, s)
 	_ = s.Close()
+	// The second connection's count comes before its echo (the listener
+	// counts, then serves), the first's is unordered with this read: its
+	// Server sent its reply, then counts, while the Pool may already have
+	// ended it and opened the second (CI: "1 connections" under load).
+	waitUntil(t, func() bool { return accepted.Load() >= 2 })
 	if n := accepted.Load(); n != 2 {
 		t.Fatalf("%d connections, want a second one", n)
 	}
