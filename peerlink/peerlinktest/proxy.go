@@ -79,8 +79,10 @@ func (s *pipeStat) set(state int32) {
 }
 
 // Pipes returns every pipe's counters, both directions of each relayed
-// connection, cut and ended ones too, in accept order. Safe from any
-// goroutine, at any time.
+// connection, cut and ended ones too, in accept order. A connection is
+// listed from its accept, before the Proxy dials the target, so once the
+// target accepted it; one whose dial failed is listed ended. Safe from
+// any goroutine, at any time.
 func (p *Proxy) Pipes() []PipeStats {
 	p.mu.Lock()
 	pipes := append([]*pipeStat(nil), p.pipes...)
@@ -171,25 +173,40 @@ func (p *Proxy) Fin() {
 	}
 }
 
+// dialed, set by a test, runs in the accept loop once the Proxy dialed
+// the target, before it relays the connection.
+var dialed atomic.Pointer[func()]
+
 func (p *Proxy) accept() {
 	for {
 		nc, err := p.ln.Accept()
 		if err != nil {
 			return
 		}
-		tc, err := net.Dial("tcp", p.target)
-		if err != nil {
-			_ = nc.Close()
-			continue
-		}
-		a, b := nc.(*net.TCPConn), tc.(*net.TCPConn)
+		// The pipes are listed before the target is dialed: once the
+		// target accepted the connection, Pipes has it (listed after the
+		// dial, a test's Pipes right after its target's Accept could
+		// come before them: TestProxyPipesListedOnceTargetAccepts).
 		p.mu.Lock()
-		p.conns = append(p.conns, a, b)
 		n := len(p.pipes)/2 + 1
 		up, down := &pipeStat{conn: n, dir: "dialer>target"}, &pipeStat{conn: n, dir: "target>dialer"}
 		up.set(pipeRead)
 		down.set(pipeRead)
 		p.pipes = append(p.pipes, up, down)
+		p.mu.Unlock()
+		tc, err := net.Dial("tcp", p.target)
+		if err != nil {
+			_ = nc.Close()
+			up.set(pipeEnded)
+			down.set(pipeEnded)
+			continue
+		}
+		if f := dialed.Load(); f != nil {
+			(*f)()
+		}
+		a, b := nc.(*net.TCPConn), tc.(*net.TCPConn)
+		p.mu.Lock()
+		p.conns = append(p.conns, a, b)
 		p.mu.Unlock()
 		if f := linkhook.TraceRelay; f != nil {
 			f(a, b)

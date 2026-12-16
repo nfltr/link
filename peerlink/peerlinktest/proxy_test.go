@@ -181,17 +181,13 @@ func TestProxyPipes(t *testing.T) {
 	tc := <-accepted
 	var up, down peerlinktest.PipeStats
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		// The proxy dials the target (tc above) before it adds the
-		// connection's pipes: none yet is no answer.
 		ps := p.Pipes()
-		if len(ps) > 2 {
+		if len(ps) != 2 {
 			t.Fatalf("pipes %+v, want both directions of one connection", ps)
 		}
-		if len(ps) == 2 {
-			up, down = ps[0], ps[1]
-			if up.State == "write" && time.Since(up.Since) > 300*time.Millisecond {
-				break
-			}
+		up, down = ps[0], ps[1]
+		if up.State == "write" && time.Since(up.Since) > 300*time.Millisecond {
+			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the dialer's pipe never stayed writing: %+v", up)
