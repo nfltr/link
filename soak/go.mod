@@ -1,6 +1,7 @@
 module github.com/nfltr/link/soak
 
-go 1.27.0
+// go 1.26.0: github.com/nfltr/quic-go and golang.org/x/net, x/crypto, x/sys require go 1.26.0; scripts/check-go-floor.sh
+go 1.26.0
 
 require (
 	github.com/nfltr/link v0.14.9
@@ -17,3 +18,5 @@ require (
 replace github.com/nfltr/link => ../
 
 replace github.com/nfltr/link/peerlink/quiclink => ../peerlink/quiclink
+
+replace github.com/nfltr/link/pathswitch => ../pathswitch

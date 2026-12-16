@@ -1,6 +1,7 @@
 module github.com/nfltr/link/peerlink/quiclink
 
-go 1.27.0
+// go 1.26.0: github.com/nfltr/quic-go and golang.org/x/net, x/crypto, x/sys require go 1.26.0; scripts/check-go-floor.sh
+go 1.26.0
 
 replace github.com/nfltr/link => ../../
 
