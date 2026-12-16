@@ -395,7 +395,9 @@ func BenchmarkLatency(b *testing.B) {
 				b.ReportMetric(float64(lat[len(lat)/2].Nanoseconds()), "p50-ns")
 				b.ReportMetric(float64(lat[len(lat)*99/100].Nanoseconds()), "p99-ns")
 				b.ReportMetric(8*float64(w1-w0)/float64(b.N), "wakeups/op")
-				b.ReportMetric(float64(g1-g0)/float64(b.N), "goroutines/op")
+				if g1 > 0 { // Go 1.26 or later (schedCounts)
+					b.ReportMetric(float64(g1-g0)/float64(b.N), "goroutines/op")
+				}
 				if mode == "held" {
 					tx, rx := r.la.snap().sub(tx0), r.lb.snap().sub(rx0)
 					b.ReportMetric(float64(tx.writes)/float64(b.N), "writes/msg")
@@ -407,14 +409,18 @@ func BenchmarkLatency(b *testing.B) {
 }
 
 // schedCounts reads the scheduler's sampled run transitions
-// (/sched/latencies) and the goroutines created so far.
+// (/sched/latencies) and the goroutines created so far (0 before Go 1.26,
+// which added /sched/goroutines-created; link's floor is 1.25).
 func schedCounts() (runs, created uint64) {
 	m := []metrics.Sample{{Name: "/sched/latencies:seconds"}, {Name: "/sched/goroutines-created:goroutines"}}
 	metrics.Read(m)
 	for _, c := range m[0].Value.Float64Histogram().Counts {
 		runs += c
 	}
-	return runs, m[1].Value.Uint64()
+	if m[1].Value.Kind() == metrics.KindUint64 {
+		created = m[1].Value.Uint64()
+	}
+	return runs, created
 }
 
 // rawEcho is a connection (TCP loopback, or TLS 1.3 over it) to a
