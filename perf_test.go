@@ -102,8 +102,14 @@ func TestFramesAndReadsPerMessage(t *testing.T) {
 			if w := float64(tx.writes-2-tx.winFrames) / n; w > tc.writes { // -2: the CLOSE frames' own; a BLOCKED's wait flushes
 				t.Errorf("%.2f writes of the connection per message, want at most %v", w, tc.writes)
 			}
-			if rd := float64(rx.reads) / n; rd > tc.reads {
-				t.Errorf("%.2f reads of the connection per message, want at most %v", rd, tc.reads)
+			// The reads the receiver chose: not those that only went on
+			// from a short read stopped inside a frame (the kernel had no
+			// more of it yet, as a loaded sender has it: 2.54 a 64 KiB
+			// message once). Of those, a long frame takes its header's
+			// read and its payload's, which asks for exactly the rest, so
+			// the next frame's read starts at its boundary: at most two.
+			if rd := float64(rx.reads-rx.splitReads) / n; rd > tc.reads {
+				t.Errorf("%.2f reads of the connection per message (%d more the kernel's splits), want at most %v", rd, rx.splitReads, tc.reads)
 			}
 		})
 	}

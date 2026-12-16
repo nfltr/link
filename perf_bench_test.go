@@ -47,6 +47,15 @@ type perfConn struct {
 	nh, rest           int
 	frames, dataFrames int64
 	winFrames          int64 // window frames: a sender's are its BLOCKEDs
+
+	// Once on, the read side's frame position, and the reads that only
+	// went on from a short one (fewer bytes than asked) that stopped inside
+	// a frame: the kernel's split of the frame, not the reader's choice.
+	// One reader at a time, so rhdr, rnh, rrest and rshort unlocked.
+	splitReads atomic.Int64
+	rhdr       [5]byte
+	rnh, rrest int
+	rshort     bool // the last read was short and stopped inside a frame
 }
 
 func (c *perfConn) Read(b []byte) (int, error) {
@@ -54,8 +63,33 @@ func (c *perfConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	if c.on.Load() {
 		c.rbytes.Add(int64(n))
+		if c.rshort {
+			c.splitReads.Add(1)
+		}
+		c.rshort = c.readPast(b[:n]) && n < len(b)
 	}
 	return n, err
+}
+
+// readPast moves the read side's frame position past p and reports
+// whether it stops inside a frame.
+func (c *perfConn) readPast(p []byte) bool {
+	for len(p) > 0 {
+		if c.rrest > 0 {
+			k := min(c.rrest, len(p))
+			c.rrest -= k
+			p = p[k:]
+			continue
+		}
+		k := copy(c.rhdr[c.rnh:], p)
+		c.rnh += k
+		p = p[k:]
+		if c.rnh == len(c.rhdr) {
+			c.rrest = int(binary.BigEndian.Uint32(c.rhdr[:4]))
+			c.rnh = 0
+		}
+	}
+	return c.rnh > 0 || c.rrest > 0
 }
 
 func (c *perfConn) Write(b []byte) (int, error) {
@@ -103,16 +137,16 @@ func (c *perfConn) feed(p []byte) {
 }
 
 // counts is a snapshot of a perfConn.
-type counts struct{ writes, reads, frames, dataFrames, winFrames int64 }
+type counts struct{ writes, reads, splitReads, frames, dataFrames, winFrames int64 }
 
 func (c *perfConn) snap() counts {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return counts{c.writes.Load(), c.reads.Load(), c.frames, c.dataFrames, c.winFrames}
+	return counts{c.writes.Load(), c.reads.Load(), c.splitReads.Load(), c.frames, c.dataFrames, c.winFrames}
 }
 
 func (a counts) sub(b counts) counts {
-	return counts{a.writes - b.writes, a.reads - b.reads, a.frames - b.frames, a.dataFrames - b.dataFrames, a.winFrames - b.winFrames}
+	return counts{a.writes - b.writes, a.reads - b.reads, a.splitReads - b.splitReads, a.frames - b.frames, a.dataFrames - b.dataFrames, a.winFrames - b.winFrames}
 }
 
 // perfRig is two Muxes on one connection: a dialed, b listened; la and lb
