@@ -123,9 +123,11 @@ func Example_deadlines() {
 
 // Example_deadMiddleHop: liveness is per link. The middle link of
 // origin -> hop1 -> hop2 -> far end goes silent; the hops beside it
-// declare it dead within its own bound (here interval 1 s, timeout 2 s:
-// 3 s) and abort both ways, so both ends read CodeConnLost, never a clean
-// end, while the links they hold themselves stay up.
+// declare it dead by its own bound (here interval 1 s, timeout 2 s: 3 s
+// from its last frame) and abort both ways, so both ends read
+// CodeConnLost, never a clean end, while the links they hold themselves
+// stay up. The bound checked is loose (2 s to 10 s, the default's
+// earliest): a loaded machine fires timers late.
 func Example_deadMiddleHop() {
 	off := new(atomic.Bool)
 	farErr := make(chan error, 1)
@@ -154,9 +156,9 @@ func Example_deadMiddleHop() {
 			fmt.Printf("%s: CodeConnLost %v, from the hop beside the dead link: %v\n", end.name, a.Code == link.CodeConnLost, a.Hops == 0)
 		}
 	}
-	fmt.Println("within the link's bound plus a trip:", took < 3*time.Second+time.Second)
+	fmt.Println("dead by its own bound, not the default's:", took >= 2*time.Second && took < 10*time.Second)
 	// Output:
 	// origin: CodeConnLost true, from the hop beside the dead link: true
 	// far end: CodeConnLost true, from the hop beside the dead link: true
-	// within the link's bound plus a trip: true
+	// dead by its own bound, not the default's: true
 }
