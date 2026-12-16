@@ -184,6 +184,7 @@ type Conn struct {
 	wbuf    *[]byte         // frames not yet written; nil when none
 	writing bool            // a write is in flight, wmu released
 	waiters []*waiter       // goroutines parked on wmu's conditions (parkLocked)
+	woken   uint64          // how many parkLocked woke (TestManyWritersWakeForTheirTurn)
 	spare   []*waiter       // parked before, reused: no allocation per wait
 	inBuf   map[string]bool // sessions with a data frame in wbuf (turns)
 	turns   []*waiter       // senders waiting for the next buffer (turns)
@@ -989,6 +990,7 @@ func (c *Conn) parkLocked(w *waiter) {
 	c.wmu.Unlock()
 	<-w.wake
 	c.wmu.Lock()
+	c.woken++
 	for i, o := range c.waiters {
 		if o == w {
 			c.waiters = append(c.waiters[:i], c.waiters[i+1:]...)

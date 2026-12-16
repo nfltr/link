@@ -187,10 +187,12 @@ func TestShortFramesQueuePacked(t *testing.T) {
 
 // TestManyWritersWakeForTheirTurn: 64 sessions writing 64 KiB at once on
 // one connection wake about one sender per frame, the one whose turn it
-// is, not every waiting sender (docs/performance.md, P9). Goroutines
-// scheduled to run per message (runtime/metrics /sched/latencies, both
-// ends, the receivers included): about 70 when each write woke every
-// waiting sender.
+// is, not every waiting sender (docs/performance.md, P9). It counts the
+// senders parkLocked woke on the writing connection, per data frame it
+// wrote. A sender woken only when it may go on parks at most three times
+// for a frame: for the next buffer (takeLocked gives it a ticket), for its
+// ticket's turn (nextTurnLocked) and for room in the buffer once its turn
+// came (wroteLocked); about 64 when each frame woke every waiting sender.
 func TestManyWritersWakeForTheirTurn(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector's scheduling")
@@ -206,16 +208,25 @@ func TestManyWritersWakeForTheirTurn(t *testing.T) {
 		ss[i] = s
 	}
 	msg := make([]byte, 64<<10)
-	w0, _ := schedCounts()
+	c := r.a.Conn()
+	woken := func() uint64 {
+		c.wmu.Lock()
+		defer c.wmu.Unlock()
+		return c.woken
+	}
+	w0, f0 := woken(), r.la.snap()
 	var wg sync.WaitGroup
 	for _, s := range ss {
 		wg.Go(func() { send(t, s, msg, per) })
 	}
 	wg.Wait()
-	w1, _ := schedCounts()
-	if w := 8 * float64(w1-w0) / (sessions * per); w > 20 {
-		t.Errorf("%.1f goroutines woken per 64 KiB message, want at most 20", w)
+	f := r.la.snap().sub(f0).dataFrames
+	if f < sessions*per {
+		t.Fatalf("%d data frames, want at least %d", f, sessions*per)
+	}
+	if w := float64(woken()-w0) / float64(f); w > 3 {
+		t.Errorf("%.2f senders woken per data frame, want at most 3", w)
 	} else {
-		t.Logf("%.1f goroutines woken per 64 KiB message", w)
+		t.Logf("%.2f senders woken per data frame", w)
 	}
 }
