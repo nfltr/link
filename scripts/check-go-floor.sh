@@ -40,11 +40,7 @@ done
 for m in $mods; do
 	d=$(dirname "$m") v=$(sed -n 's/^go \([0-9][0-9.]*\)$/\1/p' "$m")
 	echo "check-go-floor: $d at go$v"
-	# soak/cmd/linkhop: its TestChain* overshoot their in-flight bound by
-	# 1-4 frames at every Go, main too (7 of 48 runs, go1.27.5; finding
-	# GOFLOOR-1); make ci does not run them at the newest Go either.
-	(cd "$d" && export GOWORK=off GOTOOLCHAIN="go$v" && go vet ./... &&
-		go test -count=1 -timeout 30m $(go list ./... | grep -vx 'github.com/nfltr/link/soak/cmd/linkhop')) || {
+	(cd "$d" && export GOWORK=off GOTOOLCHAIN="go$v" && go vet ./... && go test -count=1 -timeout 30m ./...) || {
 		echo "check-go-floor: $d fails at go$v: raise its go directive with the reason above it, or keep the code to go$v" >&2
 		fail=1
 	}

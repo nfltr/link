@@ -22,6 +22,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/nfltr/link"
+	"github.com/nfltr/link/internal/chainbound"
 )
 
 func TestChainPlain(t *testing.T) { chain(t, opts{transport: "tcp"}) }
@@ -55,7 +58,18 @@ func chain(t *testing.T, base opts) {
 
 	o := base
 	o.role, o.next, o.workers, o.hops = "origin", hopAddr, 4, 1
-	o.duration, o.inflight, o.bound = 3*time.Second, time.Second, 3<<20
+	// origin -> hop -> echo is two links at the default windows: the far one
+	// stays at 1 MiB, the first grows to 2 MiB, and the hop holds what its
+	// first link's reader took but has not yet sent on, at most a write batch
+	// (256 KiB): 3.25 MiB (chainbound.InFlight, README.md "Chaining").
+	// quiclink's stream windows are fixed (MaxWindow 0) and its hop holds a
+	// copy buffer (64 KiB) and a STREAM frame per sender, under a batch:
+	// 2.25 MiB.
+	o.duration, o.inflight = 3*time.Second, time.Second
+	o.bound = chainbound.InFlight(2, link.DefaultWindow, link.DefaultWindowMax)
+	if base.transport == "quic" {
+		o.bound = chainbound.InFlight(2, link.DefaultWindow, 0)
+	}
 	m := newMetrics("origin", 0)
 	n, _, err := newNode(o, m)
 	if err != nil {
