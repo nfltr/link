@@ -1,6 +1,7 @@
 module github.com/nfltr/link/pathswitch
 
-go 1.27.0
+// go 1.25.0: testing/synctest and testing.B.Loop (tests); scripts/check-go-floor.sh
+go 1.25.0
 
 // Its tests' benchmark runs a link Mux; the package itself is standard
 // library only.

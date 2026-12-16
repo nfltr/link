@@ -6,8 +6,9 @@
 # against the latest release and the TLA+ model's mutants and invariants
 # (spec/README.md), on every push and pull request; weekly, every fuzz
 # target for 5 minutes each, a 1 h soak (its JSON summary kept as an
-# artifact) and the model's liveness and trace checks. Go is the
-# toolchain go.mod names. Actions are pinned by commit.
+# artifact) and the model's liveness and trace checks. Go is the newest
+# stable release; the go-floor job runs each module at its go.mod floor.
+# Actions are pinned by commit.
 name: check
 on:
   push:
@@ -41,7 +42,7 @@ jobs:
           key: link-tla-${{ hashFiles('scripts/fetch-tla.sh') }}
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - run: make spec-mutants
   spec-invariants:
     if: github.event_name != 'schedule'
@@ -70,7 +71,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - run: make check-quiclink
   race:
     if: github.event_name != 'schedule'
@@ -82,7 +83,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - run: make test-race
       - run: make test-linkdebug
       - run: make test-clock-skew
@@ -101,7 +102,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -125,7 +126,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -149,7 +150,9 @@ jobs:
           fetch-depth: 0 # check-api compares against the latest release tag
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
+      - run: ./scripts/check-go-floor_test.sh
+      - run: ./scripts/check-go-floor.sh directives
       - run: make check-spec-drift
       - run: make check-spec-map
       - run: make check-grepq
@@ -157,6 +160,19 @@ jobs:
       - run: make check-api
       - run: make check-soak
       - run: make check-static
+  # Each module's vet and tests at its go.mod floor (README.md "Go version").
+  go-floor:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: make check-go-floor
   fuzz-short:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -167,7 +183,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - run: make fuzz-short
   modules:
     if: github.event_name != 'schedule'
@@ -184,7 +200,7 @@ jobs:
           fetch-depth: 0 # check-api compares against the latest release tag
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - run: make ${{ matrix.target }}
   spec-full:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -196,7 +212,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -217,7 +233,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - run: make fuzz-long FUZZTIME=5m
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -234,7 +250,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - run: make soak HOURS=1
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

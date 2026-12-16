@@ -42,6 +42,13 @@ test:
 test-race:
 	go test -count=1 -race ./...
 
+# check-go-floor: every module's go directive has its reason above it and
+# no toolchain line; vet and tests of each module at that Go
+# (scripts/check-go-floor.sh; README.md "Go version").
+.PHONY: check-go-floor
+check-go-floor:
+	./scripts/check-go-floor.sh
+
 # sim: the seeded simulator (SIM.md): RUN (TestSim: every scenario;
 # TestSimMux, TestSimRelayed, TestSimChainBound, TestSimPaths) from seed SEED for STEPS steps in all, 1000
 # per seed; REPEAT tries the same seeds again (every scenario replays its

@@ -23,8 +23,8 @@ alone and does not import any of them. **Docs:** this file, [WIRE.md](WIRE.md),
 ## Quick start
 
 Two peers in one program: `a` dials `b` over plaintext TCP, then each
-opens a session to the other on that one connection. It needs Go 1.27 or
-later (`go.mod`). Run it with
+opens a session to the other on that one connection. It needs Go 1.25 or
+later (`go.mod`; quiclink 1.26). Run it with
 `go run github.com/nfltr/link/examples/quickstart@latest`, or save it as
 `main.go` in a module of your own (`go get github.com/nfltr/link@latest`):
 
@@ -578,6 +578,14 @@ as Go modules do for v0:
   `peerlink.Session`, `Authenticator`) never change: new capabilities
   arrive as optional interfaces.
 - `peerlinktest` may add checks in minor releases.
+- **Go version**: each module's `go` directive is its floor, the lowest
+  Go that builds it and passes its tests, with no `toolchain` line: link
+  and pathswitch 1.25 (`sync.WaitGroup.Go`, `testing/synctest`),
+  quiclink, linkvet and soak 1.26 (their golang.org/x and quic-go
+  dependencies). The reason sits above each directive; CI runs every
+  module at its floor and at the newest Go
+  (`scripts/check-go-floor.sh`), and a directive raised without a reason
+  fails it.
 
 v1.0.0 will freeze the API once the maturity criteria below hold: from
 then on the Go API follows the Go 1 compatibility rules, and a breaking
