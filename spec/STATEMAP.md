@@ -67,6 +67,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Conn.turns` | field | none: write scheduling turns |
 | `link.Conn.tx` | field | none: stats counter |
 | `link.Conn.waiters` | field | none: goroutine parking bookkeeping |
+| `link.Conn.woken` | field | none: a count of parkLocked's wakes, read by a test |
 | `link.Conn.wbuf` | field | `Link.tla`: out |
 | `link.Conn.werr` | field | none: sticky transport write error, the net conn's failure (abstracted like nc) |
 | `link.Conn.wmu` | field | none: a lock, no protocol state |
