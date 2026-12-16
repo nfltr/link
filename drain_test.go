@@ -165,11 +165,26 @@ func echoOK(t *testing.T, s *Session) {
 // TestPoolReplacesConnectionsGoingAway: a Pool at Max whose every
 // connection is going away opens new sessions on new connections (going
 // away ones do not count against Max), while the old sessions run on.
+//
+// The listener counts a connection once it sent its reply, before the
+// dialer read it: the last dial is held there (replyHeldConn) until the
+// listener counted it, as a slow dialer would be, so the Pool has yet
+// to add it when accepted reaches 4.
 func TestPoolReplacesConnectionsGoingAway(t *testing.T) {
 	addr, muxes, accepted := echoListener(t)
+	var dials atomic.Int32
+	release := make(chan struct{})
+	unhold := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unhold)
 	p := mustPool(t, PoolConfig{
 		Link: v2cfg,
-		Dial: func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "tcp", addr) },
+		Dial: func(ctx context.Context) (net.Conn, error) {
+			nc, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+			if err != nil || dials.Add(1) != 4 {
+				return nc, err
+			}
+			return &replyHeldConn{TCPConn: nc.(*net.TCPConn), release: release}, nil
+		},
 		Max:  2,
 		Grow: func(st PoolStats) bool { return st.Sessions >= 2*st.Conns },
 	})
@@ -204,9 +219,27 @@ func TestPoolReplacesConnectionsGoingAway(t *testing.T) {
 	// the second new one is a growth dial in the background (GrowWait):
 	// the sessions above may all have gone on the first
 	waitUntil(t, func() bool { return accepted.Load() == 4 })
+	unhold()
+	waitUntil(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return p.dials == 0 && !p.growing })
 	if n := p.Stats().Conns; n != 2 {
 		t.Fatalf("%d connections, want 2 new ones", n)
 	}
+	if n := accepted.Load(); n != 4 {
+		t.Fatalf("%d connections accepted, want 4", n)
+	}
+}
+
+// replyHeldConn holds its first read (the listener's reply) until
+// released.
+type replyHeldConn struct {
+	*net.TCPConn
+	release chan struct{}
+	once    sync.Once
+}
+
+func (c *replyHeldConn) Read(b []byte) (int, error) {
+	c.once.Do(func() { <-c.release })
+	return c.TCPConn.Read(b)
 }
 
 // TestPoolGrowsInTheBackground: a growth dial holds up the Open that
