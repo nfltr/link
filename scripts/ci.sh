@@ -495,10 +495,16 @@ mac_test() {
 }
 
 run() {
-	local steps key="" log="" rc t0
+	local steps key="" log="" rc t0 xf
 	self_test || exit 1
 	[ -n "$WF" ] && [ -f "$WF" ] || { echo "ci.sh: no workflow file (CI_WORKFLOW)" >&2; exit 1; }
 	steps="$(parse "$WF")" || exit 1
+	# The expected-red tests are skipped in every go test of the run and run
+	# in their own step, make check-expected-red (scripts/expected-red.sh).
+	if [ -x scripts/expected-red.sh ]; then
+		xf="$(scripts/expected-red.sh goflags)" || exit 1
+		[ -z "$xf" ] || { export GOFLAGS="${GOFLAGS:+$GOFLAGS }$xf" && echo "ci: expected red, skipped in the test passes ($xf): make check-expected-red runs them"; }
+	fi
 	if [ -z "$(git status --porcelain 2>/dev/null)" ] && git rev-parse -q --verify HEAD >/dev/null; then
 		key="$(stamp_key HEAD)"
 		if [ -z "${CI_FORCE:-}" ] && [ -f "$STAMPS/$key" ]; then

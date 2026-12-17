@@ -1,0 +1,5 @@
+# Expected-red Go tests (scripts/expected-red.sh): make ci runs each in its
+# own step and prints XFAIL while it is red; one that passes, is past its
+# limit date or is not listed here fails the run. A round or tag refuses a
+# non-empty list. Reliability gates (anon, chain, netem) are never listed.
+# <package dir> <TestName> <owner> <added> <limit> <clearing condition>
