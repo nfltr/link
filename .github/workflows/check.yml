@@ -19,6 +19,20 @@ on:
 permissions:
   contents: read
 jobs:
+  # check-fast first: the source-only checks of the pre-push hook (Makefile);
+  # make ci (scripts/ci.sh) stops every other job when it is red.
+  check-fast:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+      - run: make check-fast
   # The long parts as jobs of their own, longest first: make ci
   # (scripts/ci.sh) starts the jobs in this order, at most CI_JOBS (3) at
   # once, in one checkout; each job's steps run in order. make check is

@@ -400,6 +400,34 @@ check-meta:
 	@./scripts/check-spec-drift.sh maps
 	@[ -z "$(META_RANGE)" ] || ./scripts/check-spec-drift.sh "$(META_RANGE)"
 
+# check-fast (under 2 min): the checks that only read the
+# source, the pre-push hook's (scripts/pre-push, every branch and tag push)
+# and make ci's first job (.github/workflows/check.yml; a red one stops the
+# others): gofmt, vet, the build here and for the other OS of the host pair,
+# the identity and public-text checks' tests, the source-reading tests
+# (internal/publictext and SOURCE_TESTS: docs, names, license headers, the
+# spec maps), impact.sh's own test and check-meta (META_RANGE).
+# A new test that only reads files belongs in SOURCE_TESTS.
+SOURCE_TESTS := ^(TestDocCodeBlocksAreCompiled|TestExportedNamesDocumented|TestDocsNameNoGhosts|TestModuleBoundary|TestSourceFilesCarryLicenseHeader|TestSpecTraceEventsMapped|TestSpecWritesMapped|TestRelayedCloseTraceEventsMapped|TestSpecReadWaitEventsMapped|TestSpecStateMap|TestSpecStateMapRefuses|TestCodeMutantsApply)$$
+.PHONY: check-fast build-cross check-source test-impact ci-impact
+check-fast: check-fmt vet build build-cross test-identity check-source test-impact check-meta
+build-cross:
+	CGO_ENABLED=0 GOOS=$(if $(filter darwin,$(shell go env GOOS)),linux,darwin) go build ./...
+check-source:
+	go test -count=1 ./internal/publictext/
+	go test -count=1 -run '$(SOURCE_TESTS)' .
+test-impact:
+	./scripts/impact_test.sh
+
+# ci-impact BASE=<ref> (an iteration ticket, never a landing): check-fast,
+# go test -race of the packages changed since BASE and the packages that
+# import them, then the added or changed tests COUNT (20) times
+# (scripts/impact.sh; a go.mod, script, Makefile or testdata change tests
+# everything). On a VM: ci-run.sh linux link <sha> ci-impact BASE=<sha>.
+ci-impact: check-fast
+	@test -n "$(BASE)" || { echo "ci-impact: BASE=<ref> is required, e.g. make ci-impact BASE=origin/main" >&2; exit 2; }
+	IMPACT_TEST="go test -count=1 -race" IMPACT_FULL="$(MAKE) test-race" ./scripts/impact.sh run $(BASE)
+
 # spec-nightly: spec, then Link.cfg with its crash (invariants and Refines,
 # 45 million states); spec-nightly-wide: the wider Pool and Link
 # configurations. Each ran inside a 90 min bound as a nightly job on the

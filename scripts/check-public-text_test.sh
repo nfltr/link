@@ -14,6 +14,9 @@ git clone -q "$root" "$t/r"
 cd "$t/r"
 export GIT_AUTHOR_NAME=nfltr GIT_AUTHOR_EMAIL=oss@nfltr.xyz GIT_COMMITTER_NAME=nfltr GIT_COMMITTER_EMAIL=oss@nfltr.xyz
 cp "$root/scripts/pre-push" "$root/scripts/check-identity.sh" "$root/scripts/check-public-text.sh" scripts/
+# No Makefile: the hook's make check-fast (which runs this test) is not
+# under test here.
+git rm -q Makefile
 git add scripts && git commit -q --allow-empty -m "scripts under test"
 base=$(git rev-parse HEAD)
 fail=0
