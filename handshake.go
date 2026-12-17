@@ -171,8 +171,7 @@ func handshake(ctx context.Context, nc net.Conn) func() {
 // it sends the hello with cfg.Auth's credential and reads
 // the listener's reply. A listener that does not speak the version
 // answers with a VersionError (errors.Is ErrVersion) naming the versions
-// it speaks; a listener of link v0.4 or older that speaks only version 1
-// closes the connection after it read 37 bytes. A refusal is ErrRefused.
+// it speaks. A refusal is ErrRefused.
 // On error the caller closes nc.
 //
 // nc should have CloseWrite() error, as *net.TCPConn and *tls.Conn have
@@ -227,10 +226,9 @@ func Client(ctx context.Context, nc net.Conn, cfg Config) (*Conn, error) {
 // listener: it reads the dialer's hello (Magic first: a caller that
 // sniffed it replays it), verifies its credential with cfg.Auth, replies,
 // and returns the connection and who the dialer is. It speaks version 2
-// (MaxVersion). A version-1 hello (a dialer of link v0.4 or
-// older) gets the version reply (status 2 and MaxVersion), which such a
-// dialer reads as a refusal, and Server returns an error that is
-// ErrVersion. A refused dialer
+// (MaxVersion). A hello of any other version gets the version reply
+// (status 2 and MaxVersion), and Server returns a VersionError (errors.Is
+// ErrVersion). A refused dialer
 // gets the refusal and Server ErrAuth. On error the caller closes nc. nc
 // should have CloseWrite, as for Client.
 //
@@ -255,9 +253,6 @@ func Server(ctx context.Context, nc net.Conn, cfg Config) (*Conn, Identity, erro
 	}
 	cs := connState(nc)
 	switch v := int(head[len(Magic)]); {
-	case v == 1:
-		_, _ = nc.Write([]byte{statusVersion, MaxVersion})
-		return nil, Identity{}, errV1
 	case v == MaxVersion:
 		h, err := readHelloV2(nc)
 		if err != nil {
@@ -282,7 +277,7 @@ func Server(ctx context.Context, nc net.Conn, cfg Config) (*Conn, Identity, erro
 		c.peerFeatures, c.features = h.features, cfg.announce()
 		c.up(cfg.Observer, id)
 		return c, id, nil
-	case v > 1:
+	case v > 0:
 		_, _ = nc.Write([]byte{statusVersion, MaxVersion})
 		return nil, Identity{}, &VersionError{Max: MaxVersion}
 	default:

@@ -56,10 +56,8 @@ The first byte is a status:
 | 1 | refused: the credential was not accepted | nothing; the listener closes the stream |
 | 2 | version: the hello's version is not spoken | max_version(1), the highest version the listener speaks; it closes the stream |
 
-A listener that receives a version-1 hello (link v0.4 and older) replies
-`02 02`; such a dialer reads it as a refusal (`ErrVersion`). A listener of link v0.4 or
-older that speaks only version 1 reads 37 bytes of a version-2 hello and
-closes the stream without a reply.
+A listener that receives a hello of any version but 2 (version 1 among
+them) replies `02 02`.
 
 The dialer refuses a bound reply whose version is not 2, whose window is
 out of range or whose max_sessions is out of range (the hello's bounds),

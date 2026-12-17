@@ -503,7 +503,7 @@ the in-process N-hop builder in root `_test.go` files.
   whose Route opens to an echo) checks the invariants above; hours in
   FUZZING.md before the tag.
 - **Cross-version:** v0.10.0 against v0.9.4 both directions
-  (`TestChainAgainstV094`, using the module cache); in nfltr `make
+  (a test since deleted: every peer announces FeatureChain); in nfltr `make
   test-relay-cross-version` and `make smoke-test-client-generation` with
   an old agent.
 - **Conformance:** peerlinktest `Chain*` cases (accept, refuse with
