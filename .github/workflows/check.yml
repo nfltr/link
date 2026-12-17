@@ -87,6 +87,8 @@ jobs:
       - run: make test-race
       - run: make test-linkdebug
       - run: make test-clock-skew
+      # the expected-red tests, skipped in the passes above: XFAIL while red (scripts/expected-red.sh)
+      - run: make check-expected-red
       # a data-path change on a starved machine (scripts/data-load.sh):
       # after the race tests, so its load does not starve them
       - run: make data-load

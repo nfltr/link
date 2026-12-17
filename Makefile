@@ -423,3 +423,11 @@ test-fetch-tla:
 .PHONY: test-clock-skew
 test-clock-skew:
 	./scripts/test-clock-skew.sh
+
+# The expected-red list (scripts/expected-red.txt): its script's own test,
+# then each listed test run alone under -race: XFAIL while red; one that
+# passes, is past its limit or races fails. make ci skips them elsewhere.
+.PHONY: check-expected-red
+check-expected-red:
+	./scripts/expected-red_test.sh
+	./scripts/expected-red.sh check -race -timeout 30m
