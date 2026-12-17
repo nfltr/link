@@ -272,10 +272,6 @@ var (
 	ErrVersion = errors.New("link: wire version not supported")
 )
 
-// errV1 is a listener's refusal of a version-1 hello: a dialer of link
-// v0.4 or older (version 1 was removed in v0.5.0).
-var errV1 = fmt.Errorf("link: a version-1 hello: the peer is older than link v0.5.0, which speaks only version 2: %w", ErrVersion)
-
 // deadPeerError is ErrDeadPeer: a timeout to code that classifies errors
 // by net.Error (net/http, gRPC, retry libraries).
 type deadPeerError struct{}

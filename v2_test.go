@@ -161,14 +161,14 @@ func TestHandshakeV2(t *testing.T) {
 }
 
 func TestHandshakeVersionNegotiation(t *testing.T) {
-	// A version-1 hello (a dialer of link v0.4 or older) gets the version
-	// reply, which such a dialer reads as a refusal (its status is not
-	// bound), and Server returns ErrVersion.
+	// A version-1 hello gets the version reply and Server a VersionError,
+	// as any version but 2 does.
 	v1 := append([]byte(Magic+"\x01"), bytes.Repeat([]byte("ab"), 16)...)
 	v1 = append(v1, 0, 4, 0, 0)
 	var out bytes.Buffer
-	if _, _, err := Server(context.Background(), bufConn{r: bytes.NewReader(v1), w: &out}, v2cfg); !errors.Is(err, ErrVersion) {
-		t.Fatalf("v1 hello: %v, want ErrVersion", err)
+	var ve *VersionError
+	if _, _, err := Server(context.Background(), bufConn{r: bytes.NewReader(v1), w: &out}, v2cfg); !errors.As(err, &ve) || ve.Max != MaxVersion {
+		t.Fatalf("v1 hello: %v, want a VersionError", err)
 	}
 	if !bytes.Equal(out.Bytes(), []byte{statusVersion, MaxVersion}) {
 		t.Fatalf("v1 hello: reply %x, want the version reply", out.Bytes())
@@ -179,7 +179,7 @@ func TestHandshakeVersionNegotiation(t *testing.T) {
 	if _, _, err := Server(context.Background(), bufConn{r: bytes.NewReader(v3), w: &out}, v2cfg); !errors.Is(err, ErrVersion) {
 		t.Fatalf("v3 hello: %v", err)
 	}
-	var ve *VersionError
+	ve = nil
 	_, err := Client(context.Background(), bufConn{r: bytes.NewReader(out.Bytes()), w: io.Discard}, Config{Auth: testToken})
 	if !errors.As(err, &ve) || ve.Max != MaxVersion {
 		t.Fatalf("version reply to the dialer: %v", err)

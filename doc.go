@@ -61,7 +61,7 @@
 //     did not arrive: not a link listener, or a TLS mismatch; it wraps the
 //     network's error), [ErrFrame], ctx's error.
 //   - Server: [ErrAuth] (the Authenticator refused; it wraps Verify's
-//     error), [ErrVersion] (a version-1 hello among them), [ErrHandshake] (with [ErrFrame] when
+//     error), [ErrVersion] (a hello of a version but 2), [ErrHandshake] (with [ErrFrame] when
 //     the first bytes are not a hello), ctx's error.
 //   - Mux.Serve: [ErrFrame], [ErrCredit], [ErrFull] (the peer
 //     broke the protocol), [ErrDeadPeer] (liveness ended the connection),
