@@ -6,6 +6,10 @@
 # listed+red -> XFAIL; listed+green -> fail; unlisted red -> the test pass
 # fails; expired -> fail; reliability name -> refused; a -race report ->
 # never listable; a stale entry -> fail; empty -> only an empty list.
+# The flaky list (scripts/flaky.txt): red or green -> a FLAKY line, never a
+# failure; skipped in the test pass; more than 5, an expiry past or over 7
+# days out, a missing test, a -race report, a name on both lists -> fail;
+# empty refuses it.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 d="$(mktemp -d)"
@@ -92,5 +96,43 @@ run check
 expect "check passes an empty list" 0 "$rc" "$out" 'expected-red: ok, 0 listed'
 [ -z "$(XFAIL_ROOT="$d" "$x" goflags)" ]
 expect "no skip for an empty list" 0 "$?" ""
+
+flaky() { printf '%s\n' "$@" >"$d/scripts/flaky.txt"; }
+fk='LANEX 2026-12-20 red one run in ten'
+list "# none"
+flaky ". TestRed $fk" ". TestGreen $fk"
+run check
+expect "a flaky red is not a failure" 0 "$rc" "$out" '^FLAKY fail \. TestRed (owner LANEX, expiry 2026-12-20)'
+expect "a flaky green is recorded" 0 "$rc" "$out" '^FLAKY pass \. TestGreen'
+out="$(cd "$d" && GOFLAGS="$(XFAIL_ROOT="$d" "$x" goflags)" go test -count=1 -run 'TestRed|TestGreen' . 2>&1)"
+expect "the test pass skips a flaky test" 0 "$?" "$out"
+run empty
+expect "empty refuses a flaky test" 1 "$rc" "$out" 'still on .*flaky.txt: a round or tag needs it empty'
+flaky ". TestRed LANEX 2026-12-16 red"
+run lint
+expect "an expired flaky entry fails" 1 "$rc" "$out" 'expired 2026-12-16 (owner LANEX)'
+flaky ". TestRed LANEX 2026-12-25 red"
+run lint
+expect "an expiry over 7 days out fails" 1 "$rc" "$out" 'more than 7 days out: set it to 2026-12-24 at most'
+flaky ". TestRed LANEX 2026-12-24 red"
+run lint
+expect "an expiry 7 days out passes" 0 "$rc" "$out"
+flaky ". TestGone $fk"
+run lint
+expect "a flaky entry naming no test fails" 1 "$rc" "$out" 'defined in \[\], listed in \.: name the one package'
+flaky ". TestRace $fk"
+run check -race
+expect "a -race report fails a flaky test" 1 "$rc" "$out" 'a -race report is always real'
+flaky ". TestRed $fk"
+list ". TestRed $ok"
+run lint
+expect "a name on both lists fails" 1 "$rc" "$out" 'on expected-red.txt too'
+list "# none"
+flaky ". TestRed $fk" ". TestGreen $fk" ". TestRace $fk" ". TestAnonGate $fk" "sub TestOther $fk" ". TestRed2 $fk"
+run lint
+expect "more than 5 flaky entries fail" 1 "$rc" "$out" 'lists 6 tests, more than 5'
+flaky ". TestRed LANEX"
+run lint
+expect "a short flaky line fails" 1 "$rc" "$out" 'want <package dir> <TestName> <owner> <expiry'
 
 exit "$fails"

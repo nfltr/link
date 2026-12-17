@@ -1,0 +1,7 @@
+# Flaky Go tests (scripts/expected-red.sh): red and green on one commit,
+# quarantined while their owner fixes them. make ci runs each in make
+# check-expected-red and prints FLAKY pass|fail; neither fails the run (a
+# -race report does). make ci fails on more than 5 lines, an expiry past or
+# more than 7 days out, or a test its package does not define. A round or tag
+# refuses a non-empty list. Fixed: remove the line in the fix's commit.
+# <package dir> <TestName> <owner> <expiry YYYY-MM-DD> [why...]
