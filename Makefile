@@ -147,7 +147,7 @@ stressC = $(if $(filter -C,$(firstword $(stressP))),$(wordlist 1,2,$(stressP)))
 stress-race:
 	@test -n "$(PKGS)" || { echo "stress-race: PKGS='<packages>' is required" >&2; exit 2; }
 	go test $(stressC) -race -count=$(COUNT) $(if $(filter command line,$(origin RUN)),-run '^($(subst $(comma),|,$(RUN)))$$') $(filter-out $(stressC),$(stressP))
-# stress-flaky: every known-flaky test of scripts/flaky-tests.txt -race -count
+# stress-flaky: every quarantined test of scripts/flaky.txt -race -count
 # STRESS_COUNT (10) under test-under-load (scripts/stress-flaky.sh); a release
 # candidate runs it on the Mac (`taskpolicy -b make stress-flaky`).
 .PHONY: stress-flaky
