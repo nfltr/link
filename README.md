@@ -568,10 +568,12 @@ as Go modules do for v0:
 - **Behaviour** that the docs state (bounds, errors to test with
   `errors.Is`, the peerlink contract) changes only in a minor release,
   except to fix a bug, which the changelog flags.
-- `peerlink/quiclink` and `pathswitch` are modules of their own,
-  versioned on their own (`<dir>/vX.Y.Z`). They stay v0: quiclink until
-  its transport's module is v1 (its API exposes quic-go's types),
-  pathswitch until its wire is (`pathswitch/WIRE.md`).
+- `peerlink/quiclink` is a module of its own, versioned on its own
+  (`peerlink/quiclink/vX.Y.Z`), v0 until its transport's module is v1
+  (its API exposes quic-go's types). `pathswitch` is a package of link
+  (it was a module of its own until `pathswitch/v0.1.15`, a last
+  version with no packages that link requires); its wire is v0 until
+  `pathswitch/WIRE.md` says otherwise.
 - **Interfaces** that link calls (`Observer`) may gain methods in minor
   releases; implementations embed `NopObserver`, which the compiler
   requires. Interfaces that callers call (`peerlink.Link`,
@@ -580,7 +582,7 @@ as Go modules do for v0:
 - `peerlinktest` may add checks in minor releases.
 - **Go version**: each module's `go` directive is its floor, the lowest
   Go that builds it and passes its tests, with no `toolchain` line: link
-  and pathswitch 1.25 (`sync.WaitGroup.Go`, `testing/synctest`),
+  1.25 (`sync.WaitGroup.Go`, `testing/synctest`),
   quiclink, linkvet and soak 1.26 (their golang.org/x and quic-go
   dependencies). The reason sits above each directive; CI runs every
   module at its floor and at the newest Go

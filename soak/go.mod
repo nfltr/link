@@ -18,5 +18,3 @@ require (
 replace github.com/nfltr/link => ../
 
 replace github.com/nfltr/link/peerlink/quiclink => ../peerlink/quiclink
-
-replace github.com/nfltr/link/pathswitch => ../pathswitch

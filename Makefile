@@ -60,7 +60,7 @@ STEPS ?= 1000000
 RUN ?= TestSim
 REPEAT ?= 1
 SIM_SECONDS ?= 0
-# PATH_STEPS: TestSimPaths's chunks in all, 40 per seed (pathswitch's module).
+# PATH_STEPS: TestSimPaths's chunks in all, 40 per seed (package pathswitch).
 PATH_STEPS ?= 40000
 .PHONY: sim sim-ci
 sim:
@@ -172,7 +172,7 @@ fuzz-long:
 	SHARD=$(SHARD) FUZZTIME=$(or $(FUZZTIME),30m) ./scripts/fuzz-short.sh
 
 # pathswitch's FuzzPathswitch (fault schedules over its paths) for
-# FUZZTIME (default 10m); its seeds run in check-pathswitch.
+# FUZZTIME (default 10m); its seeds run in test-race.
 .PHONY: fuzz-pathswitch
 fuzz-pathswitch:
 	cd pathswitch && GOWORK=off go test -run '^$$' -fuzz '^FuzzPathswitch$$' -fuzztime $(or $(FUZZTIME),10m) $(if $(FUZZPARALLEL),-parallel $(FUZZPARALLEL)) .
@@ -200,13 +200,6 @@ test-check-api:
 check-api: test-check-api
 	./scripts/check-api.sh . '' link
 	./scripts/check-api.sh peerlink/quiclink peerlink/quiclink/ quiclink
-	./scripts/check-api.sh pathswitch pathswitch/ pathswitch
-
-# pathswitch (a module of its own, v0 until its wire is: pathswitch/WIRE.md):
-# build, vet, the suite with -race. Its check-api starts with its first tag.
-.PHONY: check-pathswitch
-check-pathswitch:
-	cd pathswitch && GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...
 
 # peerlink over QUIC (peerlink/quiclink, a module of its own: quic-go never
 # enters link's dependencies): build, vet, the conformance suite with -race.

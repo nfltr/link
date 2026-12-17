@@ -25,6 +25,22 @@ func TestModuleBoundary(t *testing.T) {
 	}
 }
 
+// TestPathswitchModuleRetired: pathswitch is a package of this module and
+// go.mod requires the last github.com/nfltr/link/pathswitch module version
+// (v0.1.15, no packages), so a build that also requires an older one
+// selects that version and finds the package here alone, not in two
+// modules (go mod tidy drops the line: put it back).
+func TestPathswitchModuleRetired(t *testing.T) {
+	out, err := exec.Command("go", "list", "-f", "{{.Module.Path}}", "./pathswitch").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "github.com/nfltr/link" {
+		t.Errorf("package pathswitch comes from %q (err %v), want module github.com/nfltr/link", out, err)
+	}
+	out, err = exec.Command("go", "list", "-m", "-f", "{{.Version}}", "github.com/nfltr/link/pathswitch").CombinedOutput()
+	if v := strings.TrimSpace(string(out)); err != nil || !strings.HasPrefix(v, "v0.1.15") {
+		t.Errorf("go.mod requires github.com/nfltr/link/pathswitch %q (err %v), want its last version v0.1.15 (the line go mod tidy drops; see go.mod)", v, err)
+	}
+}
+
 func TestSourceFilesCarryLicenseHeader(t *testing.T) {
 	err := filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
 		if err != nil {

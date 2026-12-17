@@ -12,13 +12,13 @@
 #      test-under-load (GOMAXPROCS 2 beside an uncached build of std, at
 #      nice 19): a fixed wait that a starved machine misses fails here;
 #   2. pathswitch's tests under -race DATA_RACE_COUNT (2) times more than
-#      check-pathswitch's one (stress-race).
+#      test-race's one (stress-race).
 # Else it says why it skipped: no such change, or not Linux
 # (DATA_LOAD=1 runs it anywhere, DATA_LOAD=0 never).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-DATA_PATHS='^[a-z0-9_]+\.go$|^(peerlink|pathswitch)/.*\.go$|^(pathswitch/|peerlink/quiclink/)?go\.(mod|sum)$'
+DATA_PATHS='^[a-z0-9_]+\.go$|^(peerlink|pathswitch)/.*\.go$|^(peerlink/quiclink/)?go\.(mod|sum)$'
 
 mode=${DATA_LOAD:-auto}
 if [ "$mode" = 0 ]; then

@@ -1,12 +1,14 @@
 # Changelog
 
 Releases of `github.com/nfltr/link` (tags `vX.Y.Z`) and of the modules in
-it (`peerlink/quiclink/vX.Y.Z`, `pathswitch/vX.Y.Z`, `linkvet/vX.Y.Z`;
-`peerlink/grpclink` until v0.13.0). The wire
+it (`peerlink/quiclink/vX.Y.Z`, `linkvet/vX.Y.Z`; `pathswitch/vX.Y.Z`
+until v0.1.15, `peerlink/grpclink` until v0.13.0). The wire
 format is [WIRE.md](WIRE.md); every release since v0.2.0 speaks the same
 version 2 unless an entry says otherwise.
 
 ## Unreleased
+
+- pathswitch is a package of `github.com/nfltr/link`, no longer a module of its own; the import path is unchanged. Migration: drop `github.com/nfltr/link/pathswitch` from go.mod (`go mod tidy` does) and require this link. Its module's last version, `pathswitch/v0.1.15`, holds no packages and link requires it, so a build that still requires an older pathswitch selects that one and the import stays unambiguous (`TestPathswitchModuleRetired`). No code or wire change.
 
 - peerlinktest (test tooling only, no library change): `Proxy.Pipes` lists a connection from the Proxy's accept, before it dials the target, so once the target accepted it (a connection whose dial failed is listed ended). It listed it only after the dial returned, so a test's `Pipes` right after its target's `Accept` could read none (`TestProxyPipes`, "pipes []" on Linux CI under -race; `TestProxyPipesListedOnceTargetAccepts` failed every run before). `TestProxyPipes` again requires both directions from its first look.
 - Spec traces (no library change; the linktrace build traces each pathswitch `Conn.Close` with what it returned): `spec/TraceDirectPath.tla` checked no line after a reset of a direction already clean (the check jumped to the trace's end), so data, ACKs, a second reset or a nil Close after it went unchecked. It now checks each such line (`PostStep`, `CloseTells`); seven fixtures `spec/traces/path-*-after-reset` (one per property, each accepted before) are rejected, every recorded pathswitch trace still accepted.

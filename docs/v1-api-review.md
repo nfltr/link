@@ -188,6 +188,10 @@ callers bumped in the promote chain, then v1.0.0 follows with no change
    "Wire"). Its one consumer is relay `client/agent` (direct paths), plus
    quiclink. Alternative: keep it, and add a version byte to OPEN and
    vectors to its spec before v1.
+   Reversed 2026-12-17: pathswitch is a package of the root module again
+   (the last module version `pathswitch/v0.1.15` holds no packages), so
+   this item's alternative (a version byte; the vectors exist now) is to
+   settle before v1.
 6. **Hide the `Session` methods only peerlink calls**: `Pump`,
    `WriteBuffers`, `CloseWriteSync` (and `Sync`, unless its clean-end
    guarantee, `spec/Join.tla`, is wanted public). peerlink reaches them
