@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 nfltr
+# SPDX-License-Identifier: Apache-2.0
+#
 # expected-red_test.sh: scripts/expected-red.sh against a fixture module:
 # listed+red -> XFAIL; listed+green -> fail; unlisted red -> the test pass
 # fails; expired -> fail; reliability name -> refused; a -race report ->

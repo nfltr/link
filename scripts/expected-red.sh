@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 nfltr
+# SPDX-License-Identifier: Apache-2.0
+#
 # expected-red.sh: the expected-red list, scripts/expected-red.txt: Go tests
 # known red until a named condition clears (a test that needs artefacts
 # not yet released; a flake: green and red on one commit, listed with an
