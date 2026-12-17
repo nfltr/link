@@ -121,14 +121,15 @@ sim-traces-paths:
 # (scripts/test-under-load.sh, the same file in link, relay and relay-core):
 # a test that waits a fixed time for what a busy machine does later fails
 # here; wait for the event or state instead, with a bound only against a hang.
-# A nested module's: PKGS='-C peerlink/quiclink .'. RUN=TestA,TestB (on the
+# A nested module's: PKGS='-C peerlink/quiclink .' (commas for spaces through
+# ci-run.sh: PKGS=-C,pathswitch,.). RUN=TestA,TestB (on the
 # command line) adds -run '^(TestA|TestB)$' as stress-race does; COUNT (on the
 # command line) overrides LOAD_COUNT.
 LOAD_COUNT ?= 5
 .PHONY: test-under-load
 test-under-load:
 	@test -n "$(PKGS)" || { echo "test-under-load: PKGS='<packages>' is required" >&2; exit 2; }
-	@LOAD_TEST_FLAGS="$(LOAD_TEST_FLAGS)$(if $(filter command line,$(origin RUN)), -run ^($(subst $(comma),|,$(RUN)))$$)" ./scripts/test-under-load.sh $(if $(filter command line,$(origin COUNT)),$(COUNT),$(LOAD_COUNT)) $(PKGS)
+	@LOAD_TEST_FLAGS="$(LOAD_TEST_FLAGS)$(if $(filter command line,$(origin RUN)), -run ^($(subst $(comma),|,$(RUN)))$$)" ./scripts/test-under-load.sh $(if $(filter command line,$(origin COUNT)),$(COUNT),$(LOAD_COUNT)) $(subst $(comma), ,$(PKGS))
 # data-load (make ci's race job, last; on Linux): when the commits since
 # origin/main change a data-path file, the session's, peerlink's,
 # pathswitch's and quiclink's tests under test-under-load and pathswitch's
