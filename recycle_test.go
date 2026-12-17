@@ -12,13 +12,18 @@ import (
 
 // WriteTo to a TCP conn (writev: net.Buffers clears the slices it wrote)
 // still returns the received buffers to the pool: moving 16 MiB allocates
-// a few windows' worth, not the bytes moved.
+// a few windows' worth, not the bytes moved. The window stays at Window
+// (WindowMax = Window): a grown one (FeatureGrow) holds up to WindowMax
+// received, which a cold pool (a GC before the test) allocates anyway: on a
+// loaded machine 4.5 MiB, red.
 func TestWriteToRecyclesReceivedBuffers(t *testing.T) {
 	if raceEnabled {
 		t.Skip("sync.Pool drops items at random under -race")
 	}
 	defer debug.SetGCPercent(debug.SetGCPercent(-1)) // the pool keeps what it is given
-	s, p := openPair(t, v2cfg, v2cfg)
+	cfg := v2cfg
+	cfg.WindowMax = cfg.Window
+	s, p := openPair(t, cfg, cfg)
 	x, y := tcpPair(t)
 	go func() { _, _ = io.Copy(io.Discard, y) }()
 	const total = 16 << 20
