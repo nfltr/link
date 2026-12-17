@@ -114,14 +114,14 @@ admit() {
 # --- end admit
 
 # --- meta (the same block in every repository with a check-meta target)
-# meta <ref> <sha> <remote sha>: make check-meta at <sha> (in a temporary
+# meta <ref> <sha> <remote sha>: make check-fast (check-meta in it) at <sha> (in a temporary
 # worktree unless it is this clean checkout's HEAD), its spec drift range
 # the remote's old main (main) or the merge base with origin/main (a tag, a
 # land/* branch; a branch stacked on another land/* branch starts at the
 # head of the nearest such branch below it): the checks of seconds that were
 # a third of the red trains.
 meta() {
-	grep '^check-meta:' "$root/Makefile" >/dev/null 2>&1 || return 0
+	grep '^check-fast:' "$root/Makefile" >/dev/null 2>&1 || return 0
 	local base="" wt rc=0 r n best=-1 stack=""
 	if [ "$1" = refs/heads/main ] && git cat-file -e "$3^{commit}" 2>/dev/null; then base=$3
 	else
@@ -135,11 +135,11 @@ meta() {
 		[ "$best" -lt 1 ] || base="$(git rev-parse "$stack^{commit}")"
 	fi
 	if [ "$(git rev-parse HEAD)" = "$2" ] && [ -z "$(git status --porcelain)" ]; then
-		make -s -C "$root" check-meta META_RANGE="${base:+$base..$2}" </dev/null >&2 || rc=1
+		make -s -C "$root" check-fast META_RANGE="${base:+$base..$2}" </dev/null >&2 || rc=1
 	else
 		wt="$(mktemp -d)/meta"
 		git worktree add -q --detach "$wt" "$2" >&2 || return 1
-		make -s -C "$wt" check-meta META_RANGE="${base:+$base..$2}" </dev/null >&2 || rc=1
+		make -s -C "$wt" check-fast META_RANGE="${base:+$base..$2}" </dev/null >&2 || rc=1
 		git worktree remove --force "$wt" && rmdir "$(dirname "$wt")"
 	fi
 	return $rc
@@ -156,14 +156,15 @@ while read -r _lref lsha rref rsha; do
 		"$root/scripts/check-public-text.sh" "$lsha" ||
 			{ echo "pre-push: $rref: a private marker in its tree (public repository): push refused" >&2; exit 1; } ;;
 	esac
-	case "$rref" in refs/heads/main | refs/tags/* | refs/heads/land/*) ;; *) continue ;; esac
+	case "$rref" in refs/heads/* | refs/tags/*) ;; *) continue ;; esac
 	case "$lsha" in *[!0]*) ;; *) continue ;; esac # a delete
 	sha="$(git rev-parse -q --verify "$lsha^{commit}")" || continue
 	short="$(git rev-parse --short "$sha")"
-	# Not bypassed: spec drift (code a spec's code map lists changes only
-	# with its spec or a Spec-Reviewed trailer): the checks of seconds.
-	meta "$rref" "$sha" "$rsha" || { echo "pre-push: $rref $short: make check-meta failed (above): push refused" >&2; exit 1; }
-	case "$rref" in refs/heads/land/*) echo "pre-push: $rref $short: check-meta passed" >&2; continue ;; esac
+	# Not bypassed, on every branch and tag: make check-fast (format, vet,
+	# build, the source-reading tests, spec drift: a code change a spec's
+	# code map lists needs its spec or a Spec-Reviewed trailer), under 2 min.
+	meta "$rref" "$sha" "$rsha" || { echo "pre-push: $rref $short: make check-fast failed (above): fix it, commit, push again (make check-fast reruns it here)" >&2; exit 1; }
+	case "$rref" in refs/heads/main | refs/tags/*) ;; *) echo "pre-push: $rref $short: check-fast passed; next: ci-run.sh linux|any link $sha [ci-impact BASE=<sha>]" >&2; continue ;; esac
 	if [ -n "${NFLTR_CI_BYPASS:-}" ]; then
 		line="$(date -u +%Y-%m-%dT%H:%M:%SZ) bypass $remote $rref $sha user=$(git config user.email || id -un) reason=$NFLTR_CI_BYPASS"
 		echo "$line" >>"$common/ci-bypass.log"
