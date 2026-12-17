@@ -60,15 +60,17 @@ func TestRefusesPeerWithoutAckFrequency(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	// The old dialler sees the listener's min_ack_delay, but the listener
-	// refuses it: its sessions fail with the code.
+	// refuses it once its handshake is done: the connection fails with the
+	// code, or the dial does when the refusal is in before the dial returns
+	// (quic-go's dial then picks either at random).
 	q, err := old(ctx, "b", b.QUICConfig())
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		<-q.Context().Done()
+		err = context.Cause(q.Context())
 	}
-	<-q.Context().Done()
 	var ae *quic.ApplicationError
-	if err := context.Cause(q.Context()); !errors.As(err, &ae) || ae.ErrorCode != quiclink.CodeNoAckFrequency {
-		t.Fatalf("listener's close: %v, want CodeNoAckFrequency", err)
+	if !errors.As(err, &ae) || ae.ErrorCode != quiclink.CodeNoAckFrequency {
+		t.Fatalf("listener's refusal: %v, want CodeNoAckFrequency", err)
 	}
 	if served.Load() != 1 {
 		t.Fatalf("ServedPeer ran %d times before the refusal, want 1", served.Load())
