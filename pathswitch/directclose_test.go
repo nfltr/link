@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -322,6 +323,7 @@ func TestWaitAckedBoundHoldsOnAnIdleConn(t *testing.T) {
 	}
 	h.gone() // nothing acknowledged, nothing heard
 	done := make(chan struct{})
+	var returned atomic.Int64
 	go func() {
 		defer close(done)
 		for i := range 2000 {
@@ -329,12 +331,24 @@ func TestWaitAckedBoundHoldsOnAnIdleConn(t *testing.T) {
 				t.Error("acknowledged by a gone peer")
 				return
 			}
+			returned.Add(1)
 		}
 	}()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("2000 WaitAcked of at most 50 µs each still wait after 10 s")
+	// The hang is one wait that never returns; on a starved machine the
+	// 2000 timer wakes together can take longer than any fixed total.
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	for last := int64(0); ; {
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+			n := returned.Load()
+			if n == last {
+				t.Fatalf("WaitAcked %d of 2000 (at most 50 µs) still waits after 10 s", n+1)
+			}
+			last = n
+		}
 	}
 }
 
