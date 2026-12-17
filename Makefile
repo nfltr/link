@@ -414,8 +414,8 @@ check-fast: check-fmt vet build build-cross test-identity check-source test-impa
 build-cross:
 	CGO_ENABLED=0 GOOS=$(if $(filter darwin,$(shell go env GOOS)),linux,darwin) go build ./...
 check-source:
-	go test ./internal/publictext/
-	go test -run '$(SOURCE_TESTS)' .
+	go test -count=1 ./internal/publictext/
+	go test -count=1 -run '$(SOURCE_TESTS)' .
 test-impact:
 	./scripts/impact_test.sh
 
