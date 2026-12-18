@@ -9,6 +9,7 @@ import (
 	"io"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -78,24 +79,28 @@ func TestInOrderAcrossMoves(t *testing.T) {
 // NoLoss: the direct path dies with a window in flight (stalled, then
 // cut): the client falls back to the relay and resends from the RESUME.
 func TestNoLossDirectDies(t *testing.T) {
-	h := newHarness(t, 64, true)
-	a, b := payload(600, 5), payload(600, 6)
-	gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
-		switch i {
-		case 3:
-			h.directUp()
-			h.move("direct")
-		case 10:
-			// a window in flight on the stalled path, then the cut
-			h.stall("direct")
-			go func() { time.Sleep(20 * time.Millisecond); h.die("direct") }()
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, true)
+		a, b := payload(600, 5), payload(600, 6)
+		gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
+			switch i {
+			case 3:
+				h.directUp()
+				h.move("direct")
+			case 10:
+				// a window in flight on the stalled path, then the cut
+				h.stall("direct")
+				go func() { time.Sleep(20 * time.Millisecond); h.die("direct") }()
+			}
+		})
+		checkBytes(t, "server", gs, a, es)
+		checkBytes(t, "client", gc, b, ec)
+		if h.c.Path() != "relay" {
+			t.Fatalf("path %q", h.c.Path())
 		}
 	})
-	checkBytes(t, "server", gs, a, es)
-	checkBytes(t, "client", gc, b, ec)
-	if h.c.Path() != "relay" {
-		t.Fatalf("path %q", h.c.Path())
-	}
 }
 
 // DirectAgain: the agent's address changes while the
@@ -129,48 +134,56 @@ func TestDirectAgainAfterRebind(t *testing.T) {
 // paths die at once; its monitor re-checks (ReCheck), the session goes
 // relayed on the redialled relay, then direct again on the re-punch.
 func TestNetChangeReCheck(t *testing.T) {
-	h := newHarness(t, 64, true)
-	a, b := payload(800, 13), payload(800, 14)
-	gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
-		switch i {
-		case 3:
-			h.directUp()
-			h.move("direct")
-		case 10:
-			h.netchange()
-			h.recheck()
-		case 20:
-			h.verify()
-			h.move("direct")
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, true)
+		a, b := payload(800, 13), payload(800, 14)
+		gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
+			switch i {
+			case 3:
+				h.directUp()
+				h.move("direct")
+			case 10:
+				h.netchange()
+				h.recheck()
+			case 20:
+				h.verify()
+				h.move("direct")
+			}
+		})
+		checkBytes(t, "server", gs, a, es)
+		checkBytes(t, "client", gc, b, ec)
+		if h.c.Path() != "direct" {
+			t.Fatalf("path %q", h.c.Path())
 		}
 	})
-	checkBytes(t, "server", gs, a, es)
-	checkBytes(t, "client", gc, b, ec)
-	if h.c.Path() != "direct" {
-		t.Fatalf("path %q", h.c.Path())
-	}
 }
 
 // No monitor: the same change is noticed by the timers (spec Expire) and
 // the session goes on relayed.
 func TestNetChangeTimers(t *testing.T) {
-	h := newHarness(t, 64, true)
-	a, b := payload(800, 15), payload(800, 16)
-	gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
-		switch i {
-		case 3:
-			h.directUp()
-			h.move("direct")
-		case 10:
-			h.netchange()
-			h.expire()
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, true)
+		a, b := payload(800, 15), payload(800, 16)
+		gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
+			switch i {
+			case 3:
+				h.directUp()
+				h.move("direct")
+			case 10:
+				h.netchange()
+				h.expire()
+			}
+		})
+		checkBytes(t, "server", gs, a, es)
+		checkBytes(t, "client", gc, b, ec)
+		if h.c.Path() != "relay" {
+			t.Fatalf("path %q", h.c.Path())
 		}
 	})
-	checkBytes(t, "server", gs, a, es)
-	checkBytes(t, "client", gc, b, ec)
-	if h.c.Path() != "relay" {
-		t.Fatalf("path %q", h.c.Path())
-	}
 }
 
 // AllDelivered: the relay dies while the session is direct (the session
@@ -202,94 +215,110 @@ func TestAllDeliveredRelayRestart(t *testing.T) {
 // BufferBound: a writer whose peer reads nothing keeps at most W bytes;
 // its Write blocks.
 func TestBufferBound(t *testing.T) {
-	const w = 64
-	h := newHarness(t, w, true)
-	done := make(chan error, 1)
-	go func() { _, err := h.c.Write(payload(10*w, 9)); done <- err }()
-	deadline := time.Now().Add(300 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if r := retained(h.c); r > w {
-			t.Fatalf("retained %d > W %d", r, w)
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const w = 64
+		h := newHarness(t, w, true)
+		done := make(chan error, 1)
+		go func() { _, err := h.c.Write(payload(10*w, 9)); done <- err }()
+		deadline := time.Now().Add(300 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			if r := retained(h.c); r > w {
+				t.Fatalf("retained %d > W %d", r, w)
+			}
+			select {
+			case err := <-done:
+				t.Fatalf("Write returned (%v) with the peer reading nothing", err)
+			default:
+			}
+			time.Sleep(time.Millisecond)
 		}
-		select {
-		case err := <-done:
-			t.Fatalf("Write returned (%v) with the peer reading nothing", err)
-		default:
+		got := make([]byte, 10*w)
+		if _, err := io.ReadFull(h.s, got); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	got := make([]byte, 10*w)
-	if _, err := io.ReadFull(h.s, got); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // EndOnce, EndAfterData: the END is lost with its path (stalled, then
 // cut) and resent on the next stream: the peer reads every byte and one
 // EOF.
 func TestEndOnceResentAcrossSwitch(t *testing.T) {
-	h := newHarness(t, 512, true)
-	a := payload(300, 10)
-	h.stall("relay")
-	if _, err := h.c.Write(a); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.c.CloseWrite(); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(20 * time.Millisecond) // the END goes out onto the stalled stream
-	h.directUp()
-	h.die("relay")
-	got, err := io.ReadAll(h.s)
-	checkBytes(t, "server", got, a, err)
-	if n, err := h.s.Read(make([]byte, 1)); n != 0 || err != io.EOF {
-		t.Fatalf("after EOF: %d, %v", n, err)
-	}
-	_ = h.s.CloseWrite()
-	if _, err := io.ReadAll(h.c); err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 512, true)
+		a := payload(300, 10)
+		h.stall("relay")
+		if _, err := h.c.Write(a); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.c.CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond) // the END goes out onto the stalled stream
+		h.directUp()
+		h.die("relay")
+		got, err := io.ReadAll(h.s)
+		checkBytes(t, "server", got, a, err)
+		if n, err := h.s.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+			t.Fatalf("after EOF: %d, %v", n, err)
+		}
+		_ = h.s.CloseWrite()
+		if _, err := io.ReadAll(h.c); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // ResetReaches: the client's ABORT is lost with its path; it falls back
 // lingering and the server learns the reset on the new stream.
 func TestResetReachesFromClient(t *testing.T) {
-	h := newHarness(t, 64, true)
-	if _, err := h.c.Write(payload(30, 11)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.ReadFull(h.s, make([]byte, 30)); err != nil {
-		t.Fatal(err)
-	}
-	h.stall("relay")
-	h.c.Abort()
-	time.Sleep(20 * time.Millisecond)
-	h.directUp()
-	h.die("relay")
-	if _, err := io.ReadAll(h.s); !errors.Is(err, ErrReset) {
-		t.Fatalf("server read: %v, want ErrReset", err)
-	}
-	if _, err := h.c.Write([]byte("x")); !errors.Is(err, ErrReset) {
-		t.Fatalf("client write: %v", err)
-	}
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, true)
+		if _, err := h.c.Write(payload(30, 11)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(h.s, make([]byte, 30)); err != nil {
+			t.Fatal(err)
+		}
+		h.stall("relay")
+		h.c.Abort()
+		time.Sleep(20 * time.Millisecond)
+		h.directUp()
+		h.die("relay")
+		if _, err := io.ReadAll(h.s); !errors.Is(err, ErrReset) {
+			t.Fatalf("server read: %v, want ErrReset", err)
+		}
+		if _, err := h.c.Write([]byte("x")); !errors.Is(err, ErrReset) {
+			t.Fatalf("client write: %v", err)
+		}
+	})
 }
 
 // ResetReaches: the server's ABORT is lost with its path; it answers the
 // client's next stream with it.
 func TestResetReachesFromServer(t *testing.T) {
-	h := newHarness(t, 64, true)
-	h.stall("relay")
-	h.s.Abort()
-	time.Sleep(20 * time.Millisecond)
-	h.directUp()
-	h.die("relay")
-	if _, err := io.ReadAll(h.c); !errors.Is(err, ErrReset) {
-		t.Fatalf("client read: %v, want ErrReset", err)
-	}
-	waitDone(t, h.c)
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, true)
+		h.stall("relay")
+		h.s.Abort()
+		time.Sleep(20 * time.Millisecond)
+		h.directUp()
+		h.die("relay")
+		if _, err := io.ReadAll(h.c); !errors.Is(err, ErrReset) {
+			t.Fatalf("client read: %v, want ErrReset", err)
+		}
+		waitDone(t, h.c)
+	})
 }
 
 // OnlyPeer is the binding check's (relay client/agent, the token); here:
@@ -331,59 +360,73 @@ func TestRefusedOpenResetsTheClient(t *testing.T) {
 
 // No stream within the detach bound: the session ends (ErrDetached).
 func TestDetachBound(t *testing.T) {
-	cl, sv := memPair()
-	s := Server(sv, "relay", Config{Detach: 50 * time.Millisecond})
-	c := Client(cl, "relay", Config{Detach: 50 * time.Millisecond})
-	cl.kill()
-	for _, e := range []*Conn{c, s} {
-		if _, err := e.Read(make([]byte, 1)); !errors.Is(err, ErrDetached) {
-			t.Fatalf("read: %v, want ErrDetached", err)
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		cl, sv := memPair()
+		s := Server(sv, "relay", Config{Detach: 50 * time.Millisecond})
+		c := Client(cl, "relay", Config{Detach: 50 * time.Millisecond})
+		cl.kill()
+		for _, e := range []*Conn{c, s} {
+			if _, err := e.Read(make([]byte, 1)); !errors.Is(err, ErrDetached) {
+				t.Fatalf("read: %v, want ErrDetached", err)
+			}
 		}
-	}
+	})
 }
 
 // A frame the protocol does not allow (here a RESUME out of range, as a
 // relay rewriting the relayed stream would send) resets the session.
 func TestProtocolErrorResets(t *testing.T) {
-	cl, sv := memPair()
-	c := Client(cl, "relay", Config{})
-	defer c.Close()
-	cl2, sv2 := memPair()
-	if _, err := c.Move(cl2, "relay", token); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadOpen(sv2); err != nil {
-		t.Fatal(err)
-	}
-	_, _ = sv2.Write(appendCount(nil, fResume, 99))
-	if _, err := c.Read(make([]byte, 1)); !errors.Is(err, ErrProtocol) {
-		t.Fatalf("read: %v, want ErrProtocol", err)
-	}
-	_ = sv
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		cl, sv := memPair()
+		c := Client(cl, "relay", Config{})
+		defer cl.kill() // after the Close: the bubble's goroutines end with it
+		defer c.Close()
+		cl2, sv2 := memPair()
+		defer cl2.kill()
+		if _, err := c.Move(cl2, "relay", token); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadOpen(sv2); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = sv2.Write(appendCount(nil, fResume, 99))
+		if _, err := c.Read(make([]byte, 1)); !errors.Is(err, ErrProtocol) {
+			t.Fatalf("read: %v, want ErrProtocol", err)
+		}
+		_ = sv
+	})
 }
 
 // A clean end: both directions ended, both Closes return, the streams end
 // with FIN, not a reset.
 func TestCleanClose(t *testing.T) {
-	h := newHarness(t, 64, true)
-	a, b := payload(200, 14), payload(200, 15)
-	gs, gc, es, ec := h.transfer(a, b, 50, nil)
-	checkBytes(t, "server", gs, a, es)
-	checkBytes(t, "client", gc, b, ec)
-	start := time.Now()
-	errc := make(chan error, 1)
-	go func() { errc <- h.s.Close() }()
-	if err := h.c.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-errc; err != nil {
-		t.Fatal(err)
-	}
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("Close took %v", d)
-	}
-	waitDone(t, h.c)
-	waitDone(t, h.s)
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, true)
+		a, b := payload(200, 14), payload(200, 15)
+		gs, gc, es, ec := h.transfer(a, b, 50, nil)
+		checkBytes(t, "server", gs, a, es)
+		checkBytes(t, "client", gc, b, ec)
+		start := time.Now()
+		errc := make(chan error, 1)
+		go func() { errc <- h.s.Close() }()
+		if err := h.c.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-errc; err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("Close took %v", d)
+		}
+		waitDone(t, h.c)
+		waitDone(t, h.s)
+	})
 }
 
 // Done after a clean Close: each end's last ACK and FIN are written by
@@ -391,27 +434,31 @@ func TestCleanClose(t *testing.T) {
 // that a caller that drops the stream on Done (a process that
 // exits) does not leave its peer waiting out Detach for that ACK (relay's leakcheck after spec-bindings).
 func TestDoneAfterTheLastAck(t *testing.T) {
-	for i := range 50 {
-		h := newHarness(t, 64, true)
-		a, b := payload(200, 16), payload(200, 17)
-		gs, gc, es, ec := h.transfer(a, b, 50, nil)
-		checkBytes(t, "server", gs, a, es)
-		checkBytes(t, "client", gc, b, ec)
-		go func() { _ = h.s.Close() }()
-		go func() { _ = h.c.Close() }()
-		for _, e := range []struct {
-			c *Conn
-			p *pipe
-		}{{h.c, h.str[0].cl.w}, {h.s, h.str[0].sv.w}} {
-			waitDone(t, e.c)
-			e.p.mu.Lock()
-			fin := e.p.fin || e.p.broken
-			e.p.mu.Unlock()
-			if !fin {
-				t.Fatalf("run %d: Done before the stream's FIN", i)
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		for i := range 50 {
+			h := newHarness(t, 64, true)
+			a, b := payload(200, 16), payload(200, 17)
+			gs, gc, es, ec := h.transfer(a, b, 50, nil)
+			checkBytes(t, "server", gs, a, es)
+			checkBytes(t, "client", gc, b, ec)
+			go func() { _ = h.s.Close() }()
+			go func() { _ = h.c.Close() }()
+			for _, e := range []struct {
+				c *Conn
+				p *pipe
+			}{{h.c, h.str[0].cl.w}, {h.s, h.str[0].sv.w}} {
+				waitDone(t, e.c)
+				e.p.mu.Lock()
+				fin := e.p.fin || e.p.broken
+				e.p.mu.Unlock()
+				if !fin {
+					t.Fatalf("run %d: Done before the stream's FIN", i)
+				}
 			}
 		}
-	}
+	})
 }
 
 // waitDone: Done is closed once the session is over.
@@ -499,32 +546,36 @@ func TestWaitAckedThenMove(t *testing.T) {
 // after a move (the server's once it attached it), and nil once the
 // session was reset, at once at the end that reset it.
 func TestCurrent(t *testing.T) {
-	h := newHarness(t, 1<<10, false)
-	if h.c.Current() != Stream(h.str[0].cl) || h.s.Current() != Stream(h.str[0].sv) {
-		t.Fatal("Current is not the first stream")
-	}
-	h.directUp()
-	h.move("direct")
-	if h.c.Current() != Stream(h.str[1].cl) {
-		t.Fatal("the client's Current is not the stream it moved to")
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for h.s.Current() != Stream(h.str[1].sv) {
-		if time.Now().After(deadline) {
-			t.Fatal("the server's Current is not the stream it attached")
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 1<<10, false)
+		if h.c.Current() != Stream(h.str[0].cl) || h.s.Current() != Stream(h.str[0].sv) {
+			t.Fatal("Current is not the first stream")
 		}
-		time.Sleep(time.Millisecond)
-	}
-	h.s.Abort()
-	if h.s.Current() != nil {
-		t.Fatal("Current after Abort: the stream, want nil")
-	}
-	for h.c.Current() != nil {
-		if time.Now().After(deadline) {
-			t.Fatal("the client's Current after the peer's ABORT: the stream, want nil")
+		h.directUp()
+		h.move("direct")
+		if h.c.Current() != Stream(h.str[1].cl) {
+			t.Fatal("the client's Current is not the stream it moved to")
 		}
-		time.Sleep(time.Millisecond)
-	}
+		deadline := time.Now().Add(5 * time.Second)
+		for h.s.Current() != Stream(h.str[1].sv) {
+			if time.Now().After(deadline) {
+				t.Fatal("the server's Current is not the stream it attached")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		h.s.Abort()
+		if h.s.Current() != nil {
+			t.Fatal("Current after Abort: the stream, want nil")
+		}
+		for h.c.Current() != nil {
+			if time.Now().After(deadline) {
+				t.Fatal("the client's Current after the peer's ABORT: the stream, want nil")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	})
 }
 
 // TestRefusedOpenEndsAtTheFirstStream: Refuse's ABORT reaches the client

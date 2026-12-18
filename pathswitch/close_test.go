@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -54,11 +55,19 @@ func readAll(c *Conn) chan error {
 // which says the agent has everything (spec/DirectPath.tla LeaveLast,
 // CloseEnds: relay's leakcheck found the agent's Close
 // waiting out the bound).
-func TestCloseAfterReattachEndsBeforeTheBound(t *testing.T) { closeAfterReattach(t, "drop") }
+func TestCloseAfterReattachEndsBeforeTheBound(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) { closeAfterReattach(t, "drop") })
+}
 
 // TestCloseAfterReattachPathDiesBeforeTheFIN: as above, the held path
 // dying instead.
-func TestCloseAfterReattachPathDiesBeforeTheFIN(t *testing.T) { closeAfterReattach(t, "die") }
+func TestCloseAfterReattachPathDiesBeforeTheFIN(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) { closeAfterReattach(t, "die") })
+}
 
 func closeAfterReattach(t *testing.T, then string) {
 	h := reattached(t)
@@ -122,40 +131,44 @@ func closeAfterReattach(t *testing.T, then string) {
 // cleanly, at once (spec RLeftAnswer, SLeftAnswer). A refusal (ABORT)
 // would reset the client's cleanly ended session.
 func TestCloseLeftAnswersAReattach(t *testing.T) {
-	h := reattached(t)
-	rs, rc := readAll(h.s), readAll(h.c)
-	if _, err := h.c.Write(payload(100, 3)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.s.Write(payload(100, 4)); err != nil {
-		t.Fatal(err)
-	}
-	_ = h.s.CloseWrite()
-	if err := <-rc; err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool { return retained(h.s) == 0 && retained(h.c) == 0 })
-	st := h.cur()
-	st.sv.w.set(func(p *pipe) { p.stalled = true }) // the agent's last frames held
-	_ = h.c.CloseWrite()
-	if err := <-rs; err != nil {
-		t.Fatal(err)
-	}
-	_ = h.s.Close()
-	waitDone(t, h.s) // the agent left; its ACK of the client's END is held
-	h.die("relay")   // and lost: the client opens another stream
-	start := time.Now()
-	_ = h.c.Close()
-	waitDone(t, h.c)
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("Close took %v", d)
-	}
-	h.c.mu.Lock()
-	err := h.c.err
-	h.c.mu.Unlock()
-	if err != io.ErrClosedPipe {
-		t.Fatalf("the client's end: %v, want a clean end", err)
-	}
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := reattached(t)
+		rs, rc := readAll(h.s), readAll(h.c)
+		if _, err := h.c.Write(payload(100, 3)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.s.Write(payload(100, 4)); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.s.CloseWrite()
+		if err := <-rc; err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, func() bool { return retained(h.s) == 0 && retained(h.c) == 0 })
+		st := h.cur()
+		st.sv.w.set(func(p *pipe) { p.stalled = true }) // the agent's last frames held
+		_ = h.c.CloseWrite()
+		if err := <-rs; err != nil {
+			t.Fatal(err)
+		}
+		_ = h.s.Close()
+		waitDone(t, h.s) // the agent left; its ACK of the client's END is held
+		h.die("relay")   // and lost: the client opens another stream
+		start := time.Now()
+		_ = h.c.Close()
+		waitDone(t, h.c)
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("Close took %v", d)
+		}
+		h.c.mu.Lock()
+		err := h.c.err
+		h.c.mu.Unlock()
+		if err != io.ErrClosedPipe {
+			t.Fatalf("the client's end: %v, want a clean end", err)
+		}
+	})
 }
 
 // An end that reset the session and then closed it (nfltr's revocation
@@ -166,34 +179,49 @@ func TestCloseLeftAnswersAReattach(t *testing.T) {
 // Close shut the session down at once, the agent forgot it and reset the
 // client's re-attaches until the bound).
 func TestAbortThenCloseLingers(t *testing.T) {
-	h := newHarness(t, 64, true)
-	h.forget = true
-	h.directUp()
-	h.move("direct")
-	waitFor(t, func() bool { return h.c.Path() == "direct" && h.s.Path() == "direct" })
-	rc := readAll(h.c)
-	h.cur().sv.w.set(func(p *pipe) { p.stalled = true }) // the agent's ABORT held
-	h.s.Abort()
-	_ = h.s.Close()
-	h.die("direct") // and lost: the client falls back to a relayed stream
-	start := time.Now()
-	select {
-	case err := <-rc:
-		if !errors.Is(err, ErrReset) {
-			t.Fatalf("the client's session ended with %v, want the reset", err)
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, true)
+		h.forget = true
+		h.directUp()
+		h.move("direct")
+		waitFor(t, func() bool { return h.c.Path() == "direct" && h.s.Path() == "direct" })
+		rc := readAll(h.c)
+		h.cur().sv.w.set(func(p *pipe) { p.stalled = true }) // the agent's ABORT held
+		h.s.Abort()
+		_ = h.s.Close()
+		h.die("direct") // and lost: the client falls back to a relayed stream
+		start := time.Now()
+		select {
+		case err := <-rc:
+			if !errors.Is(err, ErrReset) {
+				t.Fatalf("the client's session ended with %v, want the reset", err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("the client's session did not take the reset")
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the client's session did not take the reset")
-	}
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("the reset took %v", d)
-	}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("the reset took %v", d)
+		}
+	})
 }
 
-// writers counts the goroutines in a Conn's writeLoop.
+// writers counts the goroutines in a Conn's writeLoop in the caller's
+// synctest bubble (its goroutines' headers say ", synctest bubble N]"):
+// the parallel tests' writers are not its.
 func writers() int {
 	buf := make([]byte, 1<<20)
-	return strings.Count(string(buf[:runtime.Stack(buf, true)]), "pathswitch.(*Conn).writeLoop(")
+	self := string(buf[:runtime.Stack(buf, false)])
+	bubble := self[strings.Index(self, ", synctest bubble ") : strings.Index(self, "]")+1]
+	n := 0
+	for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+		head, _, _ := strings.Cut(g, "\n")
+		if strings.HasSuffix(head, bubble+":") && strings.Contains(g, "pathswitch.(*Conn).writeLoop(") {
+			n++
+		}
+	}
+	return n
 }
 
 // A client that closed cleanly waits for the server's FIN; when its stream
@@ -201,27 +229,31 @@ func writers() int {
 // exits, never left waiting (spec/DirectPath.tla assumes every enabled step
 // runs: a release wakes the writer;, found by).
 func TestCleanCloseThenStreamDiesEndsTheWriter(t *testing.T) {
-	before := writers()
-	h := newHarness(t, 64, false)
-	rc, rs := readAll(h.c), readAll(h.s) // the server's program reads the client's END
-	_ = h.s.CloseWrite()                 // the server's END, not its FIN
-	if err := <-rc; err != nil {
-		t.Fatal(err)
-	}
-	_ = h.c.Close() // clean: the server's program read the client's END
-	if err := <-rs; err != nil {
-		t.Fatal(err)
-	}
-	h.c.mu.Lock()
-	left := h.c.left()
-	h.c.mu.Unlock()
-	if !left {
-		t.Fatal("the client's Close was not clean")
-	}
-	// its last ACK out: the writer waits for the server's FIN
-	waitFor(t, func() bool { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.rAck == h.c.rpos() })
-	time.Sleep(10 * time.Millisecond) // into its wait (sooner, its write fails and it ends anyway)
-	h.die("relay")                    // before the server's FIN
-	_ = h.s.Close()
-	waitFor(t, func() bool { return writers() <= before })
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		before := writers()
+		h := newHarness(t, 64, false)
+		rc, rs := readAll(h.c), readAll(h.s) // the server's program reads the client's END
+		_ = h.s.CloseWrite()                 // the server's END, not its FIN
+		if err := <-rc; err != nil {
+			t.Fatal(err)
+		}
+		_ = h.c.Close() // clean: the server's program read the client's END
+		if err := <-rs; err != nil {
+			t.Fatal(err)
+		}
+		h.c.mu.Lock()
+		left := h.c.left()
+		h.c.mu.Unlock()
+		if !left {
+			t.Fatal("the client's Close was not clean")
+		}
+		// its last ACK out: the writer waits for the server's FIN
+		waitFor(t, func() bool { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.rAck == h.c.rpos() })
+		time.Sleep(10 * time.Millisecond) // into its wait (sooner, its write fails and it ends anyway)
+		h.die("relay")                    // before the server's FIN
+		_ = h.s.Close()
+		waitFor(t, func() bool { return writers() <= before })
+	})
 }

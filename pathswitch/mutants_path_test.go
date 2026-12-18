@@ -120,6 +120,8 @@ func TestAbortOnce(t *testing.T) {
 // taken is a protocol error: the session is reset, Read fails after the
 // bytes, never io.EOF (mutant recvend-count-loose).
 func TestRecvEndCountBelowRcvd(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		p := rawPair(t)
 		defer p.end()
@@ -167,6 +169,8 @@ func TestSendEndWaitsForResume(t *testing.T) {
 // ACK back until the application reads them; that Read sends it
 // (mutant read-no-wake).
 func TestReadSendsTheAckDue(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		p := rawPair(t)
 		defer p.end()
@@ -188,6 +192,8 @@ func TestReadSendsTheAckDue(t *testing.T) {
 // nothing received, one after the bytes are read, none again while
 // nothing more comes (mutant ack-due-nonstrict).
 func TestAckOncePerCount(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		p := rawPair(t)
 		defer p.end()

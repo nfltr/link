@@ -11,9 +11,11 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	quic "github.com/nfltr/quic-go"
@@ -22,6 +24,7 @@ import (
 	"github.com/nfltr/link/pathswitch"
 	"github.com/nfltr/link/peerlink"
 	"github.com/nfltr/link/peerlink/quiclink"
+	"github.com/nfltr/link/simnet"
 )
 
 // linkStream is a relayed path stream: a link session (through the
@@ -124,9 +127,7 @@ func state(c *pathswitch.Conn) string {
 	return fmt.Sprintf("path=%s epoch=%d written=%d dropped=%t peerEnded=%t", c.Path(), c.Epoch(), c.Written(), c.Dropped(), c.PeerEnded())
 }
 
-func newDirectPair(t *testing.T) *directPair { return newDirectPairNet(t, nil) }
-
-// newDirectPairNet: newDirectPair whose direct path's two UDP sockets are
+// newDirectPairNet: a directPair over real UDP whose direct path's two UDP sockets are
 // each wrapped by wrap (nil: as they are), e.g. a lossy network.
 func newDirectPairNet(t *testing.T, wrap func(net.PacketConn) net.PacketConn) *directPair {
 	p := &directPair{servers: map[byte]*pathswitch.Conn{}, attached: map[string]time.Time{}, ready: make(chan *pathswitch.Conn, 1), t0: time.Now()}
@@ -418,44 +419,50 @@ func readAllGap(r io.Reader, pace func()) ([]byte, time.Duration, error) {
 // connection, punched on b's shared Transport), then the direct
 // connection dies and both fall back to the relay: every byte arrives,
 // once, in order.
-// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
+// In a synctest bubble over simnet (newSimPair), with no faults, on one P
+// as TestSimPathLoss.
+// serial: sets GOMAXPROCS (on more Ps the race detector's runtime crashed in this bubble 1 run in 5: SIGSEGV, SIGBUS or a TSan CHECK, go1.26.1 and go1.26.9 darwin/arm64)
 func TestDirectPairSwitching(t *testing.T) {
-	p := newDirectPair(t)
-	const n = 4 << 20
-	type sess struct{ c, s *pathswitch.Conn }
-	var ss []sess
-	for id := range byte(2) {
-		c, s := p.session(t, id)
-		ss = append(ss, sess{c, s})
-	}
-	var wg sync.WaitGroup
-	for id, x := range ss {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			exchange(t, x.c, x.s, randBytes(n, uint64(id)), randBytes(n, uint64(id)+10), func() {
-				p.direct(t, x.c, byte(id))
-			})
-		}()
-	}
-	wg.Wait()
-	if got := p.punches.Load(); got != 1 {
-		t.Fatalf("%d punches for one machine pair, want 1 (one direct connection)", got)
-	}
-	for _, x := range ss {
-		if x.c.Path() != "direct" {
-			t.Fatalf("path %q, want direct", x.c.Path())
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	wall := simWall()
+	synctest.Test(t, func(t *testing.T) {
+		p := newSimPair(t, 1, simnet.DatagramFaults{}, false, wall)
+		const n = 4 << 20
+		type sess struct{ c, s *pathswitch.Conn }
+		var ss []sess
+		for id := range byte(2) {
+			c, s := p.session(t, id)
+			ss = append(ss, sess{c, s})
 		}
-	}
+		var wg sync.WaitGroup
+		for id, x := range ss {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				exchange(t, x.c, x.s, randBytes(n, uint64(id)), randBytes(n, uint64(id)+10), func() {
+					p.direct(t, x.c, byte(id))
+				})
+			}()
+		}
+		wg.Wait()
+		if got := p.punches.Load(); got != 1 {
+			t.Fatalf("%d punches for one machine pair, want 1 (one direct connection)", got)
+		}
+		for _, x := range ss {
+			if x.c.Path() != "direct" {
+				t.Fatalf("path %q, want direct", x.c.Path())
+			}
+		}
 
-	// the direct path dies: new sessions' bytes fall back to the relay
-	c, s := p.session(t, 7)
-	exchange(t, c, s, randBytes(n, 70), randBytes(n, 71), func() {
-		p.direct(t, c, 7)
-		time.Sleep(10 * time.Millisecond)
-		p.killDirect()
+		// the direct path dies: new sessions' bytes fall back to the relay
+		c, s := p.session(t, 7)
+		exchange(t, c, s, randBytes(n, 70), randBytes(n, 71), func() {
+			p.direct(t, c, 7)
+			time.Sleep(10 * time.Millisecond)
+			p.killDirect()
+		})
+		if c.Path() != "relay" {
+			t.Fatalf("path %q after the direct path died, want relay", c.Path())
+		}
 	})
-	if c.Path() != "relay" {
-		t.Fatalf("path %q after the direct path died, want relay", c.Path())
-	}
 }

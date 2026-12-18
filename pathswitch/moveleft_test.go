@@ -19,6 +19,8 @@ import (
 // TestSimPaths seed 20633011, which the model rejected before; code
 // mutant left-no-answer).
 func TestMoveAfterPeerLeftEndsClean(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t, 64, false)
 		rs, rc := readAll(h.s), readAll(h.c)

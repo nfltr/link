@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -28,33 +29,37 @@ func (h *harness) gone() { h.stall("relay") }
 // the Close itself still waits for its peer (here: gone, so until its
 // bound).
 func TestCloseWakesABlockedRead(t *testing.T) {
+	t.Parallel()
+
 	for _, how := range []string{"Close", "CloseRead"} {
 		t.Run(how, func(t *testing.T) {
-			h := newHarness(t, 64<<10, false)
-			errc := make(chan error, 1)
-			go func() { _, err := h.c.Read(make([]byte, 1)); errc <- err }()
-			time.Sleep(20 * time.Millisecond) // the Read waits by now; if not, it must still return net.ErrClosed
-			h.gone()
-			start := time.Now()
-			if how == "Close" {
-				go h.c.Close()
-			} else {
-				h.c.CloseRead()
-			}
-			select {
-			case err := <-errc:
-				if !errors.Is(err, net.ErrClosed) {
-					t.Fatalf("Read after %s: %v, want net.ErrClosed", how, err)
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t, 64<<10, false)
+				errc := make(chan error, 1)
+				go func() { _, err := h.c.Read(make([]byte, 1)); errc <- err }()
+				time.Sleep(20 * time.Millisecond) // the Read waits by now; if not, it must still return net.ErrClosed
+				h.gone()
+				start := time.Now()
+				if how == "Close" {
+					go h.c.Close()
+				} else {
+					h.c.CloseRead()
 				}
-				if d := time.Since(start); d > time.Second {
-					t.Fatalf("Read returned %v after %s", d, how)
+				select {
+				case err := <-errc:
+					if !errors.Is(err, net.ErrClosed) {
+						t.Fatalf("Read after %s: %v, want net.ErrClosed", how, err)
+					}
+					if d := time.Since(start); d > time.Second {
+						t.Fatalf("Read returned %v after %s", d, how)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatalf("Read still waits 2 s after %s", how)
 				}
-			case <-time.After(2 * time.Second):
-				t.Fatalf("Read still waits 2 s after %s", how)
-			}
-			if _, err := h.c.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
-				t.Fatalf("a later Read: %v, want net.ErrClosed", err)
-			}
+				if _, err := h.c.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
+					t.Fatalf("a later Read: %v, want net.ErrClosed", err)
+				}
+			})
 		})
 	}
 }
@@ -95,22 +100,26 @@ func TestCloseReadDropsAndResets(t *testing.T) {
 // A Close whose peer vanished (nothing heard from it) resets and returns
 // within Config.Linger, not the detach bound (5 s here).
 func TestCloseGonePeerWithinLinger(t *testing.T) {
-	h := newHarness(t, 64<<10, false)
-	h.c.cfg.Linger = 200 * time.Millisecond
-	if _, err := h.c.Write(payload(1000, 4)); err != nil {
-		t.Fatal(err)
-	}
-	h.gone()
-	start := time.Now()
-	h.c.Close()
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("Close took %v with its peer gone; Linger is 200 ms", d)
-	}
-	select {
-	case <-h.c.Done():
-	case <-time.After(2 * time.Second):
-		t.Fatal("not Done 2 s after its Close")
-	}
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64<<10, false)
+		h.c.cfg.Linger = 200 * time.Millisecond
+		if _, err := h.c.Write(payload(1000, 4)); err != nil {
+			t.Fatal(err)
+		}
+		h.gone()
+		start := time.Now()
+		h.c.Close()
+		if d := time.Since(start); d > 2*time.Second {
+			t.Fatalf("Close took %v with its peer gone; Linger is 200 ms", d)
+		}
+		select {
+		case <-h.c.Done():
+		case <-time.After(2 * time.Second):
+			t.Fatal("not Done 2 s after its Close")
+		}
+	})
 }
 
 // WaitAcked gives up once nothing was heard from the peer for
@@ -227,34 +236,38 @@ func until(t *testing.T, ok func() bool) {
 // 1.5 s late, the peer was silent past Linger and the Close reset (3/5
 // under make test-under-load).
 func TestCloseWaitsForALivePeerPastLinger(t *testing.T) {
-	h := newHarness(t, 64<<10, false)
-	h.c.cfg.Linger = time.Second
-	h.c.cfg.Detach = time.Minute // the bound with nothing acknowledged: not this test's
-	clk := fakeClockOn(t, h.c)
-	heard := func() uint64 { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.heard }
-	rs := readAll(h.s)
-	errc := make(chan error, 1)
-	go func() { errc <- h.c.Close() }()
-	for range 6 {
-		n := heard()
-		if _, err := h.s.Write([]byte{1}); err != nil {
-			t.Fatalf("the live peer's write: %v (reset by the Close's bound)", err)
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64<<10, false)
+		h.c.cfg.Linger = time.Second
+		h.c.cfg.Detach = time.Minute // the bound with nothing acknowledged: not this test's
+		clk := fakeClockOn(t, h.c)
+		heard := func() uint64 { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.heard }
+		rs := readAll(h.s)
+		errc := make(chan error, 1)
+		go func() { errc <- h.c.Close() }()
+		for range 6 {
+			n := heard()
+			if _, err := h.s.Write([]byte{1}); err != nil {
+				t.Fatalf("the live peer's write: %v (reset by the Close's bound)", err)
+			}
+			until(t, func() bool { return heard() != n || len(errc) > 0 }) // this end took it
+			if len(errc) > 0 {
+				t.Fatalf("Close returned (%v) while the peer was live, before its END: its bound was on the close's length", <-errc)
+			}
+			clk.advance(h.c.cfg.Linger / 2)
 		}
-		until(t, func() bool { return heard() != n || len(errc) > 0 }) // this end took it
-		if len(errc) > 0 {
-			t.Fatalf("Close returned (%v) while the peer was live, before its END: its bound was on the close's length", <-errc)
+		_ = h.s.CloseWrite()
+		// The bytes that came after the Close were dropped unread: a reset,
+		// not the clean end (spec RCloseReset).
+		if err := <-errc; !errors.Is(err, ErrReset) {
+			t.Fatalf("Close ended with %v, want a reset (bytes dropped)", err)
 		}
-		clk.advance(h.c.cfg.Linger / 2)
-	}
-	_ = h.s.CloseWrite()
-	// The bytes that came after the Close were dropped unread: a reset,
-	// not the clean end (spec RCloseReset).
-	if err := <-errc; !errors.Is(err, ErrReset) {
-		t.Fatalf("Close ended with %v, want a reset (bytes dropped)", err)
-	}
-	if err := <-rs; err != nil {
-		t.Fatalf("the peer's read: %v (reset by the Close's bound)", err)
-	}
+		if err := <-rs; err != nil {
+			t.Fatalf("the peer's read: %v (reset by the Close's bound)", err)
+		}
+	})
 }
 
 // PIPEMATRIX defect 1, both directions done: the server's Abort right
@@ -300,22 +313,26 @@ func TestAbortAfterCleanKeepsTheTail(t *testing.T) {
 // Abort after its own direction ended resets the client's direction, but
 // the client still reads every byte of the server's it took, then EOF.
 func TestResetKeepsACleanDirection(t *testing.T) {
-	h := newHarness(t, tracedSize(1<<20), false)
-	want := payload(tracedSize(256<<10), 7)
-	if _, err := h.s.Write(want); err != nil {
-		t.Fatal(err)
-	}
-	_ = h.s.CloseWrite()
-	if !h.s.WaitAcked(h.s.Written(), 5*time.Second) { // every byte taken; the END too, unread
-		t.Fatal("not acknowledged")
-	}
-	waitFor(t, func() bool { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.rEnd })
-	h.s.Abort()
-	waitFor(t, func() bool { _, err := h.c.Write([]byte{1}); return errors.Is(err, ErrReset) })
-	got, err := io.ReadAll(h.c)
-	if err != nil || !bytes.Equal(got, want) {
-		t.Fatalf("client read %d of %d bytes, err %v", len(got), len(want), err)
-	}
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, tracedSize(1<<20), false)
+		want := payload(tracedSize(256<<10), 7)
+		if _, err := h.s.Write(want); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.s.CloseWrite()
+		if !h.s.WaitAcked(h.s.Written(), 5*time.Second) { // every byte taken; the END too, unread
+			t.Fatal("not acknowledged")
+		}
+		waitFor(t, func() bool { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.rEnd })
+		h.s.Abort()
+		waitFor(t, func() bool { _, err := h.c.Write([]byte{1}); return errors.Is(err, ErrReset) })
+		got, err := io.ReadAll(h.c)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("client read %d of %d bytes, err %v", len(got), len(want), err)
+		}
+	})
 }
 
 // A WaitAcked bound holds when nothing else happens on the session: the
@@ -323,39 +340,43 @@ func TestResetKeepsACleanDirection(t *testing.T) {
 // TestWaitAckedThenMove: the wait's own deadline, read after its timer
 // started, was still ahead when the timer's one wake came).
 func TestWaitAckedBoundHoldsOnAnIdleConn(t *testing.T) {
-	h := newHarness(t, 64<<10, false)
-	if _, err := h.c.Write([]byte{1}); err != nil {
-		t.Fatal(err)
-	}
-	h.gone() // nothing acknowledged, nothing heard
-	done := make(chan struct{})
-	var returned atomic.Int64
-	go func() {
-		defer close(done)
-		for i := range 2000 {
-			if h.c.WaitAcked(1, time.Duration(i%50)*time.Microsecond) {
-				t.Error("acknowledged by a gone peer")
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64<<10, false)
+		if _, err := h.c.Write([]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		h.gone() // nothing acknowledged, nothing heard
+		done := make(chan struct{})
+		var returned atomic.Int64
+		go func() {
+			defer close(done)
+			for i := range 2000 {
+				if h.c.WaitAcked(1, time.Duration(i%50)*time.Microsecond) {
+					t.Error("acknowledged by a gone peer")
+					return
+				}
+				returned.Add(1)
+			}
+		}()
+		// The hang is one wait that never returns; on a starved machine the
+		// 2000 timer wakes together can take longer than any fixed total.
+		tick := time.NewTicker(10 * time.Second)
+		defer tick.Stop()
+		for last := int64(0); ; {
+			select {
+			case <-done:
 				return
+			case <-tick.C:
+				n := returned.Load()
+				if n == last {
+					t.Fatalf("WaitAcked %d of 2000 (at most 50 µs) still waits after 10 s", n+1)
+				}
+				last = n
 			}
-			returned.Add(1)
 		}
-	}()
-	// The hang is one wait that never returns; on a starved machine the
-	// 2000 timer wakes together can take longer than any fixed total.
-	tick := time.NewTicker(10 * time.Second)
-	defer tick.Stop()
-	for last := int64(0); ; {
-		select {
-		case <-done:
-			return
-		case <-tick.C:
-			n := returned.Load()
-			if n == last {
-				t.Fatalf("WaitAcked %d of 2000 (at most 50 µs) still waits after 10 s", n+1)
-			}
-			last = n
-		}
-	}
+	})
 }
 
 // WaitAcked gives up once nothing was acknowledged for Config.Detach,
@@ -365,31 +386,35 @@ func TestWaitAckedBoundHoldsOnAnIdleConn(t *testing.T) {
 // nothing held it to its own bound (relay TestNF1DirectModelBindings:
 // 600 s in a Close).
 func TestWaitAckedLivePeerWithoutProgress(t *testing.T) {
-	h := newHarness(t, tracedSize(64<<10), false)
-	h.c.cfg.Detach = 300 * time.Millisecond
-	go func() { _, _ = h.c.Write(payload(tracedSize(256<<10), 6)) }() // past the peer's window: it takes no more
-	stop := make(chan struct{})
-	defer close(stop)
-	go func() { // the peer keeps answering, a frame every 100 ms
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(100 * time.Millisecond):
-				if _, err := h.s.Write([]byte{1}); err != nil {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, tracedSize(64<<10), false)
+		h.c.cfg.Detach = 300 * time.Millisecond
+		go func() { _, _ = h.c.Write(payload(tracedSize(256<<10), 6)) }() // past the peer's window: it takes no more
+		stop := make(chan struct{})
+		defer close(stop)
+		go func() { // the peer keeps answering, a frame every 100 ms
+			for {
+				select {
+				case <-stop:
 					return
+				case <-time.After(100 * time.Millisecond):
+					if _, err := h.s.Write([]byte{1}); err != nil {
+						return
+					}
 				}
 			}
+		}()
+		time.Sleep(200 * time.Millisecond) // the window fills
+		start := time.Now()
+		if h.c.WaitAcked(uint64(tracedSize(256<<10)), 30*time.Second) {
+			t.Fatal("acknowledged past the peer's window: it read nothing")
 		}
-	}()
-	time.Sleep(200 * time.Millisecond) // the window fills
-	start := time.Now()
-	if h.c.WaitAcked(uint64(tracedSize(256<<10)), 30*time.Second) {
-		t.Fatal("acknowledged past the peer's window: it read nothing")
-	}
-	if d := time.Since(start); d > 3*time.Second {
-		t.Fatalf("WaitAcked took %v while nothing was acknowledged; Detach is 300 ms", d)
-	}
+		if d := time.Since(start); d > 3*time.Second {
+			t.Fatalf("WaitAcked took %v while nothing was acknowledged; Detach is 300 ms", d)
+		}
+	})
 }
 
 // A Close waits for a slow, live tail past Config.Detach: its bound is
@@ -405,49 +430,52 @@ func TestWaitAckedLivePeerWithoutProgress(t *testing.T) {
 // times late, a frame outlasted Detach and the Close reset (5/5 under
 // make test-under-load). Traced (-tags linktrace) the frames are 32 bytes:
 // spec/DirectPath.tla is one step per byte.
+// serial: traced, it sets the process's DATA frame size (traceSmallFrames)
 func TestCloseSlowTailNotReset(t *testing.T) {
-	const frames = 6
-	if traced {
-		traceSmallFrames(t, 32)
-	}
-	fsize := int(dataMax())                          // #nosec G115 -- maxFrame at most
-	flen := len(appendData(nil, nil, fsize)) + fsize // one DATA frame on the path
-	size := frames * fsize
-	h := newHarness(t, size, false)
-	h.c.cfg.Detach = time.Second
-	clk := fakeClockOn(t, h.c)
-	path := h.str[0].sv.r
-	buffered := func() int { path.mu.Lock(); defer path.mu.Unlock(); return len(path.buf) }
-	until(t, func() bool { return buffered() == 0 }) // the client's OPEN, if any, taken
-	path.set(func(p *pipe) { p.metered = true })
-	if err := h.s.CloseWrite(); err != nil { // the peer sends nothing
-		t.Fatal(err)
-	}
-	tail := payload(size, 7)
-	if _, err := h.c.Write(tail); err != nil {
-		t.Fatal(err)
-	}
-	until(t, func() bool { return buffered() == frames*flen }) // the tail's frames, before the Close's
-	rs := make(chan []byte, 1)
-	go func() { b, _ := io.ReadAll(h.s); rs <- b }()
-	acked := func() uint64 { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.acked }
-	errc := make(chan error, 1)
-	go func() { errc <- h.c.Close() }()
-	for i := 1; i <= frames; i++ {
-		clk.advance(h.c.cfg.Detach / 2)
-		path.set(func(p *pipe) { p.allow += flen })
-		until(t, func() bool { return acked() >= uint64(i*fsize) || len(errc) > 0 }) // #nosec G115 -- > 0
-		if len(errc) > 0 {
-			t.Fatalf("Close returned (%v) after %d of %d frames, each acknowledged within Detach/2", <-errc, i-1, frames)
+	synctest.Test(t, func(t *testing.T) {
+		const frames = 6
+		if traced {
+			traceSmallFrames(t, 32)
 		}
-	}
-	path.set(func(p *pipe) { p.metered = false }) // the END
-	if err := <-errc; err != nil {
-		t.Fatalf("Close ended with %v, want the clean end (the tail was acknowledged throughout)", err)
-	}
-	if b := <-rs; !bytes.Equal(b, tail) {
-		t.Fatalf("the peer read %d of %d bytes", len(b), len(tail))
-	}
+		fsize := int(dataMax())                          // #nosec G115 -- maxFrame at most
+		flen := len(appendData(nil, nil, fsize)) + fsize // one DATA frame on the path
+		size := frames * fsize
+		h := newHarness(t, size, false)
+		h.c.cfg.Detach = time.Second
+		clk := fakeClockOn(t, h.c)
+		path := h.str[0].sv.r
+		buffered := func() int { path.mu.Lock(); defer path.mu.Unlock(); return len(path.buf) }
+		until(t, func() bool { return buffered() == 0 }) // the client's OPEN, if any, taken
+		path.set(func(p *pipe) { p.metered = true })
+		if err := h.s.CloseWrite(); err != nil { // the peer sends nothing
+			t.Fatal(err)
+		}
+		tail := payload(size, 7)
+		if _, err := h.c.Write(tail); err != nil {
+			t.Fatal(err)
+		}
+		until(t, func() bool { return buffered() == frames*flen }) // the tail's frames, before the Close's
+		rs := make(chan []byte, 1)
+		go func() { b, _ := io.ReadAll(h.s); rs <- b }()
+		acked := func() uint64 { h.c.mu.Lock(); defer h.c.mu.Unlock(); return h.c.acked }
+		errc := make(chan error, 1)
+		go func() { errc <- h.c.Close() }()
+		for i := 1; i <= frames; i++ {
+			clk.advance(h.c.cfg.Detach / 2)
+			path.set(func(p *pipe) { p.allow += flen })
+			until(t, func() bool { return acked() >= uint64(i*fsize) || len(errc) > 0 }) // #nosec G115 -- > 0
+			if len(errc) > 0 {
+				t.Fatalf("Close returned (%v) after %d of %d frames, each acknowledged within Detach/2", <-errc, i-1, frames)
+			}
+		}
+		path.set(func(p *pipe) { p.metered = false }) // the END
+		if err := <-errc; err != nil {
+			t.Fatalf("Close ended with %v, want the clean end (the tail was acknowledged throughout)", err)
+		}
+		if b := <-rs; !bytes.Equal(b, tail) {
+			t.Fatalf("the peer read %d of %d bytes", len(b), len(tail))
+		}
+	})
 }
 
 // A Close gives up once nothing was acknowledged for Config.Detach, while
@@ -455,34 +483,38 @@ func TestCloseSlowTailNotReset(t *testing.T) {
 // DirectPath.tla, link spec/EndAckLeg.tla WaitEnds, mutant
 // liveness-counts-as-progress).
 func TestCloseLivePeerWithoutProgress(t *testing.T) {
-	h := newHarness(t, tracedSize(64<<10), false)
-	h.c.cfg.Detach = 300 * time.Millisecond
-	if _, err := h.c.Write(payload(tracedSize(64<<10), 8)); err != nil { // the window: the peer reads none, acknowledges none
-		t.Fatal(err)
-	}
-	stop := make(chan struct{})
-	defer close(stop)
-	go func() { // the peer keeps answering, a frame every 100 ms
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(100 * time.Millisecond):
-				if _, err := h.s.Write([]byte{1}); err != nil {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, tracedSize(64<<10), false)
+		h.c.cfg.Detach = 300 * time.Millisecond
+		if _, err := h.c.Write(payload(tracedSize(64<<10), 8)); err != nil { // the window: the peer reads none, acknowledges none
+			t.Fatal(err)
+		}
+		stop := make(chan struct{})
+		defer close(stop)
+		go func() { // the peer keeps answering, a frame every 100 ms
+			for {
+				select {
+				case <-stop:
 					return
+				case <-time.After(100 * time.Millisecond):
+					if _, err := h.s.Write([]byte{1}); err != nil {
+						return
+					}
 				}
 			}
+		}()
+		start := time.Now()
+		h.c.Close()
+		if d := time.Since(start); d > 3*time.Second {
+			t.Fatalf("Close took %v while nothing was acknowledged; Detach is 300 ms", d)
 		}
-	}()
-	start := time.Now()
-	h.c.Close()
-	if d := time.Since(start); d > 3*time.Second {
-		t.Fatalf("Close took %v while nothing was acknowledged; Detach is 300 ms", d)
-	}
-	h.c.mu.Lock()
-	err := h.c.err
-	h.c.mu.Unlock()
-	if errors.Is(err, io.ErrClosedPipe) {
-		t.Fatal("Close ended clean: the peer acknowledged nothing")
-	}
+		h.c.mu.Lock()
+		err := h.c.err
+		h.c.mu.Unlock()
+		if errors.Is(err, io.ErrClosedPipe) {
+			t.Fatal("Close ended clean: the peer acknowledged nothing")
+		}
+	})
 }

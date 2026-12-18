@@ -164,6 +164,13 @@ func newHarness(t *testing.T, w int, auto bool) *harness {
 		h.s.Abort()
 		h.c.Close()
 		h.s.Close()
+		// every stream ends: a synctest bubble's goroutines must exit
+		// before the test does, and no timer of the Conns' fires then
+		h.mu.Lock()
+		for _, st := range h.str {
+			st.cl.kill()
+		}
+		h.mu.Unlock()
 	})
 	return h
 }

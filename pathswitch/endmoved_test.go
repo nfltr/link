@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -21,6 +22,8 @@ import (
 // reset ("pathswitch: protocol error: ACK(2797), sent 2796", nfltr
 // TestGroupDial's e2ee dial on the direct path).
 func TestEndReadAfterMove(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name          string
 		serverReads   bool
@@ -33,11 +36,13 @@ func TestEndReadAfterMove(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.serverReads { // its RESUME and ACK held behind the stall: the failing order each time
-				endReadAfterMove(t, true, tc.abortAfterEOF)
+				synctest.Test(t, func(t *testing.T) { endReadAfterMove(t, true, tc.abortAfterEOF) })
 				return
 			}
 			for i := range 10 { // the client's ACK against the server's END sent again: a race, run often
-				t.Run(strconv.Itoa(i), func(t *testing.T) { endReadAfterMove(t, false, tc.abortAfterEOF) })
+				t.Run(strconv.Itoa(i), func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) { endReadAfterMove(t, false, tc.abortAfterEOF) })
+				})
 			}
 		})
 	}

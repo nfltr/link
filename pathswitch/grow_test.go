@@ -8,6 +8,7 @@ import (
 	"io"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -86,7 +87,9 @@ func growPair(t *testing.T, w, max int) (cl, sv *Conn) {
 	a, b := latePair(10 * time.Millisecond)
 	cfg := Config{Window: w, MaxWindow: max, Detach: 5 * time.Second}
 	sv, cl = Server(b, "relay", cfg), Client(a, "relay", cfg)
-	t.Cleanup(func() { cl.Abort(); sv.Abort() })
+	// the paths deliver what they hold, then end: the bubble's goroutines
+	// exit before it does
+	t.Cleanup(func() { cl.Abort(); sv.Abort(); time.Sleep(2 * a.r.d) })
 	return cl, sv
 }
 
@@ -94,18 +97,22 @@ func growPair(t *testing.T, w, max int) (cl, sv *Conn) {
 func TestWindowFixedWithoutRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	a, b := latePair(10 * time.Millisecond)
-	cfg := Config{Window: 64 << 10, MaxWindow: 1 << 20, Detach: 5 * time.Second}
-	sv, cl := Server(noRTT{b}, "relay", cfg), Client(noRTT{a}, "relay", cfg)
-	t.Cleanup(func() { cl.Abort(); sv.Abort() })
-	data := payload(2<<20, 13)
-	go func() { _, _ = cl.Write(data) }()
-	if _, err := io.ReadFull(sv, make([]byte, len(data))); err != nil {
-		t.Fatal(err)
-	}
-	if g := window(cl); g != 64<<10 {
-		t.Fatalf("window %d on a stream with no round trip, want %d", g, 64<<10)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		a, b := latePair(10 * time.Millisecond)
+		cfg := Config{Window: 64 << 10, MaxWindow: 1 << 20, Detach: 5 * time.Second}
+		sv, cl := Server(noRTT{b}, "relay", cfg), Client(noRTT{a}, "relay", cfg)
+		// the paths deliver what they hold, then end: the bubble's goroutines
+		// exit before it does
+		t.Cleanup(func() { cl.Abort(); sv.Abort(); time.Sleep(2 * a.r.d) })
+		data := payload(2<<20, 13)
+		go func() { _, _ = cl.Write(data) }()
+		if _, err := io.ReadFull(sv, make([]byte, len(data))); err != nil {
+			t.Fatal(err)
+		}
+		if g := window(cl); g != 64<<10 {
+			t.Fatalf("window %d on a stream with no round trip, want %d", g, 64<<10)
+		}
+	})
 }
 
 // noRTT hides a lateStream's MinRTT.
@@ -118,20 +125,22 @@ func (s noRTT) MinRTT() {}
 func TestWindowGrowsWithTheReader(t *testing.T) {
 	t.Parallel()
 
-	const w, max = 64 << 10, 1 << 20
-	cl, sv := growPair(t, w, max)
-	data := payload(8<<20, 11)
-	go func() { _, _ = cl.Write(data) }()
-	got := make([]byte, len(data))
-	if _, err := io.ReadFull(sv, got); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, data) {
-		t.Fatalf("read %d bytes, equal prefix %d", len(got), prefix(got, data))
-	}
-	if g := window(cl); g != max {
-		t.Fatalf("window %d, want it grown to MaxWindow %d", g, max)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const w, max = 64 << 10, 1 << 20
+		cl, sv := growPair(t, w, max)
+		data := payload(8<<20, 11)
+		go func() { _, _ = cl.Write(data) }()
+		got := make([]byte, len(data))
+		if _, err := io.ReadFull(sv, got); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, data) {
+			t.Fatalf("read %d bytes, equal prefix %d", len(got), prefix(got, data))
+		}
+		if g := window(cl); g != max {
+			t.Fatalf("window %d, want it grown to MaxWindow %d", g, max)
+		}
+	})
 }
 
 // BufferBound, WindowBound traced (make spec-traces): a window of 64
@@ -139,44 +148,50 @@ func TestWindowGrowsWithTheReader(t *testing.T) {
 func TestWindowGrowsTraced(t *testing.T) {
 	t.Parallel()
 
-	cl, sv := growPair(t, 64, 256)
-	tracePair(t.Name(), cl, sv)
-	t.Cleanup(func() { traceEnd(cl) }) // the trace ends with the test
-	data := payload(2<<10, 14)
-	go func() { _, _ = cl.Write(data); _ = cl.CloseWrite() }()
-	got, err := io.ReadAll(sv)
-	if err != nil || !bytes.Equal(got, data) {
-		t.Fatalf("read %d bytes (%v), equal prefix %d", len(got), err, prefix(got, data))
-	}
-	if g := window(cl); g != 256 {
-		t.Fatalf("window %d, want it grown to 256", g)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		cl, sv := growPair(t, 64, 256)
+		tracePair(t.Name(), cl, sv)
+		t.Cleanup(func() { traceEnd(cl) }) // the trace ends with the test
+		data := payload(2<<10, 14)
+		go func() { _, _ = cl.Write(data); _ = cl.CloseWrite() }()
+		got, err := io.ReadAll(sv)
+		if err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("read %d bytes (%v), equal prefix %d", len(got), err, prefix(got, data))
+		}
+		if g := window(cl); g != 256 {
+			t.Fatalf("window %d, want it grown to 256", g)
+		}
+	})
 }
 
 // AckGate, HeldBound: a slow reader's session keeps its window, its
 // sender keeps at most it, its receiver holds at most Window/2 + w.
 func TestSlowReaderKeepsTheWindow(t *testing.T) {
-	const w, max = 64 << 10, 1 << 20
-	cl, sv := growPair(t, w, max)
-	data := payload(192<<10, 12)
-	go func() { _, _ = cl.Write(data) }()
-	got := make([]byte, 0, len(data))
-	buf := make([]byte, 4<<10)
-	for len(got) < len(data) {
-		n, err := sv.Read(buf)
-		if err != nil {
-			t.Fatal(err)
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const w, max = 64 << 10, 1 << 20
+		cl, sv := growPair(t, w, max)
+		data := payload(192<<10, 12)
+		go func() { _, _ = cl.Write(data) }()
+		got := make([]byte, 0, len(data))
+		buf := make([]byte, 4<<10)
+		for len(got) < len(data) {
+			n, err := sv.Read(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, buf[:n]...)
+			if r, h := retained(cl), held(sv); r > w || h > w/2+w {
+				t.Fatalf("sender keeps %d, receiver holds %d: want at most %d and %d", r, h, w, w/2+w)
+			}
+			time.Sleep(20 * time.Millisecond) // 200 KiB/s: a sixteenth of the path's
 		}
-		got = append(got, buf[:n]...)
-		if r, h := retained(cl), held(sv); r > w || h > w/2+w {
-			t.Fatalf("sender keeps %d, receiver holds %d: want at most %d and %d", r, h, w, w/2+w)
+		if !bytes.Equal(got, data) {
+			t.Fatalf("read %d bytes, equal prefix %d", len(got), prefix(got, data))
 		}
-		time.Sleep(20 * time.Millisecond) // 200 KiB/s: a sixteenth of the path's
-	}
-	if !bytes.Equal(got, data) {
-		t.Fatalf("read %d bytes, equal prefix %d", len(got), prefix(got, data))
-	}
-	if g := window(cl); g != w {
-		t.Fatalf("window %d grew for a slow reader, want %d", g, w)
-	}
+		if g := window(cl); g != w {
+			t.Fatalf("window %d grew for a slow reader, want %d", g, w)
+		}
+	})
 }
