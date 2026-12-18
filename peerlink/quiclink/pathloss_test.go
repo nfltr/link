@@ -71,7 +71,7 @@ const pathLossStall = 20 * time.Second
 //
 // serial: real sockets on the wall clock; t.Setenv (QLOGDIR)
 func TestPathSwitchUnderLoss(t *testing.T) {
-	//realclock: real UDP sockets on the wall clock; TestSimPathLoss is the gate (make ci), this the smoke of the real thing (make smoke-pathloss on the VMs)
+	//realclock: real-socket: real UDP sockets on the wall clock; TestSimPathLoss is the gate (make ci), this the smoke of the real thing (make smoke-pathloss on the VMs)
 	if os.Getenv("LINK_REALCLOCK") == "" {
 		t.Skip("real sockets on the wall clock: make smoke-pathloss (LINK_REALCLOCK=1)")
 	}

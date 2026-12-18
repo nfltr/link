@@ -11,8 +11,10 @@ import (
 )
 
 // TestScan: a planted untagged time.Sleep and a Test without t.Parallel
-// are offenders; tagged ones, a parallel Test and testdata are not; a
-// realclock reason outside the allowed ones is refused.
+// are offenders; tagged ones, a parallel Test, testdata and clocks in a
+// synctest bubble (also in helpers used only there) are not; a helper used
+// in and out of a bubble is; a realclock reason outside the allowed ones
+// is refused.
 func TestScan(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -20,6 +22,7 @@ func TestScan(t *testing.T) {
 
 import (
 	"testing"
+	"testing/synctest"
 	tm "time"
 )
 
@@ -41,6 +44,23 @@ func helper2() { tm.Sleep(1) //realclock: because
 }
 
 func Testable() {}
+
+func TestBubble(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) { tm.Sleep(1); bubbleOnly() })
+}
+
+func bubbleOnly() { tm.Sleep(1); deeper() }
+
+func deeper() { <-tm.After(1) }
+
+func TestMixed(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) { mixed() })
+	mixed()
+}
+
+func mixed() { tm.Sleep(1) }
 `
 	for name, body := range map[string]string{"a_test.go": src, "testdata/b_test.go": src, "c.go": src} {
 		p := filepath.Join(dir, name)
@@ -56,7 +76,7 @@ func Testable() {}
 		t.Fatal(err)
 	}
 	a := filepath.ToSlash(filepath.Join(dir, "a_test.go"))
-	want := []string{"clock " + a + " TestSerial", "serial " + a + " TestSerial"}
+	want := []string{"clock " + a + " TestSerial", "clock " + a + " mixed", "serial " + a + " TestSerial"}
 	if !reflect.DeepEqual(found, want) {
 		t.Errorf("found %q, want %q", found, want)
 	}

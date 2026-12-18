@@ -14,6 +14,8 @@ import (
 // allows is refused before a byte is written, and the error names the
 // way out (WIRE.md section 14); one of exactly MaxAuth bytes is sent.
 func TestClientRefusesAuthPastMaxAuth(t *testing.T) {
+	t.Parallel()
+
 	var out bytes.Buffer
 	_, err := Client(context.Background(), closingConn{bufConn{r: bytes.NewReader(nil), w: &out}},
 		Config{Auth: tokenAuth(strings.Repeat("a", MaxAuth+1))})

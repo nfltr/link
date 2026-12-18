@@ -23,6 +23,8 @@ import (
 // the end of the stream is acknowledged by the far end's reader across
 // the hop (FeatureEndAck), and a refusal reports where it came from.
 func TestEndToEndOverAFakeHop(t *testing.T) {
+	t.Parallel()
+
 	o, h1 := bind(link.NoAuth) // origin -> hop
 	h2, f := bind(link.NoAuth) // hop -> far end
 

@@ -16,6 +16,8 @@ import (
 // sid leaves room for 255 bytes more); a payload of exactly MaxData is
 // taken.
 func TestRecvRefusesDataPastMaxData(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name string
 		sid  string
