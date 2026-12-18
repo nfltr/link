@@ -198,7 +198,7 @@ func Client(ctx context.Context, nc net.Conn, cfg Config) (*Conn, error) {
 		return nil, err
 	}
 	if len(auth) > MaxAuth {
-		return nil, fmt.Errorf("link: auth payload of %d bytes", len(auth))
+		return nil, fmt.Errorf("link: auth payload of %d bytes is over MaxAuth (%d): put a short reference in the hello and send the full credential in a session once bound (WIRE.md section 14)", len(auth), MaxAuth)
 	}
 	h := appendHelloV2(nil, helloV2{
 		maxVersion: MaxVersion, features: cfg.announce(), window: uint32(cfg.Window), maxSessions: uint32(cfg.MaxSessions), // #nosec G115 -- checked
