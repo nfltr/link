@@ -17,6 +17,7 @@ stack:** link is the bottom layer. [nfltr/relay](https://github.com/nfltr/relay)
 nfltr-relay is the relay that
 speaks it, and [nfltr](https://nfltr.xyz) is the product on top; link stands
 alone and does not import any of them. **Docs:** this file, [WIRE.md](WIRE.md),
+[the contract](docs/spec/link.md) (what link guarantees and how it fails),
 [docs/](docs), [CHANGELOG.md](CHANGELOG.md). **Checks:** `make ci`
 ([Checks](#checks)).
 
