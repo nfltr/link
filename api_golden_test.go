@@ -26,6 +26,7 @@ const apiGolden = "api/exported.txt"
 // it goes unnoticed. A change on purpose: record it in CHANGELOG.md, then
 // LINK_UPDATE_GOLDEN=1 go test -run TestAPIGolden . writes the file.
 func TestAPIGolden(t *testing.T) {
+	t.Parallel()
 	var b bytes.Buffer
 	for _, dir := range []string{".", "peerlink", "peerlink/peerlinktest", "peerlink/quiclink", "pathswitch"} {
 		fset := token.NewFileSet()
