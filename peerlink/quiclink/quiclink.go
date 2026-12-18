@@ -122,7 +122,9 @@ type Config struct {
 	// Transport, instead of PacketConn, is a quic.Transport the caller
 	// shares (direct.go: one UDP socket for the agent link to the relay,
 	// QAD and direct paths); Serve listens on it and Drain leaves it
-	// open (it closes the listener).
+	// open (it closes the listener). Set its StatelessResetKey, as a
+	// Node's own Transport does, so a peer learns at once of a connection
+	// it dropped.
 	Transport *quic.Transport
 	// ServedPeer names the peer of a connection Serve accepted (for
 	// accept); an error closes the connection. nil: the Subject
@@ -730,7 +732,8 @@ func (n *Node) Serve(accept func(peer string, header []byte, s peerlink.Session)
 	if tr == nil {
 		s := n.cfg.Socket
 		tr = &quic.Transport{Conn: n.cfg.PacketConn, ReceiveBufferSize: s.ReceiveBuffer, SendBufferSize: s.SendBuffer,
-			DisableGSO: s.NoGSO, DisableGRO: s.NoGRO, DisableECN: s.NoECN, MaxPacketSize: uint16(n.cfg.MaxPacketSize)} // #nosec G115 -- validated
+			DisableGSO: s.NoGSO, DisableGRO: s.NoGRO, DisableECN: s.NoECN, MaxPacketSize: uint16(n.cfg.MaxPacketSize), // #nosec G115 -- validated
+			StatelessResetKey: resetKey()}
 	}
 	ln, err := tr.Listen(withALPN(n.cfg.TLS), qc)
 	if err != nil {
@@ -761,6 +764,17 @@ func (n *Node) Serve(accept func(peer string, header []byte, s peerlink.Session)
 		}
 		go n.serveConn(q)
 	}
+}
+
+// resetKey is a random stateless reset key for one Transport, kept for its
+// lifetime (RFC 9000 section 10.3): a packet for a connection it no longer
+// knows (one it dropped, say a handshake that timed out while the peer
+// thought it done) is answered with a reset, so the peer closes at once
+// instead of after its liveness bound.
+func resetKey() *quic.StatelessResetKey {
+	var k quic.StatelessResetKey
+	_, _ = rand.Read(k[:]) // never fails (crypto/rand)
+	return &k
 }
 
 // withALPN returns tc with NextProtos ALPNEndAck when it names none.

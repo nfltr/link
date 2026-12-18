@@ -6,7 +6,7 @@ go 1.26.0
 require (
 	github.com/nfltr/link v0.14.9
 	github.com/nfltr/link/peerlink/quiclink v0.4.0
-	github.com/nfltr/quic-go v0.63.1-nfltr.11
+	github.com/nfltr/quic-go v0.63.1-nfltr.12.0.20261218133112-6e613976e85e
 )
 
 require (

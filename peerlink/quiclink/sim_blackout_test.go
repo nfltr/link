@@ -229,6 +229,7 @@ func simBlackout(t *testing.T, seed uint64, wall time.Time) error {
 type memNet struct {
 	mu    sync.Mutex
 	down  bool
+	muted memAddr // packets from it are dropped on arrival (sent before the mute too)
 	inbox map[string]chan memPacket
 }
 
@@ -245,6 +246,12 @@ func (a memAddr) String() string  { return string(a) }
 func (n *memNet) setDown(v bool) {
 	n.mu.Lock()
 	n.down = v
+	n.mu.Unlock()
+}
+
+func (n *memNet) mute(a memAddr) {
+	n.mu.Lock()
+	n.muted = a
 	n.mu.Unlock()
 }
 
@@ -308,6 +315,12 @@ func (c *memPC) WriteTo(b []byte, to net.Addr) (int, error) {
 	}
 	p := memPacket{b: append([]byte(nil), b...), from: c.addr}
 	time.AfterFunc(5*time.Millisecond, func() {
+		c.n.mu.Lock()
+		muted := c.n.muted == c.addr
+		c.n.mu.Unlock()
+		if muted {
+			return
+		}
 		select {
 		case ch <- p:
 		default: // a full socket buffer drops it
