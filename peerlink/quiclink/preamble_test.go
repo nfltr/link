@@ -33,7 +33,7 @@ func FuzzPreamble(f *testing.F) {
 	})
 }
 
-// FuzzAnswer: an accepter's answer (ALPNChain) parses only when whole and
+// FuzzAnswer: an accepter's answer parses only when whole and
 // well formed, never past what it states, and a refusal reads back as
 // written.
 func FuzzAnswer(f *testing.F) {

@@ -141,7 +141,7 @@ trust:
 connection's handshake by its dead-peer bound. `quiclink` uses QUIC's
 TLS 1.3 (0-RTT off: its data can be replayed); a stream's header preamble
 is read under the dead-peer bound and is at most 64 KiB
-(`FuzzPreamble`); an ALPNChain answer is at most 1032 bytes and its
+(`FuzzPreamble`); a chaining answer is at most 1032 bytes and its
 message valid UTF-8 (`FuzzAnswer`).
 
 ## Review record

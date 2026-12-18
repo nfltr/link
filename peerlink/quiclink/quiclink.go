@@ -22,12 +22,12 @@
 // on it: nothing either side still reads is in flight then. A draining Node refuses new connections (CONNECTION_REFUSED)
 // and resets the streams peers open (code 1).
 //
-// Chaining (since v0.4.0): a connection that negotiated ALPNChain
+// Chaining: a connection (ALPNEndAck, the one application protocol)
 // carries sessions that answer opens (peerlink.ChainSession): an open's
 // link.Chain precedes its preamble, the accepter's answer precedes its
 // bytes, and a link.Abort's code and hops travel in the stream error code
-// (chain.go). One that negotiated ALPN is as before. One that negotiated
-// ALPNEndAck also acknowledges ends (CloseWriteSync, endack.go).
+// (chain.go), and its sessions acknowledge ends (CloseWriteSync,
+// endack.go).
 //
 // TLS 1.3 is QUIC's own and the caller's: Config.TLS (the listener's
 // certificate, its ClientAuth) and the tls.Config the caller dials with.
@@ -77,18 +77,6 @@ import (
 	quic "github.com/nfltr/quic-go"
 )
 
-// ALPN is the application protocol of a connection whose sessions do not
-// answer opens (quiclink before v0.4.0).
-const ALPN = "peerlink"
-
-// ALPNChain is the application protocol of a connection whose sessions
-// answer opens and carry typed aborts (peerlink.ChainSession, since
-// v0.4.0). A listener's TLS without NextProtos offers ALPNEndAck, then
-// it, then ALPN; a dialler offers NextProtos{ALPNEndAck, ALPNChain, ALPN}
-// (Config.Dial's TLS is the caller's) and gets chaining from a v0.4.0
-// listener, plain sessions from an older one.
-const ALPNChain = "peerlink-chain"
-
 // Codes of a stream's error: the peer reads a *quic.StreamError with one.
 const (
 	CodeRefused quic.StreamErrorCode = 1 // draining, not serving, or a bad preamble
@@ -115,7 +103,8 @@ type Config struct {
 	// Dial connects to peer with qc (the Node's QUIC settings: liveness,
 	// windows, stream limit) and the caller's TLS: quic.DialAddr(ctx,
 	// addr, tlsConf, qc), say, or Transport.Dial on a socket of the
-	// caller's. A Node's tls.Configs need NextProtos (ALPN, say). Its
+	// caller's. A Node's tls.Configs need NextProtos {ALPNEndAck}: every
+	// connection is spoken as ALPNEndAck. Its
 	// error returns from Open at once. nil: the Node dials nothing, and
 	// Open opens on the connections the peer dialled in (see Open).
 	Dial func(ctx context.Context, peer string, qc *quic.Config) (*quic.Conn, error)
@@ -126,7 +115,7 @@ type Config struct {
 	Connect []string
 	// PacketConn is the UDP socket Serve accepts connections on, with
 	// TLS (its certificate, ClientAuth and ClientCAs to name peers by
-	// their certificates; NextProtos ALPN when empty). nil: the Node only
+	// their certificates; NextProtos ALPNEndAck when empty). nil: the Node only
 	// dials.
 	PacketConn net.PacketConn
 	TLS        *tls.Config
@@ -308,9 +297,7 @@ type conn struct {
 	done  chan struct{} // the peer sent DONE
 	dOnce sync.Once
 
-	chain  bool    // ALPNChain or ALPNEndAck negotiated
-	endack bool    // ALPNEndAck negotiated (endack.go)
-	ec     endConn // its sessions by stream id, the control stream's writer
+	ec endConn // its sessions by stream id, the control stream's writer
 
 	opened atomic.Uint64 // streams this side opened on it (Open): its 'N' before DONE
 
@@ -332,9 +319,7 @@ type conn struct {
 }
 
 func (n *Node) newConn(q *quic.Conn, peer string) *conn {
-	proto := q.ConnectionState().TLS.NegotiatedProtocol
-	return &conn{q: q, peer: peer, n: n, done: make(chan struct{}), idle: make(chan struct{}),
-		chain: proto == ALPNChain || proto == ALPNEndAck, endack: proto == ALPNEndAck}
+	return &conn{q: q, peer: peer, n: n, done: make(chan struct{}), idle: make(chan struct{})}
 }
 
 // addLocked counts a session on c; false once draining.
@@ -577,15 +562,12 @@ func (n *Node) Open(ctx context.Context, peer string, header []byte) (peerlink.S
 			c.opened.Add(1)
 			s := &Session{stream: st, c: c}
 			s.track()
-			var pre []byte
-			if c.chain {
-				ch, _ := link.ChainFromContext(ctx)
-				if ch.Trace == (link.Trace{}) {
-					_, _ = rand.Read(ch.Trace[:])
-				}
-				s.chain = ch
-				pre = append(append(pre, ch.Hops), ch.Trace[:]...)
+			ch, _ := link.ChainFromContext(ctx)
+			if ch.Trace == (link.Trace{}) {
+				_, _ = rand.Read(ch.Trace[:])
 			}
+			s.chain = ch
+			pre := append([]byte{ch.Hops}, ch.Trace[:]...)
 			_, err = st.Write(appendPreamble(pre, header))
 			if err == nil {
 				return s, nil
@@ -677,10 +659,7 @@ func (n *Node) acceptStream(c *conn, st *quic.Stream) {
 	}
 	_ = st.SetReadDeadline(time.Now().Add(n.DeadAfter()))
 	var ch link.Chain
-	var err error
-	if c.chain {
-		err = readChain(st, &ch)
-	}
+	err := readChain(st, &ch)
 	var h []byte
 	if err == nil {
 		h, err = readPreamble(st)
@@ -689,7 +668,7 @@ func (n *Node) acceptStream(c *conn, st *quic.Stream) {
 		refuse()
 		return
 	}
-	traceAWRead(c.q, st, preambleLen(c.chain, h))
+	traceAWRead(c.q, st, preambleLen(h))
 	_ = st.SetReadDeadline(time.Time{})
 	if h := testHookAccepting.Load(); h != nil {
 		(*h)("preamble")
@@ -699,10 +678,6 @@ func (n *Node) acceptStream(c *conn, st *quic.Stream) {
 	ok := accept != nil && c.addLocked()
 	n.mu.Unlock()
 	if !ok {
-		if !c.chain {
-			refuse()
-			return
-		}
 		code, msg := link.CodeRefused, "not serving"
 		if draining {
 			code, msg = link.CodeDraining, "draining"
@@ -781,8 +756,7 @@ func (n *Node) Serve(accept func(peer string, header []byte, s peerlink.Session)
 	}
 }
 
-// withALPN returns tc with NextProtos ALPNEndAck, ALPNChain and ALPN when
-// it names none.
+// withALPN returns tc with NextProtos ALPNEndAck when it names none.
 func withALPN(tc *tls.Config) *tls.Config {
 	if tc == nil {
 		tc = &tls.Config{MinVersion: tls.VersionTLS13}
@@ -791,7 +765,7 @@ func withALPN(tc *tls.Config) *tls.Config {
 		return tc
 	}
 	tc = tc.Clone()
-	tc.NextProtos = []string{ALPNEndAck, ALPNChain, ALPN}
+	tc.NextProtos = []string{ALPNEndAck}
 	return tc
 }
 
@@ -965,8 +939,7 @@ func (n *Node) connsLocked() []*conn {
 }
 
 // Session is a session: a QUIC stream with the net.Conn methods and
-// CloseWrite and Reset; on a connection that negotiated ALPNChain, a
-// peerlink.ChainSession (Answers). The stream itself is not exposed:
+// CloseWrite and Reset, and a peerlink.ChainSession. The stream itself is not exposed:
 // its own Close, CancelRead and CancelWrite would bypass the answer and
 // the end acknowledgement the session keeps.
 type Session struct {
@@ -978,7 +951,7 @@ type Session struct {
 	wrote  atomic.Bool // a byte of this side's was written (emptyEnd)
 	closed atomic.Bool // Close ran: a Write's error is net.ErrClosed
 
-	// Answers (ALPNChain).
+	// Answers.
 	accepter bool
 	chain    link.Chain
 	ansOnce  sync.Once // the accepter's answer, sent once
@@ -1009,7 +982,7 @@ func (s *Session) CloseWrite() error {
 		return net.ErrClosed
 	}
 	s.autoAccept()
-	if traceOn && s.c.endack {
+	if traceOn {
 		traceEA(s, "SFin") // after a CloseWriteSync's SClose: none
 	}
 	return s.emptyEnd(s.stream.Close())
@@ -1026,7 +999,7 @@ func (s *Session) Close() error {
 	_ = s.stream.SetWriteDeadline(time.Now())
 	var err error
 	if !s.reset.Load() {
-		if traceOn && s.c.endack {
+		if traceOn {
 			traceEA(s, "SFin")
 		}
 		// after the peer's clean Close nil, as link's Close: Close says
@@ -1043,17 +1016,9 @@ func (s *Session) Close() error {
 }
 
 // Reset ends the session as failed: the peer's reads and writes fail
-// (on an ALPNChain connection with a *link.Abort, CodeUnspecified).
+// (a *link.Abort, CodeUnspecified).
 func (s *Session) Reset() error {
-	if s.c.chain {
-		return s.AbortWith(&link.Abort{Code: link.CodeUnspecified, Msg: ""})
-	}
-	s.reset.Store(true)
-	s.failEnd("RFail")
-	s.stream.CancelWrite(CodeReset)
-	s.stream.CancelRead(CodeReset)
-	s.ended()
-	return nil
+	return s.AbortWith(&link.Abort{Code: link.CodeUnspecified, Msg: ""})
 }
 
 // LocalAddr is the QUIC connection's local address.

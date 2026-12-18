@@ -17,7 +17,7 @@ import (
 	quic "github.com/nfltr/quic-go"
 )
 
-// On an ALPNChain connection (since v0.4.0) a session's stream starts
+// A session's stream starts
 // with the open's chain, hops(1) and trace(16), before the preamble; the
 // accepter's stream starts with its answer, a reverse preamble: accept
 // kind(1)=0 hops(1), or refuse kind(1)=1 hops(1) code(4) msg_len(2) msg
@@ -30,7 +30,7 @@ const chainReset quic.StreamErrorCode = 1 << 61
 
 var _ peerlink.ChainSession = (*Session)(nil)
 
-// readChain reads an open's chain (ALPNChain).
+// readChain reads an open's chain.
 func readChain(r io.Reader, ch *link.Chain) error {
 	var b [17]byte
 	if _, err := io.ReadFull(r, b[:]); err != nil {
@@ -120,7 +120,7 @@ func (s *Session) answer() error {
 	}
 }
 
-// mapErr turns a stream error carrying an Abort (ALPNChain) into it, a
+// mapErr turns a stream error carrying an Abort into it, a
 // write refused by the peer's Close into io.ErrClosedPipe (wrapping it),
 // and this Node's own Drain deadline closing the connection into
 // link.ErrDrainDeadline (wrapping it: a splice sends it on as
@@ -135,7 +135,7 @@ func (s *Session) mapErr(err error) error {
 		return err
 	}
 	switch c := se.ErrorCode; {
-	case s.c.chain && c&chainReset != 0:
+	case c&chainReset != 0:
 		return &link.Abort{Code: uint32(c), Hops: uint8(c >> 32)} // #nosec G115 -- packed by abortCode
 	case se.Remote && c == CodeClosed:
 		return fmt.Errorf("%w: %w", io.ErrClosedPipe, err)
@@ -148,11 +148,10 @@ func abortCode(a *link.Abort) quic.StreamErrorCode {
 	return chainReset | quic.StreamErrorCode(a.Hops)<<32 | quic.StreamErrorCode(a.Code)
 }
 
-// Read reads the peer's bytes; on an ALPNChain connection the opener
-// first reads the answer (a refusal's *link.Abort is then every Read's
+// Read reads the peer's bytes; the opener first reads the answer (a refusal's *link.Abort is then every Read's
 // error).
 func (s *Session) Read(b []byte) (int, error) {
-	if s.c.chain && !s.accepter {
+	if !s.accepter {
 		if err := s.answer(); err != nil {
 			return 0, err
 		}
@@ -178,10 +177,10 @@ func (s *Session) Write(b []byte) (int, error) {
 	return n, s.mapErr(err)
 }
 
-// Answers reports whether the connection negotiated ALPNChain.
-func (s *Session) Answers() bool { return s.c.chain }
+// Answers is true: every connection answers opens (peerlink.ChainSession).
+func (s *Session) Answers() bool { return true }
 
-// Chain is the open's (zero without ALPNChain).
+// Chain is the open's.
 func (s *Session) Chain() link.Chain { return s.chain }
 
 // PathLen is the accept's hops (link.Session.PathLen).
@@ -193,13 +192,9 @@ func (s *Session) PathLen() uint8 {
 
 // Answered waits for the answer to a session this side opened
 // (link.Session.Answered): nil once accepted, the refusal's *link.Abort,
-// the error that ended the stream first, or ctx's error; link.ErrNoAnswers
-// without ALPNChain.
+// the error that ended the stream first, or ctx's error.
 func (s *Session) Answered(ctx context.Context) error {
-	switch {
-	case !s.c.chain:
-		return link.ErrNoAnswers
-	case s.accepter:
+	if s.accepter {
 		return nil
 	}
 	done := make(chan error, 1)
@@ -217,7 +212,7 @@ func (s *Session) Accept() error { return s.AcceptPath(0) }
 
 // AcceptPath is Accept for a hop with the path's length beyond it.
 func (s *Session) AcceptPath(pathLen uint8) error {
-	if !s.c.chain || !s.accepter {
+	if !s.accepter {
 		return nil
 	}
 	var err error
@@ -229,27 +224,20 @@ func (s *Session) AcceptPath(pathLen uint8) error {
 }
 
 func (s *Session) autoAccept() {
-	if s.c.chain && s.accepter && !s.ans.Load() {
+	if s.accepter && !s.ans.Load() {
 		_ = s.AcceptPath(0)
 	}
 }
 
 // Refuse answers a session the peer opened: no, with code and msg; it
-// ends the session. Without ALPNChain it is Reset.
+// ends the session.
 func (s *Session) Refuse(code uint32, msg string) error {
 	return s.AbortWith(&link.Abort{Refused: true, Code: code, Msg: msg})
 }
 
 // AbortWith resets the session with a's code and hops (the stream error
-// carries no message; a.Refused: Refuse). Without ALPNChain it is Reset.
+// carries no message; a.Refused: Refuse).
 func (s *Session) AbortWith(a *link.Abort) error {
-	if !s.c.chain {
-		s.reset.Store(true)
-		s.stream.CancelWrite(CodeReset)
-		s.stream.CancelRead(CodeReset)
-		s.ended()
-		return nil
-	}
 	if a.Refused {
 		if !s.accepter {
 			return errors.New("quiclink: Refuse of a session this side opened (Abort it)")

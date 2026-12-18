@@ -769,7 +769,7 @@ func serverTLS(name string) *tls.Config {
 func clientTLS(name, peer string) *tls.Config {
 	p := pki()
 	return &tls.Config{Certificates: []tls.Certificate{p.certs[name]}, RootCAs: p.pool, ServerName: peer,
-		NextProtos: []string{quiclink.ALPN}, MinVersion: tls.VersionTLS13}
+		NextProtos: []string{quiclink.ALPNEndAck}, MinVersion: tls.VersionTLS13}
 }
 
 func mustPeer(t testing.TB, cfg peerlink.Config) *peerlink.Node {

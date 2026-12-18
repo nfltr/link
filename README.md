@@ -226,8 +226,8 @@ Over any `peerlink.Link` (a `Node`, quiclink, a mix):
 `node.Serve(peerlink.Forward(route, cfg))` for a hop, `peerlink.Join(a,
 b)` to splice any two conns (a session and the TCP connection to its
 target at the far end, or a client's local connection), and the
-`peerlink.ChainSession` interface for the answers (quiclink v0.4.0
-negotiates them with ALPN `peerlink-chain`). Every hop's `Observer`
+`peerlink.ChainSession` interface for the answers (quiclink
+negotiates them with ALPN `peerlink-chain-endack`). Every hop's `Observer`
 gets `Hop` events (opened, answered with its latency, ended with bytes
 each way) carrying the origin's trace id.
 

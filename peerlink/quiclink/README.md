@@ -36,7 +36,7 @@ func Example() {
 				Certificates: []tls.Certificate{certs["a"]},
 				RootCAs:      pool,
 				ServerName:   peer,
-				NextProtos:   []string{quiclink.ALPNEndAck, quiclink.ALPNChain, quiclink.ALPN},
+				NextProtos:   []string{quiclink.ALPNEndAck},
 				MinVersion:   tls.VersionTLS13,
 			}, qc)
 		},
@@ -126,7 +126,7 @@ What it costs, and when not to use it:
   `Write` blocked meanwhile returns `net.ErrClosed` (what it queued is
   sent); `Reset`
   cancels both directions with code 2, so the peer reads an error, never
-  `io.EOF` (on an `ALPNChain` connection a `*link.Abort`, below). Read
+  `io.EOF` (a `*link.Abort`, below). Read
   and write deadlines.
 - Connections per peer (`Config.Conns`, default 1): `Open` puts a
   session on an idle connection this Node dialled to the peer, else dials
@@ -182,10 +182,8 @@ What it costs, and when not to use it:
   auto-tuned up to `Config.MaxWindow` (default `Window`: fixed) while the
   reader keeps up, 16 windows per connection, `Config.MaxSessions` streams per connection
   (default 1024, link's). TLS 1.3 only; a listener without NextProtos
-  offers ALPN `peerlink-chain-endack` (`ALPNEndAck`), `peerlink-chain`
-  (`ALPNChain`), then `peerlink` (`ALPN`).
-- End acknowledgements: on a connection that
-  negotiated `ALPNEndAck` (chaining included) `CloseWriteSync` returns
+  offers ALPN `peerlink-chain-endack` (`ALPNEndAck`), the only one.
+- End acknowledgements: `CloseWriteSync` returns
   nil only once the far end read every byte and the FIN, through any
   `peerlink.Join` (it holds the end, `HoldEndAck`, and acknowledges it,
   `AckEnd`, once its onward peer did), as link's FeatureEndAck: an error
@@ -194,11 +192,8 @@ What it costs, and when not to use it:
   nothing of the session was acknowledged (MAX_STREAM_DATA) for 30 s
   (`link.ErrEndAckIdle`, the session reset). A join's hold ends at the
   next hop's receipt (`CloseWriteSyncReceived`), never at the far end's
-  acknowledgement (link's `spec/HopHold.tla`). Against an older peer
-  (`AcksEnds()` false) `CloseWriteSync` is `CloseWrite`, best effort as
-  before. Link's `spec/EndAckLeg.tla` (Kind quic); `TestEndAck*`.
-- Chaining (v0.4.0): on a connection that negotiated `ALPNChain`
-  sessions are `peerlink.ChainSession`s (`Answers()` true) and work with
+  acknowledgement (link's `spec/HopHold.tla`). Link's `spec/EndAckLeg.tla` (Kind quic); `TestEndAck*`.
+- Chaining: sessions are `peerlink.ChainSession`s and work with
   `peerlink.Forward` and `peerlink.Join` as link's do: an open carries
   its `link.Chain` (hops and trace, 17 bytes before the header
   preamble); the accepter's stream starts with its answer (accept with
@@ -206,8 +201,7 @@ What it costs, and when not to use it:
   most 1024 bytes, then FIN); `Abort` resets with its code and hops
   packed in the stream error code (QUIC carries no message), after
   delivering what was written before it where both ends support
-  RESET_STREAM_AT (on in a Node's QUIC config). A dialler offering only
-  `ALPN`, or a v0.3 listener, gets plain sessions (`Answers()` false).
+  RESET_STREAM_AT (on in a Node's QUIC config).
   `TestChainQUIC*` run paths of 2 to 5 links over QUIC, and over QUIC
   and TCP in turn.
 - Datagrams (`Config.Datagrams`, nfltr's datagram services on direct
@@ -272,21 +266,19 @@ quiclink's wire is QUIC (RFC 9000) with TLS 1.3, plus the bytes below;
 every integer is big endian. It is outside link's v1 promise (a module
 of its own, v0); vectors are owed before quiclink v1.
 
-- ALPN: `peerlink-chain-endack` (`ALPNEndAck`,: chaining
-  and end acknowledgements), `peerlink-chain` (`ALPNChain`, since
-  v0.4.0), else `peerlink` (`ALPN`); a listener without `NextProtos`
-  offers all three, in that order.
-- A session is one bidirectional stream, opened by either end. On an
-  `ALPNChain` connection the opener writes the open's chain first:
+- ALPN: `peerlink-chain-endack` (`ALPNEndAck`: chaining and end
+  acknowledgements), the only one; a listener without `NextProtos`
+  offers it.
+- A session is one bidirectional stream, opened by either end. The opener
+  writes the open's chain first:
   hops (1 byte) and trace (16 bytes). Then the preamble: the header's
   length (2 bytes, at most 65535) and the header.
-- The answer (`ALPNChain` only): the accepter's stream starts with
+- The answer: the accepter's stream starts with
   accept, kind 0 (1 byte) and hops (1 byte), or refuse, kind 1 (1 byte),
   hops (1 byte), code (4 bytes), message length (2 bytes) and the
   message (valid UTF-8, at most `link.MaxAbortMsg` bytes), then FIN.
 - Stream error codes: 1 refused (draining, not serving, a bad
-  preamble), 2 reset, 3 closed (the peer reads no more). On an
-  `ALPNChain` connection an abort is `1<<61 | hops<<32 | code` (QUIC
+  preamble), 2 reset, 3 closed (the peer reads no more). An abort is `1<<61 | hops<<32 | code` (QUIC
   carries no message).
 - Control: each end may open one unidirectional stream and write
   single bytes on it: `G` (GOAWAY: open nothing more on this

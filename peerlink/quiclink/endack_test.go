@@ -46,7 +46,7 @@ func endAckPair(t *testing.T, idle time.Duration, tlsB *tls.Config, protos ...st
 	return a, b, acc
 }
 
-var endAckProtos = []string{quiclink.ALPNEndAck, quiclink.ALPNChain, quiclink.ALPN}
+var endAckProtos = []string{quiclink.ALPNEndAck}
 
 // openSent opens a session from a, writes msg and returns it with b's
 // accepted end.
@@ -81,9 +81,6 @@ func closeSync(s *quiclink.Session) chan error {
 func TestEndAckCloseWaitsForFarEnd(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	s, r := openSent(t, a, acc, "tail")
-	if !s.AcksEnds() || !r.AcksEnds() {
-		t.Fatal("ALPNEndAck not negotiated")
-	}
 	start := time.Now()
 	done := closeSync(s)
 	time.Sleep(300 * time.Millisecond) // the far end reads nothing meanwhile
@@ -199,43 +196,6 @@ func TestEndAckResetAfterAckIsClean(t *testing.T) {
 			t.Fatalf("%d: CloseWriteSync: %v", i, err)
 		}
 		_ = s.Close()
-	}
-}
-
-// TestEndAckOldPeer: against a peer without ALPNEndAck (an older
-// dialler, an older listener) the connection negotiates ALPNChain and
-// CloseWriteSync is CloseWrite, as before; no 'R', 'E' or 'A' reaches the
-// older peer's control stream, so its Drain ('G', 'D') still ends clean.
-func TestEndAckOldPeer(t *testing.T) {
-	oldListener := serverTLS("b")
-	oldListener.NextProtos = []string{quiclink.ALPNChain, quiclink.ALPN}
-	for name, tc := range map[string]struct {
-		tlsB   *tls.Config
-		protos []string
-	}{
-		"old dialler":  {nil, []string{quiclink.ALPNChain, quiclink.ALPN}},
-		"old listener": {oldListener, endAckProtos},
-	} {
-		t.Run(name, func(t *testing.T) {
-			a, b, acc := endAckPair(t, 0, tc.tlsB, tc.protos...)
-			s, r := openSent(t, a, acc, "tail")
-			if s.AcksEnds() || r.AcksEnds() || !s.Answers() {
-				t.Fatalf("AcksEnds %v/%v, Answers %v: want ALPNChain", s.AcksEnds(), r.AcksEnds(), s.Answers())
-			}
-			if err := s.CloseWriteSync(); err != nil { // returns once written: nothing read yet
-				t.Fatalf("CloseWriteSync: %v", err)
-			}
-			if b, err := io.ReadAll(r); err != nil || string(b) != "tail" {
-				t.Fatalf("read %q, %v", b, err)
-			}
-			_ = r.Close()
-			_ = s.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if err := b.Drain(ctx); err != nil {
-				t.Fatalf("Drain: %v", err)
-			}
-		})
 	}
 }
 

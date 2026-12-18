@@ -1078,8 +1078,8 @@ mutant aw-read-opener-skips-answer TraceAutoWindow.tla:Read
 dir peerlink/quiclink
 run ^TestMutAutoWindowOpenerReadsAnswerFirst$
 file chain.go
-old \tif s.c.chain && !s.accepter {\n\t\tif err := s.answer(); err != nil {\n\t\t\treturn 0, err\n\t\t}\n\t}\n\tn, err := s.stream.Read(b)
-new \tif s.c.chain && s.accepter {\n\t\tif err := s.answer(); err != nil {\n\t\t\treturn 0, err\n\t\t}\n\t}\n\tn, err := s.stream.Read(b)
+old \tif !s.accepter {\n\t\tif err := s.answer(); err != nil {\n\t\t\treturn 0, err\n\t\t}\n\t}\n\tn, err := s.stream.Read(b)
+new \tif s.accepter {\n\t\tif err := s.answer(); err != nil {\n\t\t\treturn 0, err\n\t\t}\n\t}\n\tn, err := s.stream.Read(b)
 
 # Steps no code of this repository takes: the test's far end or relay
 # (endack_test.go's traceRCEnv, quiclink's TraceMuteForTest), a session's

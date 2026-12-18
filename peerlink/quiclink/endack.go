@@ -20,13 +20,12 @@ import (
 )
 
 // ALPNEndAck is the application protocol of a connection whose sessions
-// answer opens (ALPNChain's) and acknowledge their ends: a session's CloseWriteSync returns nil only once the far
+// answer opens and acknowledge their ends, the one application protocol
+// a Node speaks: a session's CloseWriteSync returns nil only once the far
 // end read every byte and the FIN, through any joins (peerlink.Join
 // holds the end: HoldEndAck, AckEnd), as link's FeatureEndAck (WIRE.md
-// 13). A listener's TLS without NextProtos offers it first; a dialler
-// offers NextProtos{ALPNEndAck, ALPNChain, ALPN}. With an older peer the
-// connection negotiates ALPNChain or ALPN and CloseWriteSync is
-// CloseWrite (best effort, the contract before).
+// 13). A listener's TLS without NextProtos offers it; a dialler
+// offers NextProtos{ALPNEndAck}.
 //
 // On the wire the control stream (Drain's 'G' and 'D') carries, about
 // the stream whose id (an RFC 9000 varint) follows: 'R' the receipt (the
@@ -79,11 +78,8 @@ type endConn struct {
 	wmu  sync.Mutex // one control message at a time
 }
 
-// track registers s (ALPNEndAck); untrack (ended) forgets it.
+// track registers s; untrack (ended) forgets it.
 func (s *Session) track() {
-	if !s.c.endack {
-		return
-	}
 	s.ends.rcv, s.ends.end = make(chan struct{}), make(chan struct{})
 	e := &s.c.ec
 	e.mu.Lock()
@@ -95,9 +91,6 @@ func (s *Session) track() {
 }
 
 func (s *Session) untrack() {
-	if !s.c.endack {
-		return
-	}
 	s.endDone(net.ErrClosed, "") // a wait in flight ends with the session
 	e := &s.c.ec
 	e.mu.Lock()
@@ -124,7 +117,7 @@ func (s *Session) endDone(err error, recv string) (ended bool) {
 // readEOF: Read returned io.EOF, the peer's FIN after every byte: the
 // receipt, and the acknowledgement unless a joint holds it.
 func (s *Session) readEOF() {
-	if !s.c.endack || s.ends.eof.Swap(true) {
+	if s.ends.eof.Swap(true) {
 		return
 	}
 	if s.ends.held.Load() {
@@ -168,7 +161,6 @@ func (s *Session) ackWith(ev string, b byte, more ...byte) {
 // was clean (spec/EndAckLeg.tla RClose's "close").
 func (s *Session) failEnd(ev string) {
 	switch {
-	case !s.c.endack:
 	case ev == "RClose" && !s.reset.Load():
 		s.ackWith(ev, ctlClean, ctlAbort)
 	default:
@@ -221,41 +213,32 @@ func (s *Session) peerStopped() bool {
 func (s *Session) HoldEndAck() { s.ends.held.Store(true) }
 
 // AckEnd acknowledges the peer's end once this side read it (a join's,
-// after its onward peer acknowledged it). Without ALPNEndAck, or before
-// the peer's FIN was read, it sends nothing.
+// after its onward peer acknowledged it). Before the peer's FIN was
+// read it sends nothing.
 func (s *Session) AckEnd() {
-	if s.c.endack && s.ends.eof.Load() {
+	if s.ends.eof.Load() {
 		s.ackWith("REndHeld", ctlEndAck) // a joint's REnd: it read the end, its 'E' held till now
 	}
 }
 
-// AcksEnds reports whether the connection negotiated ALPNEndAck: whether
-// CloseWriteSync waits for the far end.
-func (s *Session) AcksEnds() bool { return s.c.endack }
-
 // CloseWriteSync is CloseWrite, then the wait for the far end's
-// acknowledgement (ALPNEndAck): nil once the far end read every byte and
+// acknowledgement: nil once the far end read every byte and
 // the FIN; link.ErrReset when it failed or closed first; link.ErrConnClosed
 // (wrapping why) once the connection ended without the acknowledgement;
 // link.ErrEndAckIdle, the session reset, once nothing of it was
 // acknowledged (the peer's MAX_STREAM_DATA) for the idle bound (30 s).
-// Without ALPNEndAck it is CloseWrite.
 func (s *Session) CloseWriteSync() error { return s.CloseWriteSyncReceived(nil) }
 
 // CloseWriteSyncReceived is CloseWriteSync that also reports the next
 // hop's receipt ('R'): received runs once the peer read the FIN, before
 // the far end's acknowledgement (link.Session.CloseWriteSyncReceived; a
-// join ends its hold there, spec/HopHold.tla). Without ALPNEndAck it runs
-// once the FIN was written.
+// join ends its hold there, spec/HopHold.tla).
 func (s *Session) CloseWriteSyncReceived(received func()) error {
-	if traceOn && s.c.endack && !s.reset.Load() {
+	if traceOn && !s.reset.Load() {
 		traceEA(s, "SClose", "w", map[bool]string{true: "1", false: "0"}[s.wrote.Load()]) // before the FIN: the peer may read it at once
 	}
-	if err := s.CloseWrite(); err != nil || !s.c.endack {
-		if err == nil && received != nil {
-			received()
-		}
-		if err != nil && s.c.endack && s.peerStopped() {
+	if err := s.CloseWrite(); err != nil {
+		if s.peerStopped() {
 			return link.ErrReset // the far end closed or failed first: no FIN went out (TestEndAckCloseAfterPeerStopFails)
 		}
 		return err
@@ -421,9 +404,6 @@ func (c *conn) control() {
 		case 'D':
 			c.dOnce.Do(func() { close(c.done) })
 		case ctlReceipt, ctlEndAck, ctlAbort:
-			if !c.endack {
-				continue
-			}
 			id, err := quicvarint.Read(r)
 			if err != nil {
 				return

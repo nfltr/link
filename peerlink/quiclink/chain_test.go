@@ -12,7 +12,6 @@ import (
 	"io"
 	"net"
 	"testing"
-	"time"
 
 	"github.com/nfltr/link"
 	"github.com/nfltr/link/peerlink"
@@ -207,33 +206,5 @@ func TestChainQUICAbortCarriesHops(t *testing.T) {
 	var a *link.Abort
 	if len(got) != 100000 || !errors.As(err, &a) || a.Code != link.CodeApp+6 || a.Hops != 2 {
 		t.Fatalf("%d bytes, %v", len(got), err)
-	}
-}
-
-// TestChainQUICOldPeer: a dialler offering only ALPN (quiclink v0.3)
-// gets sessions that do not answer; Answered says so.
-func TestChainQUICOldPeer(t *testing.T) {
-	pc := listenUDP(t)
-	b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: link.LivenessFast})
-	a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", pc.LocalAddr().String(), quiclink.ALPN), Liveness: link.LivenessFast})
-	go func() { _ = b.Serve(farEcho) }()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = a.Drain(ctx)
-		_ = b.Drain(ctx)
-	})
-	s, err := a.Open(context.Background(), "b", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cs := s.(peerlink.ChainSession)
-	if cs.Answers() || !errors.Is(cs.Answered(context.Background()), link.ErrNoAnswers) {
-		t.Fatal("answers without ALPNChain")
-	}
-	_, _ = s.Write([]byte("hi"))
-	_ = s.CloseWrite()
-	if b, err := io.ReadAll(s); err != nil || string(b) != "hi" {
-		t.Fatalf("%q %v", b, err)
 	}
 }

@@ -24,7 +24,7 @@ name that matches nothing).
 | `FuzzPreamble` (quiclink) | a QUIC session stream's header preamble |
 | `FuzzForward` | a `Forward` hop (`FeatureChain`) on arbitrary frames, its Route opening to an echo: no leak of onward sessions |
 | `FuzzSessionAPI` | one session's API from several goroutines at once (Read with its deadline toggled, WriteTo, Write), against the bytes the peer sent and the end it chose: each byte once, in order, all of them, one end (192 k inputs in 90 s on the Mac, clean) |
-| `FuzzAnswer` (quiclink) | an ALPNChain accepter's answer (accept or refusal) |
+| `FuzzAnswer` (quiclink) | an accepter's answer (accept or refusal) |
 | `FuzzReadFrame` (pathswitch) | a direct path's frames (`readFrame`): DATA and token bounds, and what the sender writes reads back the same |
 | `FuzzPathswitch` (pathswitch) | a session over relay and direct legs under a fault schedule (moves, deaths, cuts at a byte, stalls, slow legs, the fake clock run, stream resets, a carrier lost mid-Move, rebind, network change, Abort, a replayed OPEN, a lost server): each direction whole and in order with both Closes nil, or (where the schedule may end the session) a prefix and an error and both Closes non-nil; never a hang on the bubble's clock; the window never overrun. `make fuzz-pathswitch` (FUZZTIME, default 10m) |
 

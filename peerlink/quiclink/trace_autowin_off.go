@@ -19,4 +19,4 @@ func autoWinTracer(uint64, uint64) func(context.Context, bool, quic.ConnectionID
 
 func traceAWRead(*quic.Conn, *quic.Stream, int) {}
 
-func preambleLen(bool, []byte) int { return 0 }
+func preambleLen([]byte) int { return 0 }

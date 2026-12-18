@@ -1,0 +1,4 @@
+Incompatible changes:
+- (*Session).AcksEnds: removed
+- ALPN: removed
+- ALPNChain: removed

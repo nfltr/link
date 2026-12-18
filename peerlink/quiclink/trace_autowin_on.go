@@ -159,9 +159,4 @@ func awWrite(f *os.File, m map[string]any) {
 }
 
 // preambleLen: the bytes acceptStream read for a header h.
-func preambleLen(chain bool, h []byte) int {
-	if chain {
-		return 17 + 2 + len(h)
-	}
-	return 2 + len(h)
-}
+func preambleLen(h []byte) int { return 17 + 2 + len(h) }

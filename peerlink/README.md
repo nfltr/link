@@ -165,7 +165,7 @@ accept function that makes a Link a hop (your `Route` opens the next
 leg, on any Link), `peerlink.Join(a, b)` splices any two conns (a
 session and the TCP connection to its target, say), and
 `peerlink.ChainSession` (an optional interface: a Node's sessions over
-link v0.10.0, quiclink v0.4.0's over `ALPNChain`) answers opens and
+link v0.10.0, quiclink's) answers opens and
 carries typed aborts (`*link.Abort`: code, message, which hop). The
 suite's `Chain*` cases run a path of two Pairs through a Forward hop
 and check the typed outcomes where the
