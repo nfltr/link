@@ -31,9 +31,9 @@ protected by link itself: that is the stream's job.
 | 14 | 4 | max_sessions | how many sessions the listener may have open toward the dialer at once |
 | 18 | 4 | interval_ms | liveness interval, milliseconds |
 | 22 | 4 | timeout_ms | liveness timeout, milliseconds |
-| 26 | 1 | auth_method | 0 none (`MethodNone`), 1 a bearer token the listener issued (`MethodToken`), 2 a name the dialer claims (`MethodName`), 3-127 reserved, 128-255 the application's |
+| 26 | 1 | auth_method | 0 none (`MethodNone`), 1 a bearer token the listener issued (`MethodToken`), 2 a name the dialer claims (`MethodName`), 3-127 reserved, 128-255 the application's (section 14) |
 | 27 | 2 | auth_len | length of auth, at most 4096 |
-| 29 | auth_len | auth | the credential, opaque to link |
+| 29 | auth_len | auth | the credential, opaque to link; a larger one travels after the hello (section 14) |
 
 A hello is at most 29 + 4096 = 4125 bytes. The magic lets a listener share
 a port with TLS or HTTP/2 (`IsHello`): an HTTP/2 connection starts `PRI `.
@@ -95,7 +95,7 @@ ends the connection (`ErrFrame`, `ErrCredit` or `ErrFull`).
 
 | type | name | body | rules |
 |---:|---|---|---|
-| 0 | data | sid, payload | sid_len at most length - 1; the payload may be empty; at most 2^20 per frame (senders split) |
+| 0 | data | sid, payload | sid_len at most length - 1; the payload may be empty; at most 2^20 per frame (senders split), more is `ErrFrame` whatever the window |
 | 1 | message | opaque bytes | never empty; reserved since v0.13.0: link sends none and a receiver drops it (link v0.12 and older sent it for callers that drove a `Conn` themselves) |
 | 2 | window | sid, increment(4) | body exactly 5 + sid_len |
 | 3 | open | | retired: a protocol error (chain-open replaces it, section 12) |
@@ -300,16 +300,24 @@ objects:
 - A valid vector has its fields in `hello`, `reply` or `frame` (byte
   fields in hex): they encode to `hex`, and `hex` decodes to them.
 - An invalid vector has `invalid`: the error a decoder refuses `hex` with
-  (`ErrFrame`, `ErrCredit`, `ErrVersion`, `ErrHandshake`, or `error` for
-  any).
+  (`ErrFrame`, `ErrCredit`, `ErrFull`, `ErrVersion`, `ErrHandshake`, or
+  `error` for any).
 - Frame vectors are decoded on a connection where session `01` is open
-  with its full credit, the listener's window 262144, and every byte of
-  `hex` must be consumed. Window frames are decoded after the session
-  sent `increment` bytes. A vector with `"chain": true` is decoded on a
-  connection where the decoder opened session `01` (no answer yet); its frame fields are `hops`,
-  `trace`, `kind` (`refuse` or `reset`), `abort_code` and `msg`. An
-  invalid vector's `hex` may hold two frames when the second is what the
-  first makes invalid (a second accept).
+  with its full credit, the listener's window 262144 and its
+  max_sessions 16 (`window` names another window), and every byte of
+  `hex` must be consumed. Window
+  frames are decoded after the session sent `increment` bytes (at most
+  262144). A vector with `"chain": true` is decoded on a
+  connection where the decoder opened session `01` (no answer yet); its
+  frame fields are `hops`, `trace`, `kind` (`refuse` or `reset`),
+  `abort_code` and `msg`. With `"grow": true` the decoder's windows grow
+  (a window frame of increment 0 is a BLOCKED, which doubles session
+  `01`'s window); `"endack": true` marks an end's acknowledgement (frame
+  type `endack`). `unread` and
+  `read` are bytes of session `01` the decoder received before the frame
+  that its application has not read, and has read. An invalid vector's
+  `hex` may hold several frames when the last is what the ones before it
+  make invalid (a second accept, a 17th open).
 
 An implementation in another language can run the same vectors.
 
@@ -385,3 +393,39 @@ ReadTruth).
 Prior art: SSH's channel close is answered by the peer's close (RFC 4254
 section 5.3); here the answer travels hop by hop as Chaining's accept does.
 
+
+## 14. Reserved for the layers above
+
+link carries what the program above it puts in these fields and never
+interprets it; a future link version keeps them as they are:
+
+| what | the application's | link's |
+|---|---|---|
+| hello auth_method (section 2) | 128-255 | 0-2; 3-127 reserved |
+| hello auth | every byte: link passes method and auth to `Authenticator.Verify` unread | its length (at most 4096) |
+| open and chain-open header (sections 4, 12) | every byte | its length (at most 65536) |
+| session data | every byte | framing and credit |
+| abort code (section 12) | 1024 and up (`CodeApp`) | 0-1023 |
+| session ids (section 5) | ids that begin with `_`: link never picks one | uvarint ids |
+
+Everything else is link's: feature bits 4-31, frame types 12-255,
+close codes 3-255, goaway reason codes 9-255, and versions above 2.
+A program that needs more of the wire than this table gives it carries
+it inside a session.
+
+**Authentication is opaque.** link checks no credential itself: the
+`Authenticator` the program configures does (`Config.Auth`), and the
+stream under link protects the hello (section 1). A hello that passes
+section 2's checks is bound or refused on its answer alone (status 0
+or 1).
+
+**Credentials larger than the hello.** The hello's auth is at most
+4096 bytes (`MaxAuth`), so that a listener reads a bounded hello before
+it knows who is dialling. A dialer whose `Authenticator` returns more
+fails before it writes a byte (`TestClientRefusesAuthPastMaxAuth`). A
+larger credential (a capability token, a certificate chain) travels
+after the hello: the hello carries a short reference to it or nothing,
+and the layer above sends the credential in a session once the
+connection is bound (as its header or its first bytes) and checks it
+before it serves that session. That exchange is the layer above's
+protocol, not link's.
