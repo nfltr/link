@@ -24,6 +24,7 @@ import (
 // one end acknowledgement trace (spec/TraceEndAckLeg.tla) also when a
 // proxy between them gives each other addresses (the chain fault tests'
 // legs): a file of one end's lines is no behaviour of the leg.
+// serial: sets the environment
 func TestEndAckTraceOneFileThroughAProxy(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LINKTRACE_ENDACK", dir)
@@ -65,6 +66,7 @@ func TestEndAckTraceOneFileThroughAProxy(t *testing.T) {
 // returned the cut's error, and "SRecv eack" before "Cut" "SRet err" is
 // no behaviour of spec/EndAckLeg.tla (TestChainMiddleHopFaultsMixed's
 // rejected trace, spec/traces/endackleg-eack-then-cut.ndjson).
+// serial: sets the environment
 func TestEndAckTraceNoAnswerAfterTheCut(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LINKTRACE_ENDACK", dir)

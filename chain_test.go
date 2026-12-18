@@ -635,6 +635,7 @@ func TestChainAnswerTimeout(t *testing.T) {
 // TestChainProperty: random paths of 1 to 5 links, random transports,
 // one random fault each; bytes intact, the origin's typed outcome, no
 // leak (sessions, goroutines).
+// serial: counts the process's goroutines
 func TestChainProperty(t *testing.T) {
 	runs := 40
 	if testing.Short() {
@@ -710,6 +711,7 @@ func TestChainProperty(t *testing.T) {
 
 // TestChainIdleCost: joined sessions hold no goroutine while idle; heap
 // per joined session through one Forward hop is logged.
+// serial: forces a process-wide GC
 func TestChainIdleCost(t *testing.T) {
 	r := newChainRig(t, rigOpts{n: 2}, farEcho)
 	const k = 200
@@ -748,6 +750,8 @@ func TestChainIdleCost(t *testing.T) {
 // TestAbortMsgClipped: Refuse and Abort cut a message to MaxAbortMsg bytes
 // at a UTF-8 boundary, and invalid UTF-8 becomes U+FFFD.
 func TestAbortMsgClipped(t *testing.T) {
+	t.Parallel()
+
 	long := string(bytes.Repeat([]byte("é"), 600)) // 1200 bytes
 	if got := clipMsg(long); len(got) != 1024 || got != long[:1024] {
 		t.Fatalf("len %d", len(got))

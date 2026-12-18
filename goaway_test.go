@@ -64,6 +64,8 @@ func TestDrainSendsDrain(t *testing.T) {
 // section 9): an old peer's (no mark) is unknown with its text, an
 // unknown code is unknown, never an error, and text is valid UTF-8.
 func TestGoAwayReasonField(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name string
 		b    []byte
@@ -94,6 +96,8 @@ func TestGoAwayReasonField(t *testing.T) {
 // boundary, and the whole field stays within MaxReason (what link v0.14
 // and older accept: an old peer reads a new GOAWAY as before).
 func TestGoAwayTextBound(t *testing.T) {
+	t.Parallel()
+
 	b := goAwayBody(0, GoAwayMove, strings.Repeat("é", MaxGoAwayText))
 	text := b[6:]
 	if len(text) > MaxGoAwayText || len(text) < MaxGoAwayText-1 || !utf8.Valid(text) {

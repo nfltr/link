@@ -92,6 +92,8 @@ func TestFramesRoundTrip(t *testing.T) {
 // TestDataFrameIsRaw pins the data frame's encoding: header, session id,
 // payload as sent.
 func TestDataFrameIsRaw(t *testing.T) {
+	t.Parallel()
+
 	var buf bytes.Buffer
 	c := newTestConn(bufConn{w: &buf}, testWindow, testWindow)
 	if err := c.sendDataFrame("12", []byte("abc")); err != nil {
@@ -105,6 +107,8 @@ func TestDataFrameIsRaw(t *testing.T) {
 }
 
 func TestSendRefusesWhatTheFormatCannotCarry(t *testing.T) {
+	t.Parallel()
+
 	c := newTestConn(bufConn{w: io.Discard}, testWindow, testWindow)
 	if c.sendMsg(nil) == nil {
 		t.Fatal("empty message sent")
@@ -301,6 +305,8 @@ func TestCreditReturnedDataIsAcceptedAgain(t *testing.T) {
 // checked with the OPEN buffered under one lock. Rounds, as the window
 // between check and count was a few instructions wide.
 func TestSendOpenHoldsThePeersMaxSessions(t *testing.T) {
+	t.Parallel()
+
 	for round := range 500 {
 		a, b := net.Pipe()
 		c := newConnV2(a, Config{Window: testWindow, MaxSessions: DefaultMaxSessions}, testWindow, 2, false)

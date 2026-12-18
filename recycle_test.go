@@ -16,6 +16,7 @@ import (
 // (WindowMax = Window): a grown one (FeatureGrow) holds up to WindowMax
 // received, which a cold pool (a GC before the test) allocates anyway: on a
 // loaded machine 4.5 MiB, red.
+// serial: sets the GC percent
 func TestWriteToRecyclesReceivedBuffers(t *testing.T) {
 	if raceEnabled {
 		t.Skip("sync.Pool drops items at random under -race")

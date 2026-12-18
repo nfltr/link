@@ -128,6 +128,7 @@ func peerConnsPath(t *testing.T, row string, p int) pathLink {
 // moveParallel writes size bytes on each of p sessions a opens to b and
 // returns the bytes b read, the time until the last session ended (or
 // capD), and whether every byte arrived.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func moveParallel(pl pathLink, p int, size int64, capD time.Duration) (int64, time.Duration, bool) {
 	var got atomic.Int64
 	var ended sync.WaitGroup

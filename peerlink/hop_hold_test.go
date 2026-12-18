@@ -180,6 +180,8 @@ func wait(t *testing.T, ch chan error, what string) error {
 // spec/TraceHopHold.tla's steps, and Lost, which is none (nothing fails in
 // HopHold.tla: a trace with it is rejected).
 func TestHopHoldTraceEventsMapped(t *testing.T) {
+	t.Parallel()
+
 	read := func(f string) string {
 		b, err := os.ReadFile(f)
 		if err != nil {

@@ -92,6 +92,8 @@ func growPair(t *testing.T, w, max int) (cl, sv *Conn) {
 
 // The window stays on a stream that knows no round trip (a relayed one).
 func TestWindowFixedWithoutRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	a, b := latePair(10 * time.Millisecond)
 	cfg := Config{Window: 64 << 10, MaxWindow: 1 << 20, Detach: 5 * time.Second}
 	sv, cl := Server(noRTT{b}, "relay", cfg), Client(noRTT{a}, "relay", cfg)
@@ -114,6 +116,8 @@ func (s noRTT) MinRTT() {}
 // WitnessGrown: a reader that keeps up on a path whose round trip holds
 // more than the window: the window grows to MaxWindow (spec TakeAck).
 func TestWindowGrowsWithTheReader(t *testing.T) {
+	t.Parallel()
+
 	const w, max = 64 << 10, 1 << 20
 	cl, sv := growPair(t, w, max)
 	data := payload(8<<20, 11)
@@ -133,6 +137,8 @@ func TestWindowGrowsWithTheReader(t *testing.T) {
 // BufferBound, WindowBound traced (make spec-traces): a window of 64
 // bytes growing to 256 over a 20 ms path, every byte a trace line.
 func TestWindowGrowsTraced(t *testing.T) {
+	t.Parallel()
+
 	cl, sv := growPair(t, 64, 256)
 	tracePair(t.Name(), cl, sv)
 	t.Cleanup(func() { traceEnd(cl) }) // the trace ends with the test

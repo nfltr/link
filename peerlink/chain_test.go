@@ -148,6 +148,8 @@ func (c sizeConn) Write(p []byte) (int, error) {
 // read fills one data frame. io.Copy's 32 KiB took twice the frames and
 // cost nfltr-relay's replica link a tenth of its upload throughput.
 func TestJoinCopiesInChunks(t *testing.T) {
+	t.Parallel()
+
 	src, srcPeer := net.Pipe()
 	dst, dstPeer := net.Pipe()
 	sizes := make(chan int, 64)
@@ -201,6 +203,8 @@ func (c lostConn) Close() error {
 // peer, drain deadline), and a clean close upstream truncated the
 // session (TestChainMiddleHopFaultsMixed in quiclink).
 func TestJoinWriteToLostConnAborts(t *testing.T) {
+	t.Parallel()
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -284,6 +288,8 @@ func (s *endedSession) CloseWrite() error { return nil }
 // never closed (nfltr-relay's replica link, a replica's accepted
 // session whose opener gave up while the agent was looked up).
 func TestForwardReleasesAnEndedSessionWhenItsRouteFails(t *testing.T) {
+	t.Parallel()
+
 	a, b := net.Pipe()
 	defer b.Close()
 	in := &endedSession{Conn: a, released: make(chan struct{})}
@@ -320,6 +326,8 @@ func (o hopEnds) Hop(e link.HopEvent) {
 // bytes it never sees) reports as the session's first byte; zero when
 // none crossed.
 func TestForwardReportsFirstOut(t *testing.T) {
+	t.Parallel()
+
 	for _, reply := range []bool{true, false} {
 		in, origin := net.Pipe()
 		out, far := net.Pipe()

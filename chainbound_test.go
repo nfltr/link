@@ -14,6 +14,8 @@ import (
 // holds at most 7.5 MiB (chainbound.InFlight), and a hop's batch is the
 // write batch.
 func TestChainBoundDefaults(t *testing.T) {
+	t.Parallel()
+
 	if chainbound.Batch != writeBuf {
 		t.Fatalf("chainbound.Batch %d, the write batch is %d", chainbound.Batch, writeBuf)
 	}

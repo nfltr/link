@@ -77,6 +77,7 @@ func TestReadWriteToCountsTheTail(t *testing.T) {
 // TraceSessionRead.tla:WRel — WriteTo releases the tail's slice to its
 // pool once written. GOMAXPROCS 1 and no GC: the pool hands back what was
 // put in it.
+// serial: sets GOMAXPROCS
 func TestReadWriteToReleasesTheTail(t *testing.T) {
 	if raceEnabled {
 		t.Skip("sync.Pool drops items at random under -race")

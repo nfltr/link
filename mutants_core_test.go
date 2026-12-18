@@ -149,6 +149,7 @@ func TestPongCoalescesOnlyAsTheLastFrame(t *testing.T) {
 // TestLiveStartsWithNoPingWaiting: TraceLive.tla:Live — keepAlive starts
 // with no ping waiting for its answer (pingAt -1): its first fire finds
 // none (mutant live-starts-pinged).
+// serial: sets the package variable testHookLiveFire
 func TestLiveStartsWithNoPingWaiting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, b := net.Pipe()
@@ -228,6 +229,8 @@ func TestOpenRefusedForgetsItsCredit(t *testing.T) {
 // wmu: an OPEN at the peer's max sessions that comes next is not refused
 // for it (mutant close-keeps-credit).
 func TestCloseForgetsItsCreditAtOnce(t *testing.T) {
+	t.Parallel()
+
 	for _, reset := range []bool{false, true} {
 		a, b := net.Pipe()
 		c := newTestConn(a, testWindow, testWindow)
@@ -258,6 +261,8 @@ func TestCloseForgetsItsCreditAtOnce(t *testing.T) {
 // OPEN was buffered but failed to go out drops its session, and with it
 // the session's credit: nothing else forgets it (mutant drop-keeps-credit).
 func TestOpenFailingToFlushDropsItsCredit(t *testing.T) {
+	t.Parallel()
+
 	a, b := net.Pipe()
 	c := newTestConn(a, testWindow, testWindow)
 	defer func() { _ = c.Close() }()
@@ -327,6 +332,7 @@ func bubbleMuxes(t *testing.T, hold <-chan struct{}) (dm, lm *Mux, gate *gatePip
 // fails each open session with ErrDrainDeadline before its ABORT ends the
 // session's credit: a write the end of its credit wakes reads that, never
 // a plain closed pipe (mutant cut-keeps-sessions).
+// serial: sets the package variable testHookAbortForgot
 func TestCutFailsSessionsBeforeTheirAbort(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hold := make(chan struct{})
@@ -338,7 +344,7 @@ func TestCutFailsSessionsBeforeTheirAbort(t *testing.T) {
 		s := <-accepted
 		var aborts int
 		var failed []error
-		testHookAbortForgot = func() { // the ABORT's credit just forgotten, under wmu
+		abortForgot := func() { // the ABORT's credit just forgotten, under wmu
 			aborts++
 			if e := s.err.Load(); e != nil {
 				failed = append(failed, *e)
@@ -346,13 +352,14 @@ func TestCutFailsSessionsBeforeTheirAbort(t *testing.T) {
 				failed = append(failed, nil)
 			}
 		}
-		defer func() { testHookAbortForgot = nil }()
+		testHookAbortForgot.Store(&abortForgot)
+		defer func() { testHookAbortForgot.Store(nil) }()
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		if err := lm.Drain(ctx); !errors.Is(err, context.Canceled) {
 			t.Fatalf("Drain past its ctx's end: %v, want context.Canceled", err)
 		}
-		testHookAbortForgot = nil
+		testHookAbortForgot.Store(nil)
 		if aborts != 1 {
 			t.Fatalf("Trace.tla:Cut: %d ABORTs sent, want the open session's one", aborts)
 		}
@@ -366,6 +373,7 @@ func TestCutFailsSessionsBeforeTheirAbort(t *testing.T) {
 // cuts once: the cut that comes second (the drain's timer and Drain's
 // ctx) sends no ABORT of its own and returns only once the first one
 // ended (its ABORTs written, the connection closed).
+// serial: sets the package variable testHookAbortForgot
 func TestSecondCutWaitsForTheFirst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hold := make(chan struct{})
@@ -380,8 +388,9 @@ func TestSecondCutWaitsForTheFirst(t *testing.T) {
 		}
 		synctest.Wait()
 		var aborts atomic.Int32
-		testHookAbortForgot = func() { aborts.Add(1) }
-		defer func() { testHookAbortForgot = nil }()
+		abortForgot := func() { aborts.Add(1) }
+		testHookAbortForgot.Store(&abortForgot)
+		defer func() { testHookAbortForgot.Store(nil) }()
 		gate.armed.Store(true) // the first cut's ABORT is held in its write
 		first, second := make(chan struct{}), make(chan struct{})
 		go func() { lm.cut(); close(first) }()

@@ -44,6 +44,8 @@ func recorderEvents(t *testing.T) map[string]bool {
 }
 
 func TestSpecTraceEventsMapped(t *testing.T) {
+	t.Parallel()
+
 	code := recorderEvents(t)
 	spec := map[string]bool{}
 	for _, f := range []string{"spec/Trace.tla", "spec/TraceLive.tla"} {
@@ -233,6 +235,8 @@ func readmeWriters(t *testing.T) map[string][]string {
 }
 
 func TestSpecWritesMapped(t *testing.T) {
+	t.Parallel()
+
 	got := writes(t)
 	if os.Getenv("SPEC_MAP_DUMP") != "" {
 		var keys []string
@@ -260,6 +264,8 @@ func TestSpecWritesMapped(t *testing.T) {
 // traceRCEnv) is a step of spec/TraceRelayedClose.tla, and each of its
 // steps has a hook point.
 func TestRelayedCloseTraceEventsMapped(t *testing.T) {
+	t.Parallel()
+
 	code := map[string]bool{}
 	lit := regexp.MustCompile(`traceRC\([^;\n]*?"(?:A|Jin|Jout|C)", "([A-Za-z0-9]+)"|traceRCEnv\("([A-Za-z0-9]+)"\)`)
 	for _, f := range append(packageFiles(t), "trace_relayed_on.go", "endack_test.go") {

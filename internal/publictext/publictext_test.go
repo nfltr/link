@@ -69,6 +69,8 @@ func scan(text string, tracked func(string) bool) []string {
 
 // TestPublicText scans every tracked file outside vendor/.
 func TestPublicText(t *testing.T) {
+	t.Parallel()
+
 	top, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
 	if err != nil {
 		t.Skip("not in a git checkout")
@@ -110,6 +112,8 @@ func TestPublicText(t *testing.T) {
 // TestScanCatchesEachClass plants one row per class; rows are built by
 // concatenation so this file does not match itself.
 func TestScanCatchesEachClass(t *testing.T) {
+	t.Parallel()
+
 	none := func(string) bool { return false }
 	for _, row := range []string{
 		"// (lan" + "e ABC)",

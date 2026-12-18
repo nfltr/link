@@ -18,6 +18,7 @@ import (
 // each window update (MAX_STREAM_DATA) its peer sends as the peer's reader
 // takes what this side wrote, after this side's Writes returned; a later
 // OnGrant replaces it, and nil removes it.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestSessionOnGrant(t *testing.T) {
 	const window, half, slack = 128 << 10, 64 << 10, 1 << 10 // slack: the session's preamble
 	// The accept side reads half a window, a quarter at a time.

@@ -8,6 +8,8 @@ import "testing"
 // TraceSessionRead.tla:Pop — a pop takes its slice's bytes off the
 // queue's size: a full queue that was popped empty takes a push again.
 func TestQueuePopFreesItsBytes(t *testing.T) {
+	t.Parallel()
+
 	q := New(2)
 	if !q.Push([]byte("ab")) { // full
 		t.Fatal("Push under the limit failed")

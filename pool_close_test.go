@@ -17,6 +17,7 @@ import (
 // with no error, on a connection already going down. Open must fail
 // net.ErrClosed as every Open after Close does (Pool's doc: Open fails
 // from then on), never hand back a session that dies at its first use.
+// serial: sets the package variable testHookOpenChecked
 func TestPoolOpenRacingCloseFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := mustPool(t, PoolConfig{Link: v2cfg, Min: 1, Dial: func(context.Context) (net.Conn, error) { return peerDial(false) }})

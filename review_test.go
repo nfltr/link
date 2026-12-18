@@ -176,6 +176,7 @@ func TestOpenParkedPastPeerGoAwayIsNotSent(t *testing.T) {
 // OPEN goes after it. The code before forgot the session before it took
 // wmu: the OPEN went first, past the peer's max, and the peer ended the
 // connection (ErrFull).
+// serial: sets the package variable testHookAbortForgot
 func TestAbortAtMaxSessionsRacingOpenKeepsTheConnection(t *testing.T) {
 	lcfg := v2cfg
 	lcfg.MaxSessions = 1
@@ -186,7 +187,7 @@ func TestAbortAtMaxSessionsRacingOpenKeepsTheConnection(t *testing.T) {
 	}
 	opened := make(chan error, 1)
 	var sb *Session
-	testHookAbortForgot = func() {
+	abortForgot := func() {
 		go func() {
 			var err error
 			sb, err = dm.Open(context.Background(), []byte("b"))
@@ -195,9 +196,10 @@ func TestAbortAtMaxSessionsRacingOpenKeepsTheConnection(t *testing.T) {
 		// The Open either buffered its OPEN (the code before) or waits for wmu.
 		waitStack(t, "link.(*Conn).sendOpen", "sync.(*Mutex).Lock", opened)
 	}
-	t.Cleanup(func() { testHookAbortForgot = nil })
+	testHookAbortForgot.Store(&abortForgot)
+	t.Cleanup(func() { testHookAbortForgot.Store(nil) })
 	_ = s.AbortWith(&Abort{Code: 1, Msg: "gone"})
-	testHookAbortForgot = nil
+	testHookAbortForgot.Store(nil)
 	if err := <-opened; err != nil {
 		t.Fatalf("Open after the Abort: %v", err)
 	}
@@ -338,6 +340,8 @@ func TestCloseWriteReportsAFailedFIN(t *testing.T) {
 // F8: a peer's window update past the peer's window, counting the credit
 // of a Write between its acquire and its frame, is ErrCredit.
 func TestGrantCountsCreditInAWrite(t *testing.T) {
+	t.Parallel()
+
 	cr := NewCredit(testWindow, testWindow, func(string, int) {})
 	cr.open("1", byUs)
 	if ok, _ := cr.acquire("1", MaxChunk, nil, nil, true, writeStep{}); !ok {
@@ -385,6 +389,7 @@ func TestSendOpenAfterCreditOpen(t *testing.T) {
 // once, which a receiver still counting the old one refused with ErrFull
 // (the connection's end). The code before forgot it in Mux.drop, after the
 // CLOSE (spec/Link.tla CloseWriteSend, mutant drop-forgets-late).
+// serial: sets the package variable testHookCloseWriteSent
 func TestCloseWriteEndingBothHalvesFreesItsSessionAtOnce(t *testing.T) {
 	lcfg := v2cfg
 	lcfg.MaxSessions = 1

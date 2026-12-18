@@ -99,6 +99,7 @@ func benchBulkCPU(b *testing.B, tr string, sessions int, rate float64) {
 	}
 }
 
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func runBulkCPU(b *testing.B, l pathLink, sessions int, rate float64) {
 	var got atomic.Int64
 	var done sync.WaitGroup

@@ -36,6 +36,8 @@ func prefix(a, b []byte) int {
 
 // InOrder: bytes arrive once each, in order, relayed only.
 func TestInOrderRelayed(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64, true)
 	a, b := payload(600, 1), payload(500, 2)
 	gs, gc, es, ec := h.transfer(a, b, 50, nil)
@@ -49,6 +51,8 @@ func TestInOrderRelayed(t *testing.T) {
 // InOrder across moves both ways: a punch that fails, then relayed,
 // direct, relayed, direct.
 func TestInOrderAcrossMoves(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64, true)
 	a, b := payload(800, 3), payload(800, 4)
 	gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
@@ -98,6 +102,8 @@ func TestNoLossDirectDies(t *testing.T) {
 // session is direct: it falls back to the relay, the client re-punches the
 // new address and moves back, every byte once in order.
 func TestDirectAgainAfterRebind(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64, true)
 	a, b := payload(800, 11), payload(800, 12)
 	gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
@@ -170,6 +176,8 @@ func TestNetChangeTimers(t *testing.T) {
 // AllDelivered: the relay dies while the session is direct (the session
 // stays); later the relayed path is back and the direct one dies.
 func TestAllDeliveredRelayRestart(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64, true)
 	a, b := payload(600, 7), payload(600, 8)
 	gs, gc, es, ec := h.transfer(a, b, 20, func(i int) {
@@ -288,6 +296,8 @@ func TestResetReachesFromServer(t *testing.T) {
 // an OPEN replayed with an epoch not newer than the session's is refused
 // and the session goes on.
 func TestStaleEpochRefused(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64, false)
 	h.directUp()
 	h.move("direct")
@@ -309,6 +319,8 @@ func TestStaleEpochRefused(t *testing.T) {
 // A server that lost the session refuses the client's stream: the client
 // is reset, not stuck.
 func TestRefusedOpenResetsTheClient(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64, true)
 	h.lose()
 	h.die("relay")
@@ -425,6 +437,8 @@ func (s *countStream) Write(b []byte) (int, error) { s.writes.Add(1); return s.m
 // once goes out in a few stream Writes, not one per 16 KiB frame (64
 // before).
 func TestWriterBatchesFrames(t *testing.T) {
+	t.Parallel()
+
 	a, b := memPair()
 	cs := &countStream{memStream: a}
 	c, s := Client(cs, "relay", Config{}), Server(b, "relay", Config{})
@@ -450,6 +464,8 @@ func TestWriterBatchesFrames(t *testing.T) {
 // WaitAcked of them runs out; once the server read them it returns true,
 // and a Move after it reaches a server that took them on the old stream.
 func TestWaitAckedThenMove(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64, true)
 	h.stall("relay")
 	proof := []byte("hello")
@@ -517,6 +533,8 @@ func TestCurrent(t *testing.T) {
 // the client saw only a dead stream and opened another, which was refused
 // the same way (TestRefusedOpenResetsTheClient's trace: 1230 OPENs).
 func TestRefusedOpenEndsAtTheFirstStream(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64, true)
 	h.lose()
 	h.die("relay")

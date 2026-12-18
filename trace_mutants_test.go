@@ -51,6 +51,7 @@ var traceCheckers = map[string]traceChecker{
 	"awtrace": {"LINKTRACE_AUTOWIN", "*.ndjson", []string{"-"}},
 }
 
+// serial: sets the package variable codeEnv
 func TestTraceMutants(t *testing.T) {
 	if os.Getenv("TRACE_MUTANTS") == "" {
 		t.Skip("TRACE_MUTANTS=1 runs each trace mutant's tests and checks their traces (make spec-trace-mutants)")

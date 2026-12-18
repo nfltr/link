@@ -34,6 +34,7 @@ func traceSmallFrames(t *testing.T, n uint64) {
 // client's ACK of the server's END went out untraced and the server's
 // TakeAck of it was traced: spec-traces rejected TestWaitAckedThenMove's
 // a2c (a TakeAck of an ACK never sent).
+// serial: sets the environment
 func TestTraceEndsAtOnce(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LINKTRACE", dir)

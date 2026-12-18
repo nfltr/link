@@ -21,6 +21,8 @@ import (
 // spec-traces rejection of 2026-11-17, a keepAlive Fire with another
 // connection's state).
 func TestTraceFileNamesTheConnection(t *testing.T) {
+	t.Parallel()
+
 	a := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 57564}
 	l1 := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40001}
 	l2 := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40002}
@@ -37,6 +39,7 @@ func TestTraceFileNamesTheConnection(t *testing.T) {
 // every pipe's ends named the file by the addresses "pipe" and "pipe",
 // one pipe-pipe file held every pipe connection of a test, and
 // spec-traces rejected it (ExampleForward, the Pool's tests).
+// serial: sets the environment
 func TestTraceFileNamesEachPipe(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LINKTRACE", dir)
@@ -68,6 +71,7 @@ func TestTraceFileNamesEachPipe(t *testing.T) {
 // Before, each side wrote a file of its own, half a trace, which
 // Trace.tla rejects (TestDeadPeerWorstCaseIdle, peerlink's
 // TestConformance).
+// serial: sets the environment
 func TestTraceFileThroughARelay(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LINKTRACE", dir)
@@ -85,6 +89,7 @@ func TestTraceFileThroughARelay(t *testing.T) {
 // addresses (a test's recorded bytes) is not traced in LINKTRACE's
 // or LINKTRACE_GROW directory, whose file names are the two addresses;
 // before, traceUp and traceGrowUp panicked on the nil address.
+// serial: sets the environment
 func TestTraceUpWithoutAddresses(t *testing.T) {
 	t.Setenv("LINKTRACE", t.TempDir())
 	t.Setenv("LINKTRACE_GROW", t.TempDir())
@@ -100,6 +105,7 @@ func TestTraceUpWithoutAddresses(t *testing.T) {
 // may open files (TestPoolMaxHoldsUnderConcurrentOpens: a read trace per
 // session) is traced whole; before, the recorder kept every trace file
 // open and failed with too many open files.
+// serial: sets the package variable traceFiles
 func TestTraceKeepsFewFilesOpen(t *testing.T) {
 	dir := t.TempDir()
 	for i := range 3 * traceMaxOpen {
@@ -122,6 +128,7 @@ func TestTraceKeepsFewFilesOpen(t *testing.T) {
 // goroutine wrote it whenever it first ran: once after the test had
 // closed both Conns and removed its LINKTRACE directory, and the
 // recorder's open panicked (make ci, TestTraceFileThroughARelay).
+// serial: sets the environment
 func TestTraceLiveLoggedByUp(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LINKTRACE", dir)

@@ -13,6 +13,8 @@ import (
 // positions of a plain slice, and the ring's array stays within its
 // bound (max) whenever what it holds does.
 func TestRingMatchesASlice(t *testing.T) {
+	t.Parallel()
+
 	for _, w := range []int{1, 7, 1 << 10, 64 << 10} {
 		r := rand.New(rand.NewPCG(uint64(w), 1))
 		q := ring{max: w}
@@ -54,6 +56,8 @@ func TestRingMatchesASlice(t *testing.T) {
 // TestRingGrowsPastMax: a receiver may hold more than its bound (bytes
 // a RESUME acknowledged, unread); the ring still grows by doubling.
 func TestRingGrowsPastMax(t *testing.T) {
+	t.Parallel()
+
 	q := ring{max: 4}
 	for i := 0; i < 100; i++ {
 		q.push([]byte{byte(i)})

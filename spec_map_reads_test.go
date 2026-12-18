@@ -19,6 +19,8 @@ import (
 // constants' (Log[1].ev): a new step the code logs, or one it stopped
 // logging, changes what spec-traces checks.
 func TestSpecReadWaitEventsMapped(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct {
 		spec  string
 		files []string

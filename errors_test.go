@@ -132,6 +132,8 @@ func TestValidateNamesTheField(t *testing.T) {
 // CertAuth by its verified client certificate, and refuses a dialer
 // without one.
 func TestNameAuthAndCertAuth(t *testing.T) {
+	t.Parallel()
+
 	id, err := NameAuth("x").Verify(context.Background(), tls.ConnectionState{}, MethodName, []byte("peer-1"))
 	if err != nil || id.Subject != "peer-1" {
 		t.Fatalf("NameAuth: %v %v", id, err)
@@ -152,6 +154,8 @@ func TestNameAuthAndCertAuth(t *testing.T) {
 // TestDeadPeerIsATimeout: ErrDeadPeer is a net.Error whose Timeout() is
 // true, also wrapped as a session reads it, and errors.Is still matches it.
 func TestDeadPeerIsATimeout(t *testing.T) {
+	t.Parallel()
+
 	wrapped := fmt.Errorf("%w: %w; open a new session", ErrConnClosed, ErrDeadPeer)
 	var ne net.Error
 	if !errors.As(wrapped, &ne) || !ne.Timeout() {

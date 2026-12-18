@@ -9,6 +9,8 @@ import "testing"
 // DefaultWindowMax 16 MiB; link's TestChainBoundDefaults keeps them) and
 // the fixed-window bound it was before window growth.
 func TestInFlight(t *testing.T) {
+	t.Parallel()
+
 	const mib = 1 << 20
 	for _, c := range []struct {
 		links, window, max int

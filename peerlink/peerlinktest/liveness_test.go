@@ -15,6 +15,8 @@ import (
 // connections by a dead-peer bound the case does not check (quiclink's
 // StuckReader under -race at VM load 144 idle-timed out).
 func TestLivenessByCase(t *testing.T) {
+	t.Parallel()
+
 	names := map[string]bool{}
 	for _, c := range append(cases, chainCases...) {
 		names[c.name] = true

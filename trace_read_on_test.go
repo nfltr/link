@@ -19,6 +19,7 @@ import (
 // handed the writer (SessionRead.tla WWrite hands the whole tail), not
 // what a failing writer took: TestReadWriteToEndFreesTheClaim's trace,
 // a WWrite of 0 after a pop of 2, was rejected.
+// serial: sets the environment
 func TestReadTraceWWriteIsWhatWasHanded(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LINKTRACE_READ", dir)

@@ -43,6 +43,8 @@ func TestResetWakesAWriteWaitingForCredit(t *testing.T) {
 // spec/CreditGrow.tla Open; mutants wait-open-own-window and
 // grow-open-peer-window: every other test has equal windows).
 func TestSessionCreditStartsAtEachSidesWindow(t *testing.T) {
+	t.Parallel()
+
 	c := NewCredit(MinWindow, 3*MinWindow, func(string, int) {})
 	c.Open("s")
 	c.mu.Lock()

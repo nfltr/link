@@ -39,6 +39,7 @@ import (
 // driver waiting after each step until every goroutine of the run is
 // blocked, its timers on the bubble's clock, so a seed replays its
 // interleaving (TestSimRelayedReplay holds it).
+// serial: sets GOMAXPROCS
 func TestSimRelayed(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	simnet.Seeds(t, 20000, func(seed uint64, steps int) (err error) {
@@ -52,6 +53,7 @@ func TestSimRelayed(t *testing.T) {
 // then, the run's outcome): no wall clock or Go scheduling leaks into a
 // run. Not under -race, whose runtime shuffles the run queue on purpose
 // (TestSimRelayed still runs there).
+// serial: sets GOMAXPROCS
 func TestSimRelayedReplay(t *testing.T) {
 	if raceEnabled {
 		t.Skip("-race shuffles the scheduler's run queue: a seed's interleaving is not its own")

@@ -30,6 +30,7 @@ func TestDrainKeepsAnUnacceptedSession(t *testing.T) {
 	}
 }
 
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func drainKeeps(t *testing.T, stage string) {
 	pc := listenUDP(t)
 	b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: link.LivenessFast})

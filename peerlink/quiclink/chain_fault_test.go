@@ -68,6 +68,7 @@ type hopLog struct {
 
 func (l *hopLog) observer(hop int) link.Observer { return hopObs{hop: hop, l: l} }
 
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func (l *hopLog) of(tr link.Trace) []string {
 	time.Sleep(200 * time.Millisecond) // the hops' ends
 	l.mu.Lock()
@@ -164,6 +165,7 @@ func echoIntact(l peerlink.Link, n int) (tr link.Trace, got int64, intact bool, 
 // the middle hop (3 of 5) is killed, drained or partitioned with echoes
 // of up to 4 MiB in flight; every echo either fails with an error or
 // comes back intact, none ends cleanly with other bytes.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestChainMiddleHopFaultsMixed(t *testing.T) {
 	t.Parallel() // waits on timers and peers, not the CPU: overlaps the others
 	if testing.Short() {

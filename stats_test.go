@@ -183,6 +183,7 @@ func TestPoolConnStats(t *testing.T) {
 }
 
 // TestStatsNoAllocs: reading the counters allocates nothing.
+// serial: counts allocations process-wide
 func TestStatsNoAllocs(t *testing.T) {
 	c, _ := v2pair(t, v2cfg, v2cfg)
 	if n := testing.AllocsPerRun(100, func() { _ = c.Stats() }); n != 0 {

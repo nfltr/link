@@ -114,6 +114,8 @@ func parseCodeMutants(text string) ([]codeMutant, map[string]string, error) {
 
 // TestCodeMutantsRefuses: each refusal of a bad mutant list names its fix.
 func TestCodeMutantsRefuses(t *testing.T) {
+	t.Parallel()
+
 	ok := "mutant a Trace.tla:Open\nrun .\nfile conn.go\nold x\nnew y\n"
 	for _, c := range []struct{ text, want string }{
 		{"env Trace.tla:Up harness\n", "needs why no code of ours takes it"},
@@ -146,6 +148,7 @@ func mutantSource(t *testing.T, m codeMutant) []byte {
 	return []byte(strings.Replace(string(b), m.old, m.new, 1))
 }
 
+// serial: sets the package variable codeEnv
 func TestCodeMutantsApply(t *testing.T) {
 	ms := readCodeMutants(t)
 	if len(ms) == 0 {
@@ -167,6 +170,7 @@ func TestCodeMutantsApply(t *testing.T) {
 	}
 }
 
+// serial: sets the package variable codeEnv
 func TestCodeMutants(t *testing.T) {
 	if os.Getenv("CODE_MUTANTS") == "" {
 		t.Skip("CODE_MUTANTS=1 runs each mutant's tests (make spec-mutants)")

@@ -58,6 +58,7 @@ func debugReports(t *testing.T) (wait func(want string, gc bool) string, none fu
 	return wait, none
 }
 
+// serial: sets the package variable debugReportTo
 func TestDebugReportsSessionCollectedUnclosed(t *testing.T) {
 	wait, none := debugReports(t)
 	client := muxPair(t, func(open []byte, s *Session) {
@@ -89,6 +90,7 @@ func TestDebugReportsSessionCollectedUnclosed(t *testing.T) {
 	none(`"debug-closed"`)
 }
 
+// serial: sets the package variable debugReportTo
 func TestDebugReportsConcurrentReads(t *testing.T) {
 	wait, _ := debugReports(t)
 	client := muxPair(t, func(open []byte, s *Session) { <-s.Done(); _ = s.Close() })
@@ -109,6 +111,7 @@ func TestDebugReportsConcurrentReads(t *testing.T) {
 	wg.Wait()
 }
 
+// serial: sets the package variable debugReportTo
 func TestDebugReportsConcurrentWrites(t *testing.T) {
 	wait, none := debugReports(t)
 	release := make(chan struct{})
@@ -134,6 +137,7 @@ func TestDebugReportsConcurrentWrites(t *testing.T) {
 	wg.Wait()
 }
 
+// serial: sets the package variable debugReportTo
 func TestDebugReportsIdleSession(t *testing.T) {
 	wait, _ := debugReports(t)
 	old := debugIdle
@@ -154,6 +158,7 @@ func TestDebugReportsIdleSession(t *testing.T) {
 
 // A failed open (here: a header past the limit) hands the caller no session
 // to close: debug mode must not report it collected unclosed.
+// serial: sets the package variable debugReportTo
 func TestDebugFailedOpenNotReported(t *testing.T) {
 	_, none := debugReports(t)
 	client := muxPair(t, echoAccept)

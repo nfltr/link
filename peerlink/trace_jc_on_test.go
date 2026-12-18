@@ -16,6 +16,7 @@ import (
 // connection, a drain's deadline: TestJoinSendsDrainDeadlineOn, the chain
 // fault tests) is no step of JoinClose.tla, which has no failure; a
 // failed write after the joint closed A is its D1Copy ok 0.
+// serial: sets the package variable traceFiles
 func TestJoinCloseTraceEndsAtAFailureOutsideTheModel(t *testing.T) {
 	dir := t.TempDir()
 	cut := &joint{tr: &joinTrace{jcpath: filepath.Join(dir, "cut.ndjson")}}

@@ -65,6 +65,8 @@ func TestCloseWakesABlockedRead(t *testing.T) {
 // DirectPath.tla EndTruth, mutant close-took-end). Its Close
 // then resets the session (RCloseReset), as a TCP close with data unread.
 func TestCloseReadDropsAndResets(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 16, false)
 	h.c.CloseRead()
 	if _, err := h.s.Write(payload(64, 3)); err != nil { // 4 windows; small: the test is traced
@@ -114,6 +116,8 @@ func TestCloseGonePeerWithinLinger(t *testing.T) {
 // WaitAcked gives up once nothing was heard from the peer for
 // Config.Linger, whatever its own bound.
 func TestWaitAckedGonePeerWithinLinger(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64<<10, false)
 	h.c.cfg.Linger = 200 * time.Millisecond
 	h.gone()
@@ -258,6 +262,8 @@ func TestCloseWaitsForALivePeerPastLinger(t *testing.T) {
 // reset, and the client reads every byte it acknowledged (spec AbortBy:
 // no reset once the direction is clean).
 func TestAbortAfterCleanKeepsTheTail(t *testing.T) {
+	t.Parallel()
+
 	h := newHarness(t, 64<<10, false)
 	want := payload(2<<10, 6) // small: the test is traced
 	_ = h.c.CloseWrite()

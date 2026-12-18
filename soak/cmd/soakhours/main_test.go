@@ -14,6 +14,8 @@ import (
 // counted run's line names its platform; fixed windows, other OSes and a
 // run of one config alone (SOAKONLY, a replay) do not count.
 func TestCountsLinuxAndDarwin(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	write := func(name, body string) string {
 		p := filepath.Join(dir, name)

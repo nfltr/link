@@ -38,6 +38,7 @@ import (
 // simStep is the time each driver step takes on the bubble's clock.
 const simStep = 10 * time.Microsecond
 
+// serial: sets GOMAXPROCS
 func TestSimMux(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	h := fnv.New64a()
