@@ -16,6 +16,10 @@
 // The fault schedule is a function of the seed. An end blocks only on
 // channels, so a run inside a testing/synctest bubble can settle every
 // goroutine after each step (Settle) and replay its interleaving too.
+//
+// Package simnet is test support, for link's tests and those of programs
+// built on link. It is outside the v1 API promise: it may change in any
+// release without a major version.
 package simnet
 
 import (

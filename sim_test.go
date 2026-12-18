@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/nfltr/link"
-	"github.com/nfltr/link/internal/simnet"
+	"github.com/nfltr/link/simnet"
 )
 
 // The simulator (SIM.md): seeded runs of two Muxes over a simnet

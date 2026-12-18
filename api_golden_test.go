@@ -28,7 +28,7 @@ const apiGolden = "api/exported.txt"
 func TestAPIGolden(t *testing.T) {
 	t.Parallel()
 	var b bytes.Buffer
-	for _, dir := range []string{".", "peerlink", "peerlink/peerlinktest", "peerlink/quiclink", "pathswitch"} {
+	for _, dir := range []string{".", "peerlink", "peerlink/peerlinktest", "peerlink/quiclink", "pathswitch", "simnet"} {
 		fset := token.NewFileSet()
 		pkgs, err := parser.ParseDir(fset, dir, func(fi fs.FileInfo) bool {
 			ok, err := build.Default.MatchFile(dir, fi.Name())

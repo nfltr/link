@@ -19,10 +19,10 @@ import (
 	quic "github.com/nfltr/quic-go"
 
 	"github.com/nfltr/link"
-	"github.com/nfltr/link/internal/simnet"
 	"github.com/nfltr/link/pathswitch"
 	"github.com/nfltr/link/peerlink"
 	"github.com/nfltr/link/peerlink/quiclink"
+	"github.com/nfltr/link/simnet"
 )
 
 // TestSimPathLoss (SIM.md "Datagram paths"): seeded runs of a session

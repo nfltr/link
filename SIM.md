@@ -9,7 +9,7 @@ scripted, and a failing seed can be run again.
 
 ## What a run is
 
-`internal/simnet` is an in-memory stream connection (standard library
+`simnet` is an in-memory stream connection (standard library
 only). Nothing a side writes reaches the other until the driver takes a
 step. From the seed alone, a step does one of these:
 
@@ -59,7 +59,7 @@ window there.
 
 ## Datagram paths
 
-`simnet.Datagrams` (`internal/simnet/datagram.go`, standard library only)
+`simnet.Datagrams` (`simnet/datagram.go`, standard library only)
 is a seeded in-memory UDP network: each `Socket` is a `net.PacketConn`, so
 quic-go runs over it unchanged, inside a `testing/synctest` bubble (a
 packet's delay is a timer on the bubble's clock). Each packet draws its

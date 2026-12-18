@@ -878,3 +878,104 @@ type Stream interface {
 	Reset() error
 }
 
+package simnet
+
+var ErrCut = &net.OpError{Op: "read", Net: "sim", Err: syscall.ECONNRESET}
+
+func Seeds(t *testing.T, def int, f func(seed uint64, steps int) error)
+
+type DatagramFaults struct {
+	Loss        float64
+	Delay       time.Duration
+	Jitter      time.Duration
+	Dup         float64
+	Blackout    float64
+	BlackoutMax time.Duration
+
+	ReadStall    float64
+	ReadStallMax time.Duration
+	Buffer       int
+}
+
+type DatagramStats struct {
+	Sent, Lost, Duplicated, Full int
+}
+
+type Datagrams struct {
+	// contains filtered or unexported fields
+}
+
+func NewDatagrams(seed uint64, f DatagramFaults) *Datagrams
+
+func (n *Datagrams) Listen(name string) *Socket
+
+func (n *Datagrams) SetDown(down bool)
+
+func (n *Datagrams) Stats() DatagramStats
+
+type End struct {
+	// contains filtered or unexported fields
+}
+
+func (e *End) Close() error
+
+func (e *End) CloseWrite() error
+
+func (e *End) LocalAddr() net.Addr
+
+func (e *End) Read(p []byte) (int, error)
+
+func (e *End) RemoteAddr() net.Addr
+
+func (e *End) SetDeadline(t time.Time) error
+
+func (e *End) SetReadDeadline(t time.Time) error
+
+func (e *End) SetWriteDeadline(t time.Time) error
+
+func (e *End) Write(p []byte) (int, error)
+
+type Faults struct {
+	Every int
+	Cut   bool
+	Reset bool
+	Stall bool
+}
+
+type Net struct {
+	Log []string
+
+	Settle func()
+	// contains filtered or unexported fields
+}
+
+func Pair(rng *rand.Rand, name string, f Faults) (*Net, net.Conn, net.Conn)
+
+func (n *Net) Ended() bool
+
+func (n *Net) Flush() bool
+
+func (n *Net) SetFaults(f Faults)
+
+func (n *Net) Step() bool
+
+func (n *Net) Until(fs ...func() error) []error
+
+type Socket struct {
+	// contains filtered or unexported fields
+}
+
+func (s *Socket) Close() error
+
+func (s *Socket) LocalAddr() net.Addr
+
+func (s *Socket) ReadFrom(b []byte) (int, net.Addr, error)
+
+func (s *Socket) SetDeadline(t time.Time) error
+
+func (s *Socket) SetReadDeadline(t time.Time) error
+
+func (s *Socket) SetWriteDeadline(time.Time) error
+
+func (s *Socket) WriteTo(b []byte, to net.Addr) (int, error)
+

@@ -1,4 +1,6 @@
 Incompatible changes:
 - (*Session).Answers: removed
-- ./peerlink.ChainSession.Answers: removed
 - ErrNoAnswers: removed
+- ./peerlink.ChainSession.Answers: removed
+Compatible changes:
+- package github.com/nfltr/link/simnet: added

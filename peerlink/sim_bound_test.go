@@ -19,8 +19,8 @@ import (
 
 	"github.com/nfltr/link"
 	"github.com/nfltr/link/internal/chainbound"
-	"github.com/nfltr/link/internal/simnet"
 	"github.com/nfltr/link/peerlink"
+	"github.com/nfltr/link/simnet"
 )
 
 // TestSimChainBound (SIM.md): seeded runs of a chain of 2 or 3 links over

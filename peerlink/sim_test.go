@@ -23,8 +23,8 @@ import (
 	"time"
 
 	"github.com/nfltr/link"
-	"github.com/nfltr/link/internal/simnet"
 	"github.com/nfltr/link/peerlink"
+	"github.com/nfltr/link/simnet"
 )
 
 // TestSimRelayed (SIM.md): seeded runs of a relayed path, an agent A's
