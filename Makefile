@@ -174,6 +174,13 @@ fuzz-short:
 fuzz-long:
 	SHARD=$(SHARD) FUZZTIME=$(or $(FUZZTIME),30m) ./scripts/fuzz-short.sh
 
+# fuzz-nightly: a CI runner's nightly pass, every target for FUZZTIME
+# (default 3m) in one job; go keeps the corpus it grows in GOCACHE between
+# nights, and a crasher's input is printed in the log to commit as a seed.
+.PHONY: fuzz-nightly
+fuzz-nightly:
+	FUZZTIME=$(or $(FUZZTIME),3m) ./scripts/fuzz-short.sh
+
 # pathswitch's FuzzPathswitch (fault schedules over its paths) for
 # FUZZTIME (default 10m); its seeds run in check-pathswitch.
 .PHONY: fuzz-pathswitch

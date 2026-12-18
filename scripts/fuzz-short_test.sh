@@ -37,4 +37,17 @@ for bad in 0/5 6/5 1/0 x 1/ /5 1-5 "1/5 "; do
 	[ ! -s "$t/log" ] || fail "SHARD='$bad' ran a target before refusing"
 	grep -q "make fuzz-long SHARD=1/5" "$t/out" || fail "SHARD='$bad': refusal does not name the fix"
 done
+# A failing target prints the crasher go wrote, so a CI log carries it
+# (SHARD=1/n runs the first target, ". FuzzRecv").
+crasher=$root/testdata/fuzz/FuzzRecv/0fake-crasher
+trap 'rm -rf "$t"; rm -f "$crasher"' EXIT
+cat >"$t/go" <<'G'
+#!/usr/bin/env bash
+printf 'go test fuzz v1\nfake input\n' >testdata/fuzz/FuzzRecv/0fake-crasher
+exit 1
+G
+rc=0 && run "1/$n" || rc=$?
+[ "$rc" -eq 1 ] || fail "a failing target: exit $rc, want 1"
+grep -q "crasher testdata/fuzz/FuzzRecv/0fake-crasher" "$t/out" && grep -q "fake input" "$t/out" ||
+	fail "a failing target's crasher is not in the output"
 echo "fuzz-short_test: ok"

@@ -527,7 +527,8 @@ decoder, `FUZZTIME` each, default 10s), gosec, semgrep (docker),
 govulncheck. `make check-api`: the exported API against the latest
 release, with [apidiff](https://pkg.go.dev/golang.org/x/exp/cmd/apidiff);
 the changes must be the ones listed in `api/` (an API change is never
-an accident). `make check-quiclink`: the QUIC
+an accident); `TestAPIGolden` (in every `go test`): the exported
+declarations of every public package equal `api/exported.txt`. `make check-quiclink`: the QUIC
 implementation's module; `make check-soak`: the soak module builds
 and vets; `make check-linkvet`: linkvet's tests, then its checks over
 link's own packages; `make test-linkdebug` (in `check`): debug mode's
@@ -597,13 +598,13 @@ Evidence that link works, provable from this repository alone:
 | criterion | evidence | status |
 |---|---|---|
 | wire specified, with test vectors | WIRE.md, `testdata/wire_vectors.json` (`TestWireVectors`), `testdata/v2_session.golden` | met |
-| every decoder fuzzed, corpus checked in, 24 h cumulative without a crasher | FUZZING.md (hours per target, crashers), `testdata/fuzz/` | 4.85 h, no crasher in the library (target: 24 h) |
+| every decoder fuzzed, corpus checked in; 15 minutes per target without a crasher on the v1.0 commit; a short fuzz pass of every target each night | FUZZING.md (hours per target, crashers), `testdata/fuzz/`, `make fuzz-nightly` | open: the 15-minute per target run is done on the v1.0 commit (4.85 h cumulative so far, no crasher in the library) |
 | security review of the hello and the Authenticator contract | SECURITY.md (threat model, review record) | met (2026-10-14) |
 | standard library only | `TestModuleBoundary` | met |
 | CI green on every change, with history | `make ci` before each push to main or a tag (the pre-push hook, [Checks](#checks)); GitHub Actions (`check`) as an extra signal | since 2026-10-14 |
-| cumulative soak hours under faults, with leak and integrity checks | SOAK.md (`make soak`), summaries in `soak/results/` | 2.89 h (macOS, Linux CI; chain-3hop since v0.10.0), clean (target: 24 h) |
+| cumulative soak hours under faults, with leak and integrity checks; 24 h again once the wire freezes | SOAK.md (`make soak`), summaries in `soak/results/` (`make check-soak`) | 2.89 h in SOAK.md's table (macOS, Linux CI; chain-3hop since v0.10.0), clean; `make check-soak` counts 24.39 h of clean seeded runs (macOS); the 24 h run is redone at the wire freeze |
 | benchmarks published in the repository | [docs/performance.md](docs/performance.md), `peerlink/quiclink/README.md` | met |
-| API reviewed for v1.0 | the checklist below; `make check-api` (apidiff against the latest release, in CI); `TestExportedNamesDocumented` | open (v0.9.0: the review applied; the peerlink contract changed in v0.9.0) |
+| API reviewed for v1.0 | the checklist below; `make check-api` (apidiff against the latest release, in CI); `TestAPIGolden` (`api/exported.txt`, the whole exported API); `TestExportedNamesDocumented` | open (v0.9.0: the review applied; the peerlink contract changed in v0.9.0) |
 
 v1.0 API checklist: every exported name documented with an example
 where it is not obvious; errors to test with `errors.Is` listed per call;
