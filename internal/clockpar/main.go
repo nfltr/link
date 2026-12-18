@@ -83,7 +83,7 @@ func main() {
 }
 
 func readBaseline(path string) (map[string]bool, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- the repository's own scripts/clockpar-baseline.txt
 	if err != nil {
 		return nil, err
 	}

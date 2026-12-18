@@ -65,8 +65,8 @@ func (n *Datagrams) Listen(name string) *Socket {
 	if buf <= 0 {
 		buf = 1024
 	}
-	s := &Socket{n: n, addr: udpAddr(name), rng: rand.New(rand.NewPCG(n.seed, h.Sum64())),
-		rrng: rand.New(rand.NewPCG(n.seed, h.Sum64()^0x7ead)), in: make(chan packet, buf), done: make(chan struct{})}
+	s := &Socket{n: n, addr: udpAddr(name), rng: rand.New(rand.NewPCG(n.seed, h.Sum64())), // #nosec G404 -- a seeded simulation's losses, replayable by design, not a secret
+		rrng: rand.New(rand.NewPCG(n.seed, h.Sum64()^0x7ead)), in: make(chan packet, buf), done: make(chan struct{})} // #nosec G404 -- as above
 	n.mu.Lock()
 	n.socks[name] = s
 	n.mu.Unlock()
