@@ -90,8 +90,11 @@ type wireVector struct {
 	EndAck bool `json:"endack,omitempty"`
 	// Unread, Read: bytes of session 01 the decoder received before the
 	// frame that its application has not read, has read.
-	Unread uint32    `json:"unread,omitempty"`
-	Read   uint32    `json:"read,omitempty"`
+	Unread uint32 `json:"unread,omitempty"`
+	Read   uint32 `json:"read,omitempty"`
+	// Window: the decoder's window when it is not 262144 (session 01's
+	// credit).
+	Window uint32    `json:"window,omitempty"`
 	Hello  *vecHello `json:"hello,omitempty"`
 	Reply  *vecReply `json:"reply,omitempty"`
 	Frame  *vecFrame `json:"frame,omitempty"`
@@ -223,6 +226,8 @@ func wireVectors() []wireVector {
 		{Name: "open-past-max-sessions", Kind: "frame", Invalid: "ErrFull", Hex: opens(17)},
 		{Name: "data-past-window", Kind: "frame", Invalid: "ErrCredit", Unread: testWindow - 4, Hex: cat(be(7), []byte{typeData, 1, 1}, []byte("hello"))},
 		{Name: "data-to-window", Kind: "frame", Unread: testWindow - 5, Frame: &vecFrame{Type: "data", SID: vecSID, Payload: hexBytes("hello")}},
+		{Name: "data-max", Kind: "frame", Window: MaxWindow, Frame: &vecFrame{Type: "data", SID: vecSID, Payload: make(hexBytes, MaxData)}},
+		{Name: "data-past-max", Kind: "frame", Window: MaxWindow, Invalid: "ErrFrame", Hex: cat(be(2+MaxData+1), []byte{typeData, 1, 1}, make([]byte, MaxData+1))},
 
 		// FeatureChain (bit 1): frames 8-10.
 		{Name: "accept", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "accept", SID: vecSID, Hops: 2}},
@@ -405,6 +410,9 @@ func decodeReply(b []byte) (*vecReply, error) {
 func decodeFrame(t *testing.T, v wireVector, inc uint32) (*vecFrame, error) {
 	name, b := v.Name, []byte(v.Hex)
 	c := v2Conn(bufConn{r: bytes.NewReader(b), w: io.Discard})
+	if v.Window > 0 {
+		c.credit.window = int(v.Window)
+	}
 	if v.Chain {
 		chainConn(c)
 	} else {

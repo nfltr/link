@@ -1242,8 +1242,8 @@ func (c *Conn) recv() (rframe, bool, error) {
 	switch typ {
 	case typeData:
 		l := int(c.rhdr[5])
-		if l > n-1 {
-			return rframe{}, false, ErrFrame
+		if l > n-1 || n-1-l > MaxData {
+			return rframe{}, false, ErrFrame // WIRE.md section 4, whatever the window
 		}
 		if m := n - 1 - l; m < viewMax {
 			b, err := c.view(l + m)

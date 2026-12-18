@@ -19,7 +19,9 @@ around it (`boundary_test.go` `TestEndToEndOverAFakeHop`).
 1048832 bytes; each type's body has the fixed shape of section 4, and
 anything else ends the connection as a protocol error before the frame
 reaches a session (`conn.go` `Conn.recv`). A sender splits data into
-frames of at most 2^20 bytes (`MaxData`).
+frames of at most 2^20 bytes (`MaxData`); a receiver refuses a larger
+one with `ErrFrame` however large its window (vectors `data-max`,
+`data-past-max`).
 
 **The hello.** The dialer's hello carries its version, feature bits,
 window, max_sessions, liveness and one credential: auth_method (1 byte)
@@ -65,8 +67,9 @@ start (section 9; `goaway.go`, `Mux.Drain`).
 **Limits** (section 10), each refused as a protocol error past its edge
 and accepted at it (`testdata/wire_vectors.json`, `vectors_test.go`
 `TestWireVectors`): hello auth 4096; window 131072 to 2^30; max_sessions
-1 to 2^20; liveness interval 1 s to 15 s; frame body 1 to 1048832; sid
-255; open header 65536; goaway reason 1024; abort message 1024; hops 255.
+1 to 2^20; liveness interval 1 s to 15 s; frame body 1 to 1048832; data
+per frame 2^20; sid 255; open header 65536; goaway reason 1024; abort
+message 1024; hops 255.
 
 ## What link does not do
 

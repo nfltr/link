@@ -97,7 +97,7 @@ ends the connection (`ErrFrame`, `ErrCredit` or `ErrFull`).
 
 | type | name | body | rules |
 |---:|---|---|---|
-| 0 | data | sid, payload | sid_len at most length - 1; the payload may be empty; at most 2^20 per frame (senders split) |
+| 0 | data | sid, payload | sid_len at most length - 1; the payload may be empty; at most 2^20 per frame (senders split), more is `ErrFrame` whatever the window |
 | 1 | message | opaque bytes | never empty; reserved since v0.13.0: link sends none and a receiver drops it (link v0.12 and older sent it for callers that drove a `Conn` themselves) |
 | 2 | window | sid, increment(4) | body exactly 5 + sid_len |
 | 3 | open | sid, header | header at most 65536 |
@@ -303,7 +303,8 @@ objects:
   (`ErrFrame`, `ErrCredit`, `ErrFull`, `ErrVersion`, or `error` for any).
 - Frame vectors are decoded on a connection where session `01` is open
   with its full credit, the listener's window 262144 and its
-  max_sessions 16, and every byte of `hex` must be consumed. Window
+  max_sessions 16 (`window` names another window), and every byte of
+  `hex` must be consumed. Window
   frames are decoded after the session sent `increment` bytes (at most
   262144). A vector with `"chain": true` is decoded on a
   connection where both sides announced `FeatureChain` and the decoder
