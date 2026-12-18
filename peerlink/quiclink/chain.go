@@ -177,9 +177,6 @@ func (s *Session) Write(b []byte) (int, error) {
 	return n, s.mapErr(err)
 }
 
-// Answers is true: every connection answers opens (peerlink.ChainSession).
-func (s *Session) Answers() bool { return true }
-
 // Chain is the open's.
 func (s *Session) Chain() link.Chain { return s.chain }
 

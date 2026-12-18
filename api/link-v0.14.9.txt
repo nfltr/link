@@ -1,0 +1,4 @@
+Incompatible changes:
+- (*Session).Answers: removed
+- ./peerlink.ChainSession.Answers: removed
+- ErrNoAnswers: removed

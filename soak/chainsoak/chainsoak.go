@@ -69,7 +69,7 @@ func EchoOnce(ctx context.Context, l peerlink.Link, peer string, n int) (intact 
 		return true, fmt.Errorf("open: %w", err)
 	}
 	defer s.Close()
-	if cs, ok := s.(peerlink.ChainSession); ok && cs.Answers() {
+	if cs, ok := s.(peerlink.ChainSession); ok {
 		if err := cs.Answered(ctx); err != nil {
 			return true, fmt.Errorf("answer: %w", err)
 		}

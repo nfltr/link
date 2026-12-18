@@ -44,9 +44,9 @@ func v2Record(t *testing.T) map[string][]byte {
 	t.Helper()
 	segs := map[string][]byte{}
 	var out bytes.Buffer
-	reply := appendReplyV2(nil, replyV2{features: featureReset, window: 0x00040000, maxSessions: 512})
+	reply := appendReplyV2(nil, replyV2{features: features, window: 0x00040000, maxSessions: 512})
 	hc, err := Client(context.Background(), closingConn{bufConn{r: bytes.NewReader(reply), w: &out}},
-		Config{Window: 0x00050000, Liveness: LivenessFast, Auth: tokenAuth(v2Token), noChain: true, noEndAck: true, noGrow: true})
+		Config{Window: 0x00050000, Liveness: LivenessFast, Auth: tokenAuth(v2Token)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,14 +126,14 @@ func TestV2Golden(t *testing.T) {
 	// The hello, field by field (doc.go).
 	h := want["hello"]
 	be := binary.BigEndian
-	if string(h[:4]) != "NFDP" || h[4] != 2 || h[5] != 2 || be.Uint32(h[6:]) != featureReset ||
+	if string(h[:4]) != "NFDP" || h[4] != 2 || h[5] != 2 || be.Uint32(h[6:]) != features ||
 		be.Uint32(h[10:]) != 0x00050000 || be.Uint32(h[14:]) != DefaultMaxSessions ||
 		be.Uint32(h[18:]) != 1500 || be.Uint32(h[22:]) != 3000 || h[26] != MethodToken ||
 		int(be.Uint16(h[27:])) != 32 || string(h[29:]) != v2Token {
 		t.Fatalf("hello %x", h)
 	}
 	r := want["reply-bound"]
-	if r[0] != statusBound || r[1] != 2 || be.Uint32(r[2:]) != featureReset || be.Uint32(r[6:]) != 0x00040000 || be.Uint32(r[10:]) != 512 || len(r) != 14 {
+	if r[0] != statusBound || r[1] != 2 || be.Uint32(r[2:]) != features || be.Uint32(r[6:]) != 0x00040000 || be.Uint32(r[10:]) != 512 || len(r) != 14 {
 		t.Fatalf("reply %x", r)
 	}
 
@@ -148,7 +148,7 @@ func TestV2Golden(t *testing.T) {
 		n := int(be.Uint32(b))
 		f, body := raw{typ: b[4]}, b[5:5+n]
 		switch f.typ {
-		case typeData, typeWindow, typeOpen, typeClose:
+		case typeData, typeWindow, typeChainOpen, typeClose:
 			l := int(body[0])
 			f.sid, body = string(body[1:1+l]), body[1+l:]
 		}
@@ -157,7 +157,7 @@ func TestV2Golden(t *testing.T) {
 		b = b[5+n:]
 	}
 	wantFrames := []raw{
-		{typeOpen, v2Session, v2Header},
+		{typeChainOpen, v2Session, append(make([]byte, 1+traceLen), v2Header...)}, // hops 0, a zero trace
 		{typeData, v2Session, []byte("hello")},
 		{typeMsg, "", []byte("_ctl")},
 		{typeClose, v2Session, []byte{closeHalf}},

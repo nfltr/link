@@ -28,7 +28,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Conn.endAckIdle` | field | `EndAckLeg.tla`: SIdle |
 | `link.Conn.err` | field | `Liveness.tla`: dead |
 | `link.Conn.errMu` | field | none: a lock, no protocol state |
-| `link.Conn.features` | field | `Link.tla`: Chain |
+| `link.Conn.features` | field | none: feature bits; the required ones are checked at the handshake (checkFeatures), FeatureReset picks close code 2 |
 | `link.Conn.goAwayAt` | field | `Link.tla`: sentGA |
 | `link.Conn.goingAway` | field | `Link.tla`: ga |
 | `link.Conn.hop` | field | none: configuration (Config.Hop), assigned once and never read in package link |
@@ -41,7 +41,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Conn.mixed` | field | none: write scheduling fairness heuristic |
 | `link.Conn.muteEndAck` | field | `EndAckLeg.tla`: RMute |
 | `link.Conn.nc` | field | none: underlying net conn transport |
-| `link.Conn.peerFeatures` | field | `Link.tla`: Chain |
+| `link.Conn.peerFeatures` | field | none: feature bits; the required ones are checked at the handshake (checkFeatures), FeatureReset picks close code 2 |
 | `link.Conn.peerGA` | field | `Link.tla`: gaWhy |
 | `link.Conn.peerGoAway` | field | `Link.tla`: peerGA |
 | `link.Conn.peerGoAwayOnce` | field | none: once guard for channel close |
@@ -131,7 +131,6 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Session.ans` | field | `Link.tla`: Answered, Refusing |
 | `link.Session.ansOnce` | field | none: once guard |
 | `link.Session.answered` | field | `Link.tla`: Answered |
-| `link.Session.answers` | field | `Link.tla`: Chain |
 | `link.Session.chain` | field | none: open metadata (trace id, hop count), informational |
 | `link.Session.closed` | field | `Link.tla`: ss |
 | `link.Session.copiers` | field | `SessionRead.tla`: Copiers |

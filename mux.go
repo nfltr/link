@@ -103,10 +103,8 @@ func (m *Mux) nextSID() string {
 // ctx carries the session's path (ContextWithChain: Forward's Route opens
 // the next leg with the ctx it was given); without one the session starts
 // a new path. A zero Trace is a new path, for which link picks a random
-// one. On a connection with chaining (WIRE.md section 12) the open is a
-// CHAIN-OPEN and the peer answers it (Answered); on one without, the
-// Chain is kept locally only and the session does not answer (Answers is
-// false). Open does not wait, so ctx's deadline does not bound it; a ctx
+// one. The open is a CHAIN-OPEN
+// (WIRE.md section 12) and the peer answers it (Answered). Open does not wait, so ctx's deadline does not bound it; a ctx
 // already done fails it with ctx's error.
 func (m *Mux) Open(ctx context.Context, header []byte) (*Session, error) {
 	if err := ctx.Err(); err != nil {
@@ -124,7 +122,7 @@ func (m *Mux) openChain(header []byte, c Chain) (*Session, error) {
 	if h := testHookOpenChecked.Load(); h != nil {
 		(*h)()
 	}
-	if c.Trace == (Trace{}) && m.c.chain() {
+	if c.Trace == (Trace{}) {
 		_, _ = rand.Read(c.Trace[:])
 	}
 	sid := m.nextSID()
@@ -188,8 +186,8 @@ func (m *Mux) add(sid string, header []byte, c Chain, accepter bool) (*Session, 
 		return nil, errCut
 	}
 	s := &Session{m: m, id: sid, q: bytequeue.New(m.c.credit.queueLimit()), header: header, done: make(chan struct{}),
-		chain: c, answers: m.c.chain(), accepter: accepter}
-	if s.answers && !accepter {
+		chain: c, accepter: accepter}
+	if !accepter {
 		s.answered = make(chan struct{})
 	}
 	s.q.OnPop(func(n int) { m.c.credit.Consumed(sid, n) })
@@ -443,13 +441,7 @@ func (m *Mux) sendRefusals() {
 		r := m.refusals[0]
 		m.refusals = m.refusals[1:]
 		m.mu.Unlock()
-		var err error
-		if m.c.chain() {
-			err = m.c.sendAbort(r.sid, r.a)
-		} else {
-			err = m.c.sendResetFrame(r.sid)
-		}
-		if err == nil {
+		if err := m.c.sendAbort(r.sid, r.a); err == nil {
 			_ = m.c.flush()
 		}
 	}
@@ -593,24 +585,23 @@ func (m *Mux) cut() {
 		traceEv(m.c.credit.tr, traceEvent{ev: "Cut", n: len(ids)})
 	}
 	m.mu.Unlock()
-	if m.c.chain() { // with no ABORT to send too: what is buffered goes out first (TestDrainDeadlineKeepsAnEndedSessionsClose)
-		closed := make(chan struct{})
-		go func() {
-			defer close(closed)
-			for _, id := range ids {
-				if m.c.sendAbort(id, cutAbort) != nil {
-					return
-				}
+	// what is buffered goes out first (TestDrainDeadlineKeepsAnEndedSessionsClose)
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		for _, id := range ids {
+			if m.c.sendAbort(id, cutAbort) != nil {
+				return
 			}
-			m.closeFlushed(time.Second)
-		}()
-		t := time.NewTimer(2 * time.Second)
-		select {
-		case <-closed:
-		case <-t.C:
 		}
-		t.Stop()
+		m.closeFlushed(time.Second)
+	}()
+	t := time.NewTimer(2 * time.Second)
+	select {
+	case <-closed:
+	case <-t.C:
 	}
+	t.Stop()
 	_ = m.Close()
 	if traceOn { // before the defer closes cutEnded: CutEnd, then each call's CutRet
 		traceEv(m.c.credit.tr, traceEvent{ev: "CutEnd"})
@@ -740,11 +731,10 @@ type Session struct {
 	pumping atomic.Bool          // a pump goroutine runs, or the pump ended
 	copiers atomic.Int32         // WriteTos running, or -1 once Pump took the session (claimCopy)
 
-	// Answers (FeatureChain connections).
+	// Answers (WIRE.md section 12).
 	chain    Chain
-	answers  bool          // the connection negotiated FeatureChain
 	accepter bool          // the peer opened the session
-	answered chan struct{} // the opener's, with answers: closed at the peer's ACCEPT
+	answered chan struct{} // the opener's: closed at the peer's ACCEPT
 	pathLen  uint8         // the ACCEPT's hops, set before answered closes
 	ans      atomic.Bool   // the accepter's: it answered (accept or refusal)
 	ansOnce  sync.Once
@@ -818,7 +808,7 @@ func (s *Session) Done() <-chan struct{} { return s.done }
 
 // Err is why the session ended, once Done is closed: nil for a clean end
 // (both sides closed it), else ErrReset (the peer's Reset), the peer's
-// *Abort (chaining: Answers), this side's own Reset or AbortWith (an
+// *Abort, this side's own Reset or AbortWith (an
 // *Abort), or
 // ErrConnClosed wrapping why the connection ended. A layer that joins the session to another conn watches it with
 // Done and Err (peerlink.Join: an idle client whose connection died).
@@ -1320,10 +1310,8 @@ func (s *Session) CloseWrite() error {
 }
 
 // CloseWriteSync is CloseWrite that waits until the end was delivered.
-// With end acknowledgements (WIRE.md section 13: both link sides since
-// v0.13.0) it returns nil only once the far end, through every hop of the
-// path, took every byte and the end; with an older peer, once the next
-// hop read the CLOSE. Its errors: CloseWrite's; ErrReset when the peer
+// It returns nil only once the far end, through every hop of the path,
+// took every byte and the end (end acknowledgements, WIRE.md section 13). Its errors: CloseWrite's; ErrReset when the peer
 // closed the session whole before the end reached it (the tail is not
 // known delivered); ErrEndAckIdle, the session reset, when the far end
 // acknowledged nothing of the session for 30 s; ErrConnClosed wrapping
@@ -1331,26 +1319,17 @@ func (s *Session) CloseWrite() error {
 // the session ended) it only waits. A draining connection closes only
 // after the wait's answer (spec/Join.tla DrainNeverResets).
 func (s *Session) CloseWriteSync() error {
-	if s.m.c.endAcks() { // the far end's ENDACK, not the next hop's pong
-		if _, err := s.closeWrite(false); err != nil {
-			return err
-		}
-		if w := s.ack.Load(); w != nil {
-			return s.waitAck(w)
-		}
-		if s.peerClosed.Load() && !s.finSent.Load() { // the peer closed it whole first: no FIN went
-			return s.closedFirst()
-		}
-		return s.sync()
-	}
-	synced, err := s.closeWrite(true)
-	switch {
-	case err != nil:
+	// the far end's ENDACK, not the next hop's pong
+	if _, err := s.closeWrite(false); err != nil {
 		return err
-	case synced == nil:
-		return s.sync()
 	}
-	return waitSync(s.m.c, synced)
+	if w := s.ack.Load(); w != nil {
+		return s.waitAck(w)
+	}
+	if s.peerClosed.Load() && !s.finSent.Load() { // the peer closed it whole first: no FIN went
+		return s.closedFirst()
+	}
+	return s.sync()
 }
 
 // closeWrite is CloseWrite; with sync, the returned channel is closed
@@ -1365,18 +1344,17 @@ func (s *Session) closeWrite(sync bool) (<-chan struct{}, error) {
 		return nil, nil
 	}
 	traceRCClose(s)
-	if s.m.c.endAcks() { // before the CLOSE: its ENDACK is never missed
-		s.ack.Store(s.m.expectAck(s.id, !s.wrote.Load()))
-		if s.peerClosed.Load() || s.err.Load() != nil {
-			// the peer closed whole already (not known delivered: closedFirst),
-			// or failed (a Reset racing this one: its ackDone ran before this
-			// wait existed): no ENDACK comes
-			s.m.ackDone(s.id, s.closedFirst())
-		} else if s.shut.Load() {
-			// a Close racing this one ended the waits before this one existed
-			// (TestCloseWriteSyncRacingCloseReturns: the 30 s idle bound before)
-			s.m.ackDone(s.id, io.ErrClosedPipe)
-		}
+	// before the CLOSE: its ENDACK is never missed
+	s.ack.Store(s.m.expectAck(s.id, !s.wrote.Load()))
+	if s.peerClosed.Load() || s.err.Load() != nil {
+		// the peer closed whole already (not known delivered: closedFirst),
+		// or failed (a Reset racing this one: its ackDone ran before this
+		// wait existed): no ENDACK comes
+		s.m.ackDone(s.id, s.closedFirst())
+	} else if s.shut.Load() {
+		// a Close racing this one ended the waits before this one existed
+		// (TestCloseWriteSyncRacingCloseReturns: the 30 s idle bound before)
+		s.m.ackDone(s.id, io.ErrClosedPipe)
 	}
 	if s.err.Load() != nil {
 		// failed (a Reset racing this one, its RESET not yet written; the
@@ -1480,7 +1458,7 @@ func (s *Session) Close() error {
 		}
 		if !s.peerClosed.Load() {
 			_ = s.m.sendClose(s.id, false) // before drop: a leaving connection closes after it
-		} else if s.m.c.endAcks() && s.peerHalf.Load() && s.err.Load() == nil {
+		} else if s.peerHalf.Load() && s.err.Load() == nil {
 			// both ends' halves passed, so no CLOSE goes: a clean close
 			// of a session whose peer's end its reader never took (a far
 			// end) or its join never passed on (a hop: the

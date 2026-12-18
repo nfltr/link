@@ -1,4 +1,5 @@
 Incompatible changes:
 - (*Session).AcksEnds: removed
+- (*Session).Answers: removed
 - ALPN: removed
 - ALPNChain: removed

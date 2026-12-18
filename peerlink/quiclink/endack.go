@@ -371,9 +371,8 @@ func (c *conn) sendCtl(b0 byte, sid quic.StreamID, more ...byte) {
 // send writes a control byte ('G', 'D') to the peer.
 func (c *conn) send(b byte) { c.sendCtl(b, 0) }
 
-// control reads the peer's control stream: GOAWAY, then DONE; on an
-// ALPNEndAck connection also 'R', 'E' and 'A' (an older peer's control
-// stream carries 'G' and 'D' only, and an older peer reads only them).
+// control reads the peer's control stream: GOAWAY, then DONE, and 'R',
+// 'E' and 'A'.
 func (c *conn) control() {
 	us, err := c.q.AcceptUniStream(context.Background())
 	if err != nil {

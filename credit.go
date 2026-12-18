@@ -26,8 +26,7 @@ import (
 // ErrCredit and ends the connection. A connection's memory is then at most
 // its sessions times the window.
 //
-// On a connection where both sides announced FeatureGrow a session's window
-// grows with the path (spec/CreditGrow.tla, WIRE.md section 7): a sender
+// On a Conn a session's window grows with the path (spec/CreditGrow.tla, WIRE.md section 7): a sender
 // that must wait for credit sends a window update of 0 bytes (BLOCKED,
 // RFC 9000's STREAM_DATA_BLOCKED) once until its next update; it arrives
 // behind every byte the sender could send, so when the receiver reads it
@@ -497,16 +496,15 @@ func (c *Credit) Received(sid string, n int) error {
 	return c.chargeLocked(c.sessions[sid], n, false)
 }
 
-// sendable reports whether sid's data may go out: its credit lives and,
-// on a FeatureChain connection, a session the peer opened was answered
+// sendable reports whether sid's data may go out: its credit lives and a session the peer opened was answered
 // with an ACCEPT (a Refuse that took the answer sends none: review r2 of
 // LinkSession, finding 2). With n > 0 it is the check just before a data
 // frame of n bytes is buffered, and the trace's SendData is logged with it.
-func (c *Credit) sendable(sid string, chain bool, n int) bool {
+func (c *Credit) sendable(sid string, n int) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.sessions[sid]
-	ok := s != nil && (!chain || s.by != byPeer || s.answered)
+	ok := s != nil && (s.by != byPeer || s.answered)
 	if traceOn && ok && n > 0 { // the frame of n bytes is buffered next, under wmu (finding C12)
 		traceEv(c.tr, traceEvent{ev: "SendData", sid: sid, n: n})
 		c.traceGrowSend(sid, s, n)
@@ -525,14 +523,14 @@ func (c *Credit) inUse(sid string) bool {
 }
 
 // receivedSID is Received of a received frame's sid (no copy of it);
-// answers: data on a session this side opened is ErrFrame before the
-// peer's answer (FeatureChain). known is false for a session this side
+// data on a session this side opened is ErrFrame before the peer's
+// answer. known is false for a session this side
 // keeps no credit for (the data is not charged).
-func (c *Credit) receivedSID(sid []byte, n int, answers bool) (known bool, err error) {
+func (c *Credit) receivedSID(sid []byte, n int) (known bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.sessions[string(sid)]
-	err = c.chargeLocked(s, n, answers)
+	err = c.chargeLocked(s, n, true)
 	if traceOn && err == nil {
 		e := traceEvent{ev: "Recv", t: "data", sid: string(sid), n: n, credit: -1}
 		if s != nil {

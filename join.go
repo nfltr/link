@@ -77,10 +77,7 @@ const DefaultMaxHops = 8
 // answers in with it (an ACCEPT with the path's length, or the refusal
 // one hop further), then joins the two sessions (peerlink.Join's rules)
 // and returns: a
-// forwarded session holds no goroutine while idle. Toward an onward
-// session without answers (Answers false) it accepts in once route
-// returned; a Route that wants answers end to end refuses such a session
-// itself. Observer gets HopOpened, HopAnswered and HopEnded.
+// forwarded session holds no goroutine while idle. Observer gets HopOpened, HopAnswered and HopEnded.
 func Forward(route Route, cfg ForwardConfig) func(header []byte, s *Session) {
 	maxHops := cfg.MaxHops
 	if maxHops == 0 {
@@ -143,9 +140,7 @@ func Forward(route Route, cfg ForwardConfig) func(header []byte, s *Session) {
 		j := newJoint(in, out, obs, nil)
 		j.pending = true
 		j.dir(0) // the origin's bytes go on before the answer
-		if out.Answers() {
-			err = out.Answered(ctx)
-		}
+		err = out.Answered(ctx)
 		if err == nil {
 			_ = in.AcceptPath(inc(out.PathLen()))
 			hop(HopEvent{Kind: HopAnswered, Latency: time.Since(t0), Moved: j.movedBytes})

@@ -277,28 +277,6 @@ func TestOpenFailingToFlushDropsItsCredit(t *testing.T) {
 	}
 }
 
-// TestDrainAtItsDeadlineClosesTheConnection: Trace.tla:CutEnd — a Drain
-// whose ctx ended returns once the cut closed the connection, on a
-// connection without FeatureChain (no ABORTs to send) too (mutant
-// cutend-no-close).
-func TestDrainAtItsDeadlineClosesTheConnection(t *testing.T) {
-	a, b := net.Pipe()
-	c := newTestConn(a, testWindow, testWindow)
-	defer func() { _ = c.Close(); _ = b.Close() }()
-	go func() { _, _ = io.Copy(io.Discard, b) }()
-	m := NewMux(c)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := m.Drain(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Drain past its ctx's end: %v, want context.Canceled", err)
-	}
-	select {
-	case <-c.Done():
-	default:
-		t.Fatal("Trace.tla:CutEnd: Drain returned at its ctx's end with the connection open")
-	}
-}
-
 // gatePipe is a net.Pipe end whose writes, once armed, wait for release
 // (on a channel: durably blocked in a synctest bubble).
 type gatePipe struct {
@@ -337,9 +315,6 @@ func bubbleMuxes(t *testing.T, hold <-chan struct{}) (dm, lm *Mux, gate *gatePip
 	s := <-sc
 	if s == nil {
 		t.FailNow()
-	}
-	if !cc.chain() {
-		t.Fatal("the pair has no FeatureChain")
 	}
 	dm, lm = NewMux(cc), NewMux(s)
 	acc := make(chan *Session, 4)
@@ -434,5 +409,33 @@ func TestSecondCutWaitsForTheFirst(t *testing.T) {
 		default:
 			t.Fatal("Trace.tla:CutEnd: the cuts returned with the connection open")
 		}
+	})
+}
+
+// TestDrainAtItsDeadlineClosesTheConnection: Trace.tla:CutEnd — a cut
+// whose ABORT cannot be written (the peer reads nothing) still closes the
+// connection once its 2 s bound passed, and returns (mutant
+// cutend-no-close).
+func TestDrainAtItsDeadlineClosesTheConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hold := make(chan struct{})
+		dm, lm, gate, accepted := bubbleMuxes(t, hold)
+		defer func() { close(hold); _ = dm.Close(); _ = lm.Close() }()
+		if _, err := dm.Open(context.Background(), []byte("held")); err != nil {
+			t.Fatal(err)
+		}
+		<-accepted
+		if err := lm.Conn().goAway(0, GoAwayDrain, ""); err != nil { // a cut follows a GOAWAY (spec/Link.tla CutBegin)
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		gate.armed.Store(true) // the cut's ABORT is held in its write
+		lm.cut()
+		select {
+		case <-lm.Conn().Done():
+		default:
+			t.Fatal("Trace.tla:CutEnd: the cut returned at its bound with the connection open")
+		}
+		close(gate.release)
 	})
 }

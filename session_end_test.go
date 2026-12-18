@@ -162,34 +162,6 @@ func TestSessionReadDeadline(t *testing.T) {
 	}
 }
 
-// A listener of v0.2 recorded a hello with no feature bits: it still binds,
-// and the peer's features read 0.
-func TestServerTakesAHelloWithoutFeatures(t *testing.T) {
-	a, b := tcpPair(t)
-	old := appendHelloV2(nil, helloV2{maxVersion: 2, window: testWindow, maxSessions: 8,
-		liveness: LivenessDefault, method: MethodToken, auth: []byte(v2Token)})
-	go func() { _, _ = a.Write(old) }()
-	c, _, err := Server(context.Background(), b, Config{Window: testWindow, Auth: tokenAuth(v2Token)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close() //nolint:errcheck
-	if c.peerFeatures != 0 {
-		t.Fatalf("features %x", c.peerFeatures)
-	}
-	want := features
-	if traceFixedWindows() { // a fixed-window recorder runs: no FeatureGrow (Config.announce)
-		want &^= featureGrow
-	}
-	rep, err := readReplyV2(a)
-	if err != nil || rep.features != want {
-		t.Fatalf("reply %+v, %v", rep, err)
-	}
-	if !bytes.HasPrefix(old, []byte(Magic)) {
-		t.Fatal("hello")
-	}
-}
-
 // A session cut with its connection reads ErrConnClosed saying why and
 // what to do, never io.EOF (a clean end); a write past it returns
 // io.ErrClosedPipe wrapping the same error.
@@ -379,9 +351,6 @@ func TestCloseWriteRacingThePeersFINDropsAfterItsCLOSE(t *testing.T) {
 // error and ends the whole connection). It fails as after a close.
 func TestWriteAfterRefuseSendsNoData(t *testing.T) {
 	s, p := openPair(t, v2cfg, v2cfg)
-	if !p.answers {
-		t.Fatal("no FeatureChain")
-	}
 	p.ansOnce.Do(func() { p.ans.Store(true) }) // Refuse's first half
 	// A Write's autoAccept now sends no ACCEPT; its data:
 	if _, err := p.m.c.sendData(p.id, []byte("x"), &p.wd, &p.halfClosed, true); err != io.ErrClosedPipe {

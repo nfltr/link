@@ -103,7 +103,7 @@ func (p *path) open(header string) peerlink.ChainSession {
 		p.t.Fatal(err)
 	}
 	cs, ok := s.(peerlink.ChainSession)
-	if !ok || !cs.Answers() {
+	if !ok {
 		p.t.Fatalf("%T does not answer", s)
 	}
 	return cs

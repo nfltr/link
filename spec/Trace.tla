@@ -10,7 +10,6 @@ EXTENDS TraceLog, Link, TLC
 TraceSidsV == {Log[i].sid : i \in DOMAIN Log} \ {""}
 UpOf(p) == Log[CHOOSE i \in DOMAIN Log : Log[i].ev = "Up" /\ Log[i].side = p]
 TraceWinV == [p \in Sides |-> UpOf(p).n]
-TraceChainV == UpOf("d").held = 1
 TraceOwnerV == [s \in TraceSidsV |->
     IF \E i \in DOMAIN Log : Log[i].ev \in {"Open", "OpenWait"} /\ Log[i].sid = s
     THEN Log[CHOOSE i \in DOMAIN Log : Log[i].ev \in {"Open", "OpenWait"} /\ Log[i].sid = s].side
@@ -20,7 +19,6 @@ TraceOwnerV == [s \in TraceSidsV |->
 \* evaluates such a definition at each use, but a module's constant
 \* definitions once; each only names its value (*V), so a step reads it
 \* instead of going over the trace again.
-TraceChain == TraceChainV
 TraceOwner == TraceOwnerV
 TraceSids == TraceSidsV
 TraceWin == TraceWinV
@@ -57,7 +55,7 @@ RecvStep ==
 \* session of the same id.
 \* LateAccept: Session.answer after the peer's whole CLOSE or reset was read
 \* (the session's Drop): Conn.sendAccept looks at nothing.
-LateAccept(p, s) == Chain /\ Owner[s] # p /\ ss[p][s].st = "gone" /\ ~ss[p][s].acc
+LateAccept(p, s) == Owner[s] # p /\ ss[p][s].st = "gone" /\ ~ss[p][s].acc
 LateAcceptSend(p, s) ==
     /\ LateAccept(p, s)
     /\ ss' = [ss EXCEPT ![p][s].acc = TRUE]

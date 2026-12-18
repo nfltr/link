@@ -48,15 +48,15 @@ constants differ from its file (`scripts/spec-bounds.sh check`).
 | `HopHoldSeq.cfg` | SeqApp = {"R"}, ConcApp = {}, DrainR = FALSE |
 | `Join.cfg` | N = 2 |
 | `JoinClose.cfg` | K = 2 |
-| `Link.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCCredit, Drain = {}, Ends = {0, 1, 2}, MaxOut = 6, MaxPings = 0, Crash = 1, MaxSess = 1 |
-| `LinkBoth.cfg` | Sids = {1, 2}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCBoth, Drain = {}, Ends = {1}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 2 |
-| `LinkCrash.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCCrash, Drain = {}, Ends = {0, 1, 2}, MaxOut = 4, MaxPings = 0, Crash = 1, MaxSess = 1 |
-| `LinkCut.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCCut, Drain = {"l"}, Ends = {3, 5}, MaxOut = 4, MaxPings = 0, Crash = 0, MaxSess = 1 |
-| `LinkCutHalf.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCCut, Drain = {"l"}, Ends = {1, 3, 5}, MaxOut = 4, MaxPings = 0, Crash = 0, MaxSess = 1 |
-| `LinkDrain.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCDrain, Drain = {"l"}, Ends = {0, 1}, MaxOut = 4, MaxPings = 1, Crash = 0, MaxSess = 1 |
-| `LinkRefuse.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCRefuse, Drain = {}, Ends = {0, 3}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
-| `LinkSess.cfg` | Sids = {1, 3}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCDrain, Drain = {}, Ends = {0, 3}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
-| `LinkSessHalf.cfg` | Sids = {1, 3}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, Chain = TRUE, NoSid = 0, MaxBytes <- MCDrain, Drain = {}, Ends = {1}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `Link.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCCredit, Drain = {}, Ends = {0, 1, 2}, MaxOut = 6, MaxPings = 0, Crash = 1, MaxSess = 1 |
+| `LinkBoth.cfg` | Sids = {1, 2}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCBoth, Drain = {}, Ends = {1}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 2 |
+| `LinkCrash.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCCrash, Drain = {}, Ends = {0, 1, 2}, MaxOut = 4, MaxPings = 0, Crash = 1, MaxSess = 1 |
+| `LinkCut.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCCut, Drain = {"l"}, Ends = {3, 5}, MaxOut = 4, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `LinkCutHalf.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCCut, Drain = {"l"}, Ends = {1, 3, 5}, MaxOut = 4, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `LinkDrain.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCDrain, Drain = {"l"}, Ends = {0, 1}, MaxOut = 4, MaxPings = 1, Crash = 0, MaxSess = 1 |
+| `LinkRefuse.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCRefuse, Drain = {}, Ends = {0, 3}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `LinkSess.cfg` | Sids = {1, 3}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCDrain, Drain = {}, Ends = {0, 3}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `LinkSessHalf.cfg` | Sids = {1, 3}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCDrain, Drain = {}, Ends = {1}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
 | `Liveness.cfg` | Iv = 2, To = 4, Late = 1, Rtt = 3, Gap = 1, Sleeps = 0, Horizon = 16 |
 | `LivenessStarve.cfg` | Iv = 2, To = 4, Late = 1, Rtt = 1, Gap = 1, Sleeps = 2, Horizon = 16 |
 | `Pool.cfg` | Ids = {1, 2, 3}, Opens = {1}, Min = 1, Max = 1, Cap = 1, MaxEnv = 2 |
@@ -1218,8 +1218,8 @@ instead of io.EOF. The model's snapshot (`CutBase` plus any of
 `CutEnded`: a session's drop follows its last frame) reaches it;
 `CutLosesNoEnd` (the cut's close drops no session's end but at its 2 s
 bound) fails with mutant `cut-closes-at-once` (the code before), 9
-states deep. Fix: the cut runs closeFlushed whenever the connection has
-FeatureChain, with no ABORT to send too (`mux.go` `Mux.cut`). Guard
+states deep. Fix: the cut runs closeFlushed on every connection (each has
+FeatureChain), with no ABORT to send too (`mux.go` `Mux.cut`). Guard
 `TestDrainDeadlineKeepsAnEndedSessionsClose` (failed before: the peer
 read `link: connection closed`). `Conservation` now holds while both
 sides still write (a frame after the cut's shut goes nowhere: the
@@ -1839,12 +1839,9 @@ carries 'R' (receipt), 'E' (the end acknowledgement, `back`'s "eack") and
 'A' (`back`'s "abort"), each with the stream's id (RFC 9000 varint).
 `RClose` is the receiver's whole `Close` before it read the end: 'C' 'A'
 (`back`'s "close"), the end not known delivered (mutant `close-acks`,
-`AckTruth`) unless the stream carried no byte. The protocol is
-fixed at the handshake, so negotiation is no state of this model: on a
-connection without `ALPNEndAck` (an older peer) `CloseWriteSync` is
-`CloseWrite`, the contract before (`ack-at-write`, best effort, as a link
-peer without FeatureEndAck), and no control byte beyond 'G' and 'D' is
-sent, which an older peer would misread (`TestEndAckOldPeer*`).
+`AckTruth`) unless the stream carried no byte. Every quiclink
+connection speaks `ALPNEndAck` (the only application protocol), so
+negotiation is no state of this model.
 
 Its recorder: `-tags linktrace` with
 `LINKTRACE_ENDACK=<dir>` makes both ends of each session on an

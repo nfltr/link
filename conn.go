@@ -28,7 +28,7 @@ const (
 	typeMsg    = 1
 	typeWindow = 2
 	// Version 2 only.
-	typeOpen   = 3
+	typeOpen   = 3 // retired with the opens of connections without FeatureChain: a frame error
 	typeClose  = 4
 	typePing   = 5
 	typePong   = 6
@@ -73,10 +73,13 @@ const (
 	// featureGrow: the side grows its sessions' windows with the path and
 	// accepts window updates past the peer's hello window, up to MaxWindow;
 	// a window update of 0 bytes is a BLOCKED (WIRE.md section 7,
-	// spec/CreditGrow.tla). Both announced it, or windows stay fixed.
+	// spec/CreditGrow.tla).
 	featureGrow uint32 = 1 << 3
 
 	features = featureReset | featureChain | featureEndAck | featureGrow // what this package announces
+	// required: a peer that does not announce these is refused at the
+	// handshake (a link before v0.14.0; WIRE.md section 6).
+	required = featureChain | featureEndAck | featureGrow
 )
 
 // traceLen is a CHAIN-OPEN's trace.
@@ -270,7 +273,7 @@ func (c *Conn) up(obs Observer, id Identity) {
 		traceUp(c)
 	}
 	c.id, c.credit.obs = id, obs
-	c.credit.grows = c.features&c.peerFeatures&featureGrow != 0 // this side grows its windows only past Window (WindowMax)
+	c.credit.grows = !traceFixedWindows() // this side grows its windows only past Window (WindowMax)
 	if traceOn {
 		traceGrowUp(c)
 	}
@@ -284,12 +287,6 @@ func (c *Conn) up(obs Observer, id Identity) {
 	}
 	go c.keepAlive()
 }
-
-// chain reports whether both sides announced FeatureChain.
-func (c *Conn) chain() bool { return c.features&c.peerFeatures&featureChain != 0 }
-
-// endAcks reports whether both sides announced FeatureEndAck.
-func (c *Conn) endAcks() bool { return c.features&c.peerFeatures&featureEndAck != 0 }
 
 // Version is the connection's wire version: 2, the only one since v0.5.0.
 func (c *Conn) Version() int { return MaxVersion }
@@ -352,7 +349,7 @@ func (c *Conn) sendData(sid string, data []byte, wd *writeDeadline, wclosed *ato
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
 	open := func(n int) error {
-		if wclosed.Load() || !c.credit.sendable(sid, c.chain(), n) {
+		if wclosed.Load() || !c.credit.sendable(sid, n) {
 			return io.ErrClosedPipe
 		}
 		return nil
@@ -435,15 +432,9 @@ func (c *Conn) sendOpen(sid string, header []byte, ch Chain) error {
 		return ErrFull
 	}
 	c.credit.open(sid, byUs)
-	var err error
-	if c.chain() {
-		b := make([]byte, 0, 1+traceLen+len(header))
-		b = append(append(append(b, ch.Hops), ch.Trace[:]...), header...)
-		err = c.frameWaitLocked(typeChainOpen, sid, b, nil, goingAway)
-	} else {
-		err = c.frameWaitLocked(typeOpen, sid, header, nil, goingAway)
-	}
-	if err != nil {
+	b := make([]byte, 0, 1+traceLen+len(header))
+	b = append(append(append(b, ch.Hops), ch.Trace[:]...), header...)
+	if err := c.frameWaitLocked(typeChainOpen, sid, b, nil, goingAway); err != nil {
 		c.credit.forget(sid, -1) // the peer never heard of it
 		if traceOn && err == ErrGoAway {
 			traceEv(c.credit.tr, traceEvent{ev: "OpenRefused", sid: sid})
@@ -479,7 +470,7 @@ func (c *Conn) sendAccept(sid string, hops uint8) error {
 // on a session the peer opened and nothing answered (FeatureChain): a
 // caller of Conn sends no answers of its own. wmu is held.
 func (c *Conn) acceptLocked(sid string, wd *writeDeadline) error {
-	if !c.chain() || !c.credit.answering(sid) {
+	if !c.credit.answering(sid) {
 		return nil
 	}
 	err := c.frameLocked(typeAccept, sid, []byte{0}, wd)
@@ -822,7 +813,7 @@ func (c *Conn) frameWaitLocked(typ byte, sid string, body []byte, wd *writeDeadl
 		waited = true
 	}
 	n := len(body)
-	withSID := typ == typeData || typ == typeOpen || typ == typeClose || typ >= typeAccept
+	withSID := typ == typeData || typ == typeClose || typ >= typeAccept
 	if withSID {
 		n += 1 + len(sid)
 	}
@@ -1215,7 +1206,7 @@ func (c *Conn) next() (rframe, error) {
 		}
 		if ok {
 			if n := len(f.Data); n > 0 {
-				known, err := c.credit.receivedSID(f.sid, n, c.chain())
+				known, err := c.credit.receivedSID(f.sid, n)
 				if err != nil {
 					c.lost(err)
 					return rframe{}, err
@@ -1281,13 +1272,10 @@ func (c *Conn) recv() (rframe, bool, error) {
 			return rframe{}, false, nil
 		}
 		return rframe{}, false, c.credit.Grant(sid, inc)
-	case typeOpen, typeChainOpen:
+	case typeChainOpen:
 		l := int(c.rhdr[5])
-		fixed := 0
-		if typ == typeChainOpen {
-			fixed = 1 + traceLen
-		}
-		if (typ == typeChainOpen) != c.chain() || l > n-1-fixed || n-1-l-fixed > MaxHeader {
+		fixed := 1 + traceLen
+		if l > n-1-fixed || n-1-l-fixed > MaxHeader {
 			return rframe{}, false, ErrFrame
 		}
 		b := make([]byte, n-1)
@@ -1306,15 +1294,10 @@ func (c *Conn) recv() (rframe, bool, error) {
 			traceEv(c.credit.tr, traceEvent{ev: "Recv", t: "open", sid: sid})
 		}
 		f := rxFrame{SID: sid, Open: true, Header: b[l+fixed:]}
-		if fixed > 0 {
-			f.Chain.Hops = b[l]
-			copy(f.Chain.Trace[:], b[l+1:])
-		}
+		f.Chain.Hops = b[l]
+		copy(f.Chain.Trace[:], b[l+1:])
 		return rframe{rxFrame: f}, true, nil
 	case typeAccept:
-		if !c.chain() {
-			return rframe{}, false, ErrFrame
-		}
 		b, err := c.small(n, 2, 2+MaxSID)
 		if err != nil {
 			return rframe{}, false, err
@@ -1334,7 +1317,7 @@ func (c *Conn) recv() (rframe, bool, error) {
 		return rframe{rxFrame: rxFrame{SID: sid, Accept: true, Chain: Chain{Hops: b[n-1]}}}, true, nil
 	case typeAbort:
 		l := int(c.rhdr[5])
-		if !c.chain() || n < 9+l || n > 9+l+MaxAbortMsg {
+		if n < 9+l || n > 9+l+MaxAbortMsg {
 			return rframe{}, false, ErrFrame
 		}
 		b := make([]byte, n-1)
@@ -1447,9 +1430,6 @@ func (c *Conn) recv() (rframe, bool, error) {
 		})
 		return rframe{}, false, nil
 	case typeEndAck:
-		if !c.endAcks() {
-			return rframe{}, false, ErrFrame
-		}
 		b, err := c.small(n, 1, 1+MaxSID)
 		if err != nil {
 			return rframe{}, false, err
@@ -1464,14 +1444,10 @@ func (c *Conn) recv() (rframe, bool, error) {
 }
 
 // sendEndAck buffers an ENDACK for sid (FeatureEndAck): this side's
-// reader took the peer's half close (WIRE.md section 13). On a
-// connection without the bit it sends nothing.
+// reader took the peer's half close (WIRE.md section 13).
 func (c *Conn) sendEndAck(sid string) error {
 	if len(sid) > MaxSID {
 		return errSID
-	}
-	if !c.endAcks() {
-		return nil
 	}
 	c.wmu.Lock()
 	defer c.wmu.Unlock()

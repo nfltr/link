@@ -20,17 +20,14 @@ import (
 
 // ChainSession is a Session on a Link that answers opens: a Node's (a
 // *link.Session: chaining is every link side's since v0.10.0), a quiclink
-// session over a
-// connection that negotiated chaining (quiclink v0.4.0). Assert it; a
-// Session without it is spliced like a net.Conn. Answers says whether
-// this session's connection carries answers; the methods are
+// session. Assert it; a
+// Session without it is spliced like a net.Conn. The methods are
 // *link.Session's (see there): Accept answers an open yes, Refuse no with
 // a code and a message, AbortWith resets with them, Answered waits for the
 // peer's answer, and the *Path / *With forms carry the path's hop counts
 // (Forward).
 type ChainSession interface {
 	Session
-	Answers() bool
 	Accept() error
 	AcceptPath(pathLen uint8) error
 	Refuse(code uint32, msg string) error
@@ -283,7 +280,7 @@ func Forward(route Route, cfg link.ForwardConfig) func(peer string, header []byt
 		}
 		j.dir(0)
 		var pathLen uint8
-		if cout, ok := out.(ChainSession); ok && cout.Answers() {
+		if cout, ok := out.(ChainSession); ok {
 			err = cout.Answered(ctx)
 			pathLen = cout.PathLen()
 		}

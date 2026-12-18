@@ -272,12 +272,8 @@ func TestOpenOfAnOpenIDIsRefused(t *testing.T) {
 	if err := c.sendOpenFrame("1", nil); !errors.Is(err, errSIDInUse) {
 		t.Fatalf("second SendOpen of an open id: %v, want errSIDInUse", err)
 	}
-	c.wmu.Lock() // a peer that sends one anyway, as the open it sent (a plain OPEN on a chain connection is refused for its type alone)
-	typ, body := byte(typeOpen), []byte(nil)
-	if c.chain() {
-		typ, body = typeChainOpen, make([]byte, 1+traceLen)
-	}
-	err := c.frameLocked(typ, "1", body, nil)
+	c.wmu.Lock() // a peer that sends one anyway, as the open it sent
+	err := c.frameLocked(typeChainOpen, "1", make([]byte, 1+traceLen), nil)
 	c.wmu.Unlock()
 	if err != nil {
 		t.Fatal(err)

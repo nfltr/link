@@ -186,6 +186,30 @@ func TestHandshakeVersionNegotiation(t *testing.T) {
 	}
 }
 
+// A peer that does not announce FeatureChain, FeatureEndAck and
+// FeatureGrow (a link before v0.14.0) is refused at the handshake on
+// either side, with an error that names the fix: the listener before it
+// replies or checks the credential, the dialer once it read the reply.
+func TestHandshakeRefusesAPeerWithoutRequiredFeatures(t *testing.T) {
+	for _, bit := range []uint32{featureChain, featureEndAck, featureGrow} {
+		hello := appendHelloV2(nil, helloV2{maxVersion: MaxVersion, features: features &^ bit, window: testWindow,
+			maxSessions: DefaultMaxSessions, liveness: LivenessFast, method: MethodToken, auth: []byte("x")})
+		var out bytes.Buffer
+		_, _, err := Server(context.Background(), bufConn{r: bytes.NewReader(hello), w: &out}, v2cfg)
+		if !errors.Is(err, ErrHandshake) || !strings.Contains(err.Error(), "the dialer") || !strings.Contains(err.Error(), "upgrade it") {
+			t.Fatalf("bit %d: Server: %v, want ErrHandshake naming the dialer and the upgrade", bit, err)
+		}
+		if out.Len() != 0 {
+			t.Fatalf("bit %d: Server replied %x", bit, out.Bytes())
+		}
+		reply := appendReplyV2(nil, replyV2{features: features &^ bit, window: testWindow, maxSessions: DefaultMaxSessions})
+		_, err = Client(context.Background(), bufConn{r: bytes.NewReader(reply), w: io.Discard}, Config{Auth: testToken})
+		if !errors.Is(err, ErrHandshake) || !strings.Contains(err.Error(), "the listener") || !strings.Contains(err.Error(), "upgrade it") {
+			t.Fatalf("bit %d: Client: %v, want ErrHandshake naming the listener and the upgrade", bit, err)
+		}
+	}
+}
+
 func TestHandshakeRefusals(t *testing.T) {
 	a, b := tcpPair(t)
 	errc := make(chan error, 1)

@@ -255,7 +255,7 @@ func (n *Node) newPool(peer string, pp *peerPool) *link.Pool {
 
 // acceptDialled hands a session peer opened on a connection this Node
 // dialled to Serve's accept; before Serve or once draining, it is refused
-// (link.CodeRefused, link.CodeDraining; a reset without FeatureChain).
+// (link.CodeRefused, link.CodeDraining).
 func (n *Node) acceptDialled(peer string, h []byte, s *link.Session) {
 	n.mu.Lock()
 	accept, draining := n.accept, n.draining

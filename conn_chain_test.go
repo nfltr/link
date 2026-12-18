@@ -26,7 +26,7 @@ func connPairChain(t *testing.T) (opener, accepter *Conn) {
 		t.Fatal(err)
 	}
 	acc := <-done
-	if acc == nil || !o.chain() || !acc.chain() {
+	if acc == nil {
 		t.Fatal("no FeatureChain connection")
 	}
 	t.Cleanup(func() { _ = o.Close(); _ = acc.Close() })

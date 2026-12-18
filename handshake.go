@@ -200,7 +200,7 @@ func Client(ctx context.Context, nc net.Conn, cfg Config) (*Conn, error) {
 		return nil, fmt.Errorf("link: auth payload of %d bytes", len(auth))
 	}
 	h := appendHelloV2(nil, helloV2{
-		maxVersion: MaxVersion, features: cfg.announce(), window: uint32(cfg.Window), maxSessions: uint32(cfg.MaxSessions), // #nosec G115 -- checked
+		maxVersion: MaxVersion, features: features, window: uint32(cfg.Window), maxSessions: uint32(cfg.MaxSessions), // #nosec G115 -- checked
 		liveness: cfg.Liveness, method: method, auth: auth,
 	})
 	if _, err := nc.Write(h); err != nil {
@@ -216,8 +216,11 @@ func Client(ctx context.Context, nc net.Conn, cfg Config) (*Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := checkFeatures(rep.features, "listener"); err != nil {
+		return nil, err
+	}
 	c := newConnV2(nc, cfg, int(rep.window), int(rep.maxSessions), true)
-	c.peerFeatures, c.features = rep.features, cfg.announce()
+	c.peerFeatures, c.features = rep.features, features
 	c.up(cfg.Observer, Identity{})
 	return c, nil
 }
@@ -258,12 +261,15 @@ func Server(ctx context.Context, nc net.Conn, cfg Config) (*Conn, Identity, erro
 		if err != nil {
 			return nil, Identity{}, err
 		}
+		if err := checkFeatures(h.features, "dialer"); err != nil {
+			return nil, Identity{}, err
+		}
 		id, err := cfg.Auth.Verify(ctx, cs, h.method, h.auth)
 		if err != nil {
 			_, _ = nc.Write([]byte{statusRefused})
 			return nil, Identity{}, fmt.Errorf("%w: %w", ErrAuth, err)
 		}
-		rep := appendReplyV2(nil, replyV2{features: cfg.announce(), window: uint32(cfg.Window), maxSessions: uint32(cfg.MaxSessions)}) // #nosec G115 -- checked
+		rep := appendReplyV2(nil, replyV2{features: features, window: uint32(cfg.Window), maxSessions: uint32(cfg.MaxSessions)}) // #nosec G115 -- checked
 		if _, err := nc.Write(rep); err != nil {
 			return nil, Identity{}, err
 		}
@@ -274,7 +280,7 @@ func Server(ctx context.Context, nc net.Conn, cfg Config) (*Conn, Identity, erro
 			cfg.Liveness = h.liveness
 		}
 		c := newConnV2(nc, cfg, int(h.window), int(h.maxSessions), false)
-		c.peerFeatures, c.features = h.features, cfg.announce()
+		c.peerFeatures, c.features = h.features, features
 		c.up(cfg.Observer, id)
 		return c, id, nil
 	case v > 0:
@@ -283,6 +289,15 @@ func Server(ctx context.Context, nc net.Conn, cfg Config) (*Conn, Identity, erro
 	default:
 		return nil, Identity{}, ErrFrame
 	}
+}
+
+// checkFeatures refuses a peer that does not announce every required
+// feature bit (WIRE.md section 6): a link before v0.14.0.
+func checkFeatures(peer uint32, who string) error {
+	if m := required &^ peer; m != 0 {
+		return fmt.Errorf("%w: the %s announces features %#x, without the required %#x (FeatureChain, FeatureEndAck, FeatureGrow): it runs a link before v0.14.0; upgrade it to this version", ErrHandshake, who, peer, m)
+	}
+	return nil
 }
 
 // dialerHint is what to check when a dialer's hello fails for no TLS

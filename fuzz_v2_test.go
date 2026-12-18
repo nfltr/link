@@ -187,9 +187,6 @@ func recvV2(t *testing.T, wire []byte, chain bool) {
 					t.Fatalf("accepted %d bytes for a session, window %d", accepted, testWindow)
 				}
 			}
-			if !chain && (m.Accept || m.Abort != nil || m.Chain != (Chain{})) {
-				t.Fatalf("a FeatureChain frame %+v on a connection without it", m)
-			}
 			if a := m.Abort; a != nil && (len(a.Msg) > MaxAbortMsg || !utf8.ValidString(a.Msg)) {
 				t.Fatalf("abort %+v past its bounds", a)
 			}

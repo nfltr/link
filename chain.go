@@ -16,10 +16,8 @@ import (
 
 // featureChain is feature bit 1 (WIRE.md section 6): the side reads
 // ACCEPT, ABORT and CHAIN-OPEN frames, answers every session opened to it
-// (Accept or Refuse) and opens sessions with CHAIN-OPEN. A connection
-// where both sides announced it carries answers and typed aborts
-// (Session.Answers); one where either did not is byte for byte the
-// v0.9.4 connection.
+// (Accept or Refuse) and opens sessions with CHAIN-OPEN. Every
+// connection requires it (Conn handshake, checkFeatures).
 const featureChain uint32 = 1 << 1
 
 // Trace identifies a path of joined sessions end to end: the origin picks
@@ -67,8 +65,7 @@ var codeNames = [...]string{"unspecified", "refused", "draining", "hop limit", "
 // one at a UTF-8 boundary, decoders refuse it.
 const MaxAbortMsg = 1024
 
-// Abort is a session's typed end on a connection with chaining (Answers;
-// WIRE.md section 12): a refusal
+// Abort is a session's typed end (chaining, WIRE.md section 12): a refusal
 // (the accepter's answer instead of its accept) or a reset (either side,
 // any time). Reads of the session, and Answered, return it.
 // errors.Is(a, ErrOpenRefused) for refusals; errors.Is(a, ErrReset) for
@@ -132,11 +129,6 @@ func (a *Abort) Is(target error) bool {
 // ErrOpenRefused is what a refused session's Answered and reads match
 // (errors.Is): the *Abort says who and why.
 var ErrOpenRefused = errors.New("link: session refused")
-
-// ErrNoAnswers is Answered on a session whose connection has no
-// chaining (Answers is false: a peer of link v0.9 or older): its peer
-// does not answer opens.
-var ErrNoAnswers = errors.New("link: the peer does not answer opens (no FeatureChain)")
 
 // ErrDrainDeadline is matched (errors.Is) by the error of a session that
 // a draining Mux's deadline cut, on the side that drained: a splice
@@ -252,15 +244,9 @@ type HopEvent struct {
 	Moved func() (in, out int64)
 }
 
-// Answers reports whether the session's connection has chaining
-// (WIRE.md section 12; both link sides since v0.10.0): the accepter answers the open (Accept, Refuse), aborts
-// carry a reason, and the open carried a Chain.
-func (s *Session) Answers() bool { return s.answers }
-
 // Chain is where the session is on its path: the CHAIN-OPEN's for a
 // session the peer opened, Open's (its Trace picked) for one this
-// side opened. Zero on a connection without chaining (Answers), but for
-// Open's own.
+// side opened.
 func (s *Session) Chain() Chain { return s.chain }
 
 // PathLen is, once Answered returned nil, the hops beyond the peer to the
@@ -276,15 +262,12 @@ func (s *Session) PathLen() uint8 {
 // nil once it accepted (at the end of a path of Forward hops: once the far
 // end accepted), the *Abort of its refusal (errors.Is ErrOpenRefused), or
 // the error that ended the session before an answer (a reset's *Abort,
-// the connection's end), or ctx's error. ErrNoAnswers on a connection
-// without chaining (Answers); nil on a session the peer opened. Bytes written
+// the connection's end), or ctx's error. Nil on a session the peer
+// opened. Bytes written
 // before the answer are sent (no round trip per hop); toward a refused
 // session they are discarded.
 func (s *Session) Answered(ctx context.Context) error {
-	switch {
-	case !s.answers:
-		return ErrNoAnswers
-	case s.accepter:
+	if s.accepter {
 		return nil
 	}
 	select {
@@ -307,7 +290,7 @@ func (s *Session) Answered(ctx context.Context) error {
 // CloseWrite or Close answers so too; a side that may wait
 // before writing (a far end that dialled its target) calls it, since the
 // opener's Answered waits for it. It does nothing on a session this side
-// opened, on a connection without chaining (Answers), or once answered.
+// opened, or once answered.
 func (s *Session) Accept() error { return s.answer(0, true) }
 
 // AcceptPath is Accept for a hop that joined the session to a path
@@ -318,8 +301,7 @@ func (s *Session) AcceptPath(pathLen uint8) error { return s.answer(pathLen, tru
 // Refuse answers a session the peer opened: no, with code (CodeApp and
 // up are the application's) and msg (cut to MaxAbortMsg bytes of UTF-8).
 // The opener's Answered and reads return the *Abort. The session ends.
-// It fails once the session was answered (AbortWith it instead). On a
-// connection without chaining (Answers) it is Reset.
+// It fails once the session was answered (AbortWith it instead).
 func (s *Session) Refuse(code uint32, msg string) error {
 	return s.AbortWith(&Abort{Refused: true, Code: code, Msg: msg})
 }
@@ -329,7 +311,7 @@ func (s *Session) Refuse(code uint32, msg string) error {
 // (errors.Is ErrReset). Reads and writes here end with the abort too (an
 // *Abort, errors.Is ErrReset), never a clean end. A hop passing on an
 // abort from the other side of a join sets Hops (the abort's own Hops
-// plus one). On a connection without chaining (Answers) it is Reset.
+// plus one).
 func (s *Session) AbortWith(a *Abort) error {
 	if debugOn {
 		debugReleased(s)
@@ -354,13 +336,7 @@ func (s *Session) AbortWith(a *Abort) error {
 		if s.peerClosed.Load() {
 			return
 		}
-		var err error
-		if s.answers {
-			err = s.m.c.sendAbort(s.id, a)
-		} else {
-			err = s.m.c.sendResetFrame(s.id)
-		}
-		if err == nil {
+		if err := s.m.c.sendAbort(s.id, a); err == nil {
 			_ = s.m.c.flush()
 		}
 	})
@@ -369,14 +345,14 @@ func (s *Session) AbortWith(a *Abort) error {
 
 // autoAccept answers an accepter's session before its first frame.
 func (s *Session) autoAccept() {
-	if s.accepter && s.answers && !s.ans.Load() {
+	if s.accepter && !s.ans.Load() {
 		_ = s.answer(0, false)
 	}
 }
 
 // answer sends the accepter's ACCEPT once (flush: write it now).
 func (s *Session) answer(hops uint8, flush bool) error {
-	if !s.accepter || !s.answers {
+	if !s.accepter {
 		return nil
 	}
 	var err error

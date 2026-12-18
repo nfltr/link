@@ -26,8 +26,8 @@ new 		_ = sid // the peer never heard of it
 mutant accept-without-answering Trace.tla:Accept
 run ^(TestConnSendsAnswerPeerOpens|TestChainHalfClose)$
 file conn.go
-old 	if !c.chain() || !c.credit.answering(sid) {
-new 	if !c.chain() {
+old 	if !c.credit.answering(sid) {
+new 	if false {
 
 mutant recv-open-id-in-use Trace.tla:Recv
 run ^TestOpenOfAnOpenIDIsRefused$
@@ -56,7 +56,7 @@ new 	if r+s.owed < s.win/64 {
 mutant senddata-unanswered Trace.tla:SendData
 run ^TestWriteAfterRefuseSendsNoData$
 file credit.go
-old 	ok := s != nil && (!chain || s.by != byPeer || s.answered)
+old 	ok := s != nil && (s.by != byPeer || s.answered)
 new 	ok := s != nil
 
 mutant window-past-limit Trace.tla:Window

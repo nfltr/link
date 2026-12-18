@@ -103,40 +103,31 @@ func TestGrantPastTheHelloWindow(t *testing.T) {
 
 // End to end over a 20 ms round trip: the window grows, the sender's
 // BLOCKEDs go out, the growth comes back to the budget when the session
-// ends; toward a peer without FeatureGrow (v0.13) it stays and the sender
-// sends no BLOCKED.
+// ends.
 func TestWindowGrowsOverALongPath(t *testing.T) {
 	if traceFixedWindows() {
 		t.Skip("a fixed-window recorder runs: no FeatureGrow (Trace.tla checks Link.tla's windows)")
 	}
-	for _, old := range []bool{false, true} {
-		r := newChainRig(t, rigOpts{n: 1, window: DefaultWindow, noGrow: old, wrap: func(_ int, nc net.Conn) net.Conn {
-			return newDelayConn(nc, 10*time.Millisecond)
-		}}, farSink)
-		s := r.open("sink")
-		buf := make([]byte, 256<<10)
-		for sent := 0; sent < 32<<20; sent += len(buf) {
-			if _, err := s.Write(buf); err != nil {
-				t.Fatal(err)
-			}
+	r := newChainRig(t, rigOpts{n: 1, window: DefaultWindow, wrap: func(_ int, nc net.Conn) net.Conn {
+		return newDelayConn(nc, 10*time.Millisecond)
+	}}, farSink)
+	s := r.open("sink")
+	buf := make([]byte, 256<<10)
+	for sent := 0; sent < 32<<20; sent += len(buf) {
+		if _, err := s.Write(buf); err != nil {
+			t.Fatal(err)
 		}
-		lm := r.links[0].lm.c
-		st := lm.Stats()
-		_ = s.CloseWrite()
-		_, _ = io.Copy(io.Discard, s)
-		if old {
-			if st.WindowGrowths != 0 {
-				t.Errorf("v0.13 dialer: %d growths, want 0", st.WindowGrowths)
-			}
-			continue
-		}
-		if st.WindowGrowths == 0 || st.WindowGrown == 0 || st.WindowGrown > DefaultWindowMax-DefaultWindow {
-			t.Errorf("growths %d, grown %d: want some, at most %d", st.WindowGrowths, st.WindowGrown, DefaultWindowMax-DefaultWindow)
-		}
-		r.idle()
-		if g := lm.Stats().WindowGrown; g != 0 {
-			t.Errorf("grown %d after the session ended, want 0", g)
-		}
+	}
+	lm := r.links[0].lm.c
+	st := lm.Stats()
+	_ = s.CloseWrite()
+	_, _ = io.Copy(io.Discard, s)
+	if st.WindowGrowths == 0 || st.WindowGrown == 0 || st.WindowGrown > DefaultWindowMax-DefaultWindow {
+		t.Errorf("growths %d, grown %d: want some, at most %d", st.WindowGrowths, st.WindowGrown, DefaultWindowMax-DefaultWindow)
+	}
+	r.idle()
+	if g := lm.Stats().WindowGrown; g != 0 {
+		t.Errorf("grown %d after the session ended, want 0", g)
 	}
 }
 

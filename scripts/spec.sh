@@ -91,7 +91,6 @@ CONSTANTS
     Sids <- TraceSids
     Owner <- TraceOwner
     Win <- TraceWin
-    Chain <- TraceChain
     NoSid = ""
     Chunk = 0
     Mutant = "none"

@@ -30,7 +30,6 @@ import (
 type rigLink struct {
 	dm, lm *Mux // the dialer's (hop i) and the listener's (hop i+1)
 	tls    bool
-	chain  bool // both sides announce FeatureChain
 }
 
 type chainRig struct {
@@ -41,18 +40,15 @@ type chainRig struct {
 	routeHook func(hop int, in *Session)
 }
 
-// rigOpts shapes a rig: n links, each over TLS where tlsAt(i), each
-// announcing FeatureChain unless noChainAt(i).
+// rigOpts shapes a rig: n links, each over TLS where tlsAt(i).
 type rigOpts struct {
-	n         int
-	tlsAt     func(i int) bool
-	noChainAt func(i int) bool
-	window    int
-	live      Liveness
-	cfg       ForwardConfig
-	wrap      func(i int, nc net.Conn) net.Conn // the dialer's side of link i
-	noGrow    bool                              // the dialers announce no FeatureGrow (v0.13's)
-	hop       bool                              // the hops' conns are Config.Hop (relay-core's)
+	n      int
+	tlsAt  func(i int) bool
+	window int
+	live   Liveness
+	cfg    ForwardConfig
+	wrap   func(i int, nc net.Conn) net.Conn // the dialer's side of link i
+	hop    bool                              // the hops' conns are Config.Hop (relay-core's)
 }
 
 func newChainRig(t testing.TB, o rigOpts, far func([]byte, *Session)) *chainRig {
@@ -63,7 +59,7 @@ func newChainRig(t testing.TB, o rigOpts, far func([]byte, *Session)) *chainRig 
 	r := &chainRig{t: t, refuseAt: map[int]*Abort{}}
 	var stls, ctls *tls.Config
 	for i := range o.n {
-		l := &rigLink{tls: o.tlsAt != nil && o.tlsAt(i), chain: o.noChainAt == nil || !o.noChainAt(i)}
+		l := &rigLink{tls: o.tlsAt != nil && o.tlsAt(i)}
 		a, b := tcpPair(t)
 		if o.wrap != nil {
 			a = o.wrap(i, a)
@@ -74,8 +70,8 @@ func newChainRig(t testing.TB, o rigOpts, far func([]byte, *Session)) *chainRig 
 			}
 			a, b = tls.Client(a, ctls), tls.Server(b, stls)
 		}
-		dcfg := Config{Window: o.window, Auth: testToken, Liveness: o.live, noChain: !l.chain, noGrow: o.noGrow}
-		lcfg := Config{Window: o.window, Auth: testToken, noChain: !l.chain}
+		dcfg := Config{Window: o.window, Auth: testToken, Liveness: o.live}
+		lcfg := Config{Window: o.window, Auth: testToken}
 		dcfg.Hop, lcfg.Hop = o.hop && i > 0, o.hop && i < o.n-1
 		if i < o.n-1 { // hop i+1 forwards what link i brings
 			obs := &hopObserver{}
@@ -621,40 +617,6 @@ func TestChainDrainMiddleHop(t *testing.T) {
 			<-drained
 		})
 	}
-}
-
-// TestChainMixedLegs: a leg without FeatureChain (a v0.9.4 peer) keeps
-// today's semantics on it: Answers false there, and the hop before it
-// accepts once its Route returned.
-func TestChainMixedLegs(t *testing.T) {
-	t.Parallel() // waits on timers and peers, not the CPU: overlaps the others
-	t.Run("origin leg", func(t *testing.T) {
-		r := newChainRig(t, rigOpts{n: 3, noChainAt: func(i int) bool { return i == 0 }}, farEcho)
-		s := r.open("x")
-		if s.Answers() || !errors.Is(s.Answered(context.Background()), ErrNoAnswers) {
-			t.Fatal("answers on a leg without FeatureChain")
-		}
-		roundTrip(t, s, 1<<20)
-		r.idle()
-	})
-	t.Run("last leg", func(t *testing.T) {
-		r := newChainRig(t, rigOpts{n: 3, noChainAt: func(i int) bool { return i == 2 }}, farEcho)
-		s := r.open("x")
-		if err := s.Answered(context.Background()); err != nil || s.PathLen() != 2 {
-			t.Fatalf("%v, PathLen %d", err, s.PathLen())
-		}
-		roundTrip(t, s, 1<<20)
-		r.idle()
-	})
-	t.Run("refused on the old leg", func(t *testing.T) {
-		r := newChainRig(t, rigOpts{n: 2, noChainAt: func(i int) bool { return i == 1 }}, nil)
-		s := r.open("x")
-		_ = s.Answered(context.Background()) // accepted at hop 1, then reset
-		_, err := io.ReadAll(s)
-		if a := errAbort(t, err); a.Code != CodeUnspecified || a.Hops != 1 {
-			t.Fatalf("abort %+v", a)
-		}
-	})
 }
 
 // TestChainAnswerTimeout: no onward answer within AnswerTimeout: the

@@ -18,7 +18,7 @@ import (
 // The chain cases: a path origin -> hop -> far end over two Pairs, the hop
 // serving peerlink.Forward on the first Pair's B with a Route that opens
 // on the second Pair's A. Where the sessions answer opens
-// (peerlink.ChainSession with Answers), the typed outcomes are checked:
+// (peerlink.ChainSession), the typed outcomes are checked:
 // the far end's answer at the origin, codes, which hop; otherwise (an
 // implementation without answers) the plain contract: bytes, io.EOF only
 // at a clean end.
@@ -49,7 +49,7 @@ func (c chainPath) open(t *testing.T, header string) peerlink.Session {
 
 // answers is s's ChainSession when its connection answers opens.
 func answers(s peerlink.Session) peerlink.ChainSession {
-	if cs, ok := s.(peerlink.ChainSession); ok && cs.Answers() {
+	if cs, ok := s.(peerlink.ChainSession); ok {
 		return cs
 	}
 	return nil
@@ -131,7 +131,7 @@ func testChainRefuse(t *testing.T, newPair func(*testing.T) Pair) {
 func testChainAbortFar(t *testing.T, newPair func(*testing.T) Pair) {
 	c := newChainPath(t, newPair, link.ForwardConfig{}, func(_ string, _ []byte, s peerlink.Session) {
 		_, _ = s.Write([]byte("partial"))
-		if cs, ok := s.(peerlink.ChainSession); ok && cs.Answers() {
+		if cs, ok := s.(peerlink.ChainSession); ok {
 			_ = cs.AbortWith(&link.Abort{Code: link.CodeApp + 2, Msg: "target died"})
 			return
 		}

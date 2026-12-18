@@ -70,7 +70,7 @@
 //     sessions), [ErrGoAway] (the connection is going away); Mux.Open after
 //     Serve returned: net.ErrClosed.
 //   - [Session.Answered]: nil (accepted), an [*Abort] ([ErrOpenRefused]: a
-//     refusal), [ErrNoAnswers] (the peer predates chaining), ctx's error.
+//     refusal), ctx's error.
 //   - [Session.CloseWriteSync]: [ErrReset] (the peer closed the session
 //     before the end reached it), [ErrEndAckIdle] (the far end acknowledged
 //     nothing for 30 s), [ErrConnClosed], CloseWrite's.

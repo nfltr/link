@@ -98,18 +98,18 @@ ends the connection (`ErrFrame`, `ErrCredit` or `ErrFull`).
 | 0 | data | sid, payload | sid_len at most length - 1; the payload may be empty; at most 2^20 per frame (senders split) |
 | 1 | message | opaque bytes | never empty; reserved since v0.13.0: link sends none and a receiver drops it (link v0.12 and older sent it for callers that drove a `Conn` themselves) |
 | 2 | window | sid, increment(4) | body exactly 5 + sid_len |
-| 3 | open | sid, header | header at most 65536 |
+| 3 | open | | retired: a protocol error (chain-open replaces it, section 12) |
 | 4 | close | sid, code(1) | body exactly 2 + sid_len; code 0, 1 or 2 (section 5) |
 | 5 | ping | 8 opaque bytes | body exactly 8 |
 | 6 | pong | the ping's 8 bytes | body exactly 8 |
 | 7 | goaway | drain_ms(4), reason | reason at most 1024; body at least 4; reason `0xFF code(1) text` or (link v0.14 and older) UTF-8 text (section 9) |
-| 8 | accept | sid, hops(1) | `FeatureChain` only (section 12) |
+| 8 | accept | sid, hops(1) | section 12 |
 | 9 | abort | sid, kind(1), code(4), hops(1), msg_len(2), msg | `FeatureChain` only (section 12) |
-| 10 | chain-open | sid, hops(1), trace(16), header | `FeatureChain` only (section 12) |
-| 11 | endack | sid | body exactly 1 + sid_len; `FeatureEndAck` only (section 13) |
-| 12-255 | | | unknown: a protocol error (8-10 too, on a connection without `FeatureChain`; 11 without `FeatureEndAck`) |
+| 10 | chain-open | sid, hops(1), trace(16), header | header at most 65536 (section 12) |
+| 11 | endack | sid | body exactly 1 + sid_len (section 13) |
+| 12-255 | | | unknown: a protocol error |
 
-Data and open frames go to their sessions; window, ping, pong and goaway
+Data and chain-open frames go to their sessions; window, ping, pong and goaway
 frames are applied by the receiver itself. Session ids that begin with
 `_` are never picked by link (its ids are uvarints, section 5); a peer's
 open of one is taken like any other.
@@ -118,7 +118,7 @@ open of one is taken like any other.
 
 A session is a pair of byte streams identified by its sid.
 
-- **Open.** A side opens a session with an open frame; its header is the
+- **Open.** A side opens a session with a chain-open frame (section 12); its header is the
   opener's bytes (what the session is for). The open starts the session's
   credit on both sides (section 7). An open past the receiver's
   max_sessions (sessions opened by the peer and not yet closed) is a
@@ -162,8 +162,10 @@ announced it.
 | 2 | `FeatureEndAck` | v0.13.0 | the side reads endack frames and acknowledges the peer's half close once its reader took it (section 13) |
 | 3 | `FeatureGrow` | v0.14.0 | the side reads a window frame of increment 0 as BLOCKED, may grow its sessions' windows past its hello window, and takes window frames up to `MaxWindow` (section 7) |
 
-Bits 4-31 are reserved. A connection where either side lacks a bit is
-byte for byte a connection without it.
+Bits 1, 2 and 3 are required: a side refuses a peer whose hello or reply
+lacks any of them (a link before v0.14.0) with a handshake error; a
+listener closes without a reply. Bits 4-31 are reserved. A connection
+where either side lacks bit 0 is byte for byte a connection without it.
 
 ## 7. Credit (per-session flow control)
 
@@ -184,7 +186,7 @@ not yet returned:
 A connection's buffered bytes are therefore at most max_sessions x window
 per direction. A session whose reader is slow stalls only itself.
 
-Where both sides announced bit 3 (`FeatureGrow`), a session's window
+A session's window (bit 3, `FeatureGrow`, required: section 6)
 starts at the hello's window and may grow (spec/CreditGrow.tla):
 
 - A sender that must wait for credit sends a window frame of increment 0
@@ -298,13 +300,13 @@ objects:
 - A valid vector has its fields in `hello`, `reply` or `frame` (byte
   fields in hex): they encode to `hex`, and `hex` decodes to them.
 - An invalid vector has `invalid`: the error a decoder refuses `hex` with
-  (`ErrFrame`, `ErrCredit`, `ErrVersion`, or `error` for any).
+  (`ErrFrame`, `ErrCredit`, `ErrVersion`, `ErrHandshake`, or `error` for
+  any).
 - Frame vectors are decoded on a connection where session `01` is open
   with its full credit, the listener's window 262144, and every byte of
   `hex` must be consumed. Window frames are decoded after the session
   sent `increment` bytes. A vector with `"chain": true` is decoded on a
-  connection where both sides announced `FeatureChain` and the decoder
-  opened session `01` (no answer yet); its frame fields are `hops`,
+  connection where the decoder opened session `01` (no answer yet); its frame fields are `hops`,
   `trace`, `kind` (`refuse` or `reset`), `abort_code` and `msg`. An
   invalid vector's `hex` may hold two frames when the second is what the
   first makes invalid (a second accept).
@@ -313,12 +315,12 @@ An implementation in another language can run the same vectors.
 
 ## 12. Chaining (`FeatureChain`)
 
-Where both sides announced bit 1, sessions answer their opens and end
+On every connection (bit 1 is required: section 6) sessions answer their opens and end
 with typed reasons, so that sessions joined end to end (a path
 `origin -> hop -> ... -> far end`, each arrow a connection of its own)
 report the far end's answer, and why and where a path broke.
 
-- **Chain-open (10)** replaces open (3), which is then a protocol error.
+- **Chain-open (10)** is the open; open (3) is a protocol error.
   It carries the path's `hops` (the joins the open crossed: 0 from the
   origin) and a 16-byte `trace` the origin chose and every hop carries
   unchanged, before the header (at most 65536). Its session, credit and
@@ -342,11 +344,11 @@ report the far end's answer, and why and where a path broke.
 Data before the answer is allowed from the opener (no round trip per
 hop) and uses its credit; toward a refused session it is discarded.
 A side refuses an open it does not take with an abort refuse (code 1, or
-2 after a GOAWAY), where without the bit it sends close code 2.
+2 after a GOAWAY).
 
 ## 13. End acknowledgement (`FeatureEndAck`)
 
-Where both sides announced bit 2, a half close (close code 1) is
+On every connection (bit 2 is required: section 6) a half close (close code 1) is
 acknowledged once the far end's program took the stream it ends, so a
 sender that waits for the acknowledgement knows the far end's program
 read every byte and the end, across joins (`spec/RelayedClose.tla`
@@ -363,8 +365,7 @@ ReadTruth).
   close with bytes unread. For an unknown sid it is ignored.
 - **Joins.** A side that joins the session to another (section 12's hop)
   sends the endack only once the end it passed on was acknowledged there
-  (the onward endack, or on a connection without the bit the onward pong
-  of a ping sent after the close), or, onto a plain TCP conn, once its
+  (the onward endack), or, onto a plain TCP conn, once its
   kernel acknowledged the FIN (TCP_INFO: Linux tcpi_bytes_acked covers
   the FIN; macOS state FIN_WAIT_2 or TIME_WAIT); where the kernel cannot
   tell, the hop sends no ENDACK and aborts the session. A join whose onward peer closed

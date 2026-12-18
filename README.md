@@ -166,9 +166,9 @@ from (0: your peer). A dead hop reaches the origin as `CodeConnLost` from
 the hop before it; a draining hop refuses new opens (`CodeDraining`)
 while what it joined finishes, and cuts the rest at its deadline
 (`CodeDrainDeadline`); a routing loop stops at `ForwardConfig.MaxHops`
-(`CodeHopLimit`). A connection to a v0.9 peer is unchanged: its sessions
-do not answer (`Answers()` false, `Answered` returns `ErrNoAnswers`),
-and a hop in front of one accepts once its Route returned.
+(`CodeHopLimit`). A peer that does not announce
+`FeatureChain`, `FeatureEndAck` and `FeatureGrow` (a link before v0.14.0) is
+refused at the handshake (`ErrHandshake`).
 
 ```go
 // ExampleForward joins two links end to end: the origin opens through a
@@ -450,7 +450,6 @@ the messages name what to change.
 | `peerlink.ErrPeerUnreachable` (and the context's error) | `Node.Open` without `Dial` | no connection from that peer before the context ended | the peer's name (the error lists the connected ones); that peer's `Connect` and `Dial`; a longer context |
 | `link.ErrReset` | session reads | the peer reset the session | the peer's reason |
 | `*link.Abort` (`errors.As`), `link.ErrOpenRefused`, `link.ErrReset` | `Session.Answered`, session reads (`FeatureChain`) | the far end (or the hop `Hops` says) refused the open or reset the session, with a `Code` and a `Msg` | what the code says: `CodeDraining` open elsewhere, `CodeHopLimit` a routing loop, `CodeConnLost` a hop's connection died, `CodeApp`+ the application's own |
-| `link.ErrNoAnswers` | `Session.Answered` | the connection's peer does not answer opens (link before v0.10.0, or no `FeatureChain`) | nothing: use the session without an answer, or refuse such a leg in your Route |
 | `link.ErrConnClosed` (wraps why: `ErrDeadPeer`, the network's error) | session reads; writes return `io.ErrClosedPipe` wrapping it | the connection closed under the session | open a new session (`Pool` and `Node` redial) |
 | `link.ErrEndAckIdle` | `Session.CloseWriteSync` | the far end acknowledged nothing of the session for 30 s: it is mute or stuck (the session is reset) | the far end's reader; a peer that holds an end (`HoldEndAck`) must call `AckEnd` |
 | `link.ErrDrainDeadline` | session reads, on the side that drained | `Mux.Drain`'s context ended with the session still open | a longer drain context, or end the session first |

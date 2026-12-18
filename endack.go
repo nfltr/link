@@ -133,7 +133,7 @@ func (s *Session) AckEnd() {
 	if s.m.c.muteEndAck {
 		return
 	}
-	if !s.peerHalf.Load() || !s.m.c.endAcks() {
+	if !s.peerHalf.Load() {
 		return
 	}
 	s.ackMu.Lock()
@@ -243,7 +243,7 @@ func (s *Session) CloseWriteSyncReceived(received func()) error {
 }
 
 // onwardTook waits until the peer took this side's half close: its
-// ENDACK, or without FeatureEndAck the pong of a ping after the close.
+// ENDACK, or with no wait for one the pong of a ping after the close.
 func (s *Session) onwardTook() error {
 	if w := s.ack.Load(); w != nil {
 		return s.waitAck(w)
@@ -255,7 +255,7 @@ func (s *Session) onwardTook() error {
 // session ended here (both half closes passed), that it never comes: a
 // reset of the sid (its wait ends with ErrReset). True when it sent one.
 func (s *Session) nack() bool {
-	if !closed(s.done) || !s.peerHalf.Load() || s.peerClosed.Load() && !s.finSent.Load() || !s.m.c.endAcks() {
+	if !closed(s.done) || !s.peerHalf.Load() || s.peerClosed.Load() && !s.finSent.Load() {
 		return false
 	}
 	return s.sendNack()
@@ -288,7 +288,7 @@ func (s *Session) sendNack() bool {
 // TestLeavingConnectionWaitsForAHeldEndAck).
 func (s *Session) owe() {
 	if !s.heldAck.Load() || !s.peerHalf.Load() || !s.finSent.Load() || s.err.Load() != nil ||
-		!s.m.c.endAcks() || s.m.c.muteEndAck {
+		s.m.c.muteEndAck {
 		return
 	}
 	s.ackMu.Lock()

@@ -9,7 +9,6 @@ CONSTANTS
     Owner,       \* [Sids -> Sides]: the side that opens each (Mux: odd ids the dialer's)
     Win,         \* [Sides -> Nat]: the bytes of one session each side buffers (its window)
     Chunk,       \* the most credit taken at once (MaxChunk)
-    Chain,       \* both sides announced FeatureChain: opens are answered
     NoSid,       \* the sid of frames that carry none
     Mutant,      \* "none", or a bug put back on purpose (README "Mutants")
     MaxBytes,    \* model checking: [Sides -> [Sids -> Nat]], bytes each side writes on each session
@@ -136,7 +135,7 @@ SendClose(p, s, code) ==
     IF Mutant = "fin-skips-queue" THEN Put(p, Before(out[p], f)) ELSE Send(p, f)
 
 Forget(p, s) == [cr EXCEPT ![p][s] = NoCredit]
-Answered(p, s) == ~Chain \/ Owner[s] = p \/ ss[p][s].acc   \* autoAccept ran
+Answered(p, s) == Owner[s] = p \/ ss[p][s].acc   \* autoAccept ran
 \* A Refuse took the session's answer (Session.ans) and its ABORT is not
 \* buffered yet (its credit lives): review r2 of LinkSession, finding 2.
 \* Refuse is checked where Session.Abort is (ABT in Ends, no drain:
@@ -202,7 +201,7 @@ Open(p, s) ==
                    pings, wshut, closed, down, appDone, crashes, err, wt>>
 
 Accept(p, s) ==                                  \* Session.autoAccept -> Conn.sendAccept
-    /\ Chain /\ Owner[s] # p /\ ss[p][s].st = "open" /\ ~ss[p][s].acc
+    /\ Owner[s] # p /\ ss[p][s].st = "open" /\ ~ss[p][s].acc
     /\ ~Refusing(p, s)                            \* ansOnce: the refusal answered it
     /\ ss' = [ss EXCEPT ![p][s].acc = TRUE]
     /\ Send(p, Frame("accept", s, 0))
@@ -225,7 +224,7 @@ Acquire(p, s, n) ==                              \* Session.acquire -> Credit.ac
 \* so it checks again just before the frame is buffered. Mutants:
 \* write-race, no check at all (finding 1); turns-no-recheck, the first
 \* check only (review F1).
-\* On FeatureChain, no data of a session the peer opened before its ACCEPT:
+\* No data of a session the peer opened before its ACCEPT:
 \* Credit.unanswered, which a Refuse's taken answer does not pass (review
 \* r2 of LinkSession, finding 2; mutant refuse-then-write: the check left
 \* out, the code before: the opener's Credit took the data for a protocol
@@ -340,7 +339,7 @@ Closing(p, s, code) ==
 \* answered: the answer taken (ansOnce), then the ABORT (End, which forgets
 \* the credit as Conn.sendAbort does, under wmu, and drops the session).
 RefuseMark(p, s) ==
-    /\ Chain /\ Owner[s] # p /\ ss[p][s].st = "open" /\ ~ss[p][s].acc /\ ss[p][s].closing = 0
+    /\ Owner[s] # p /\ ss[p][s].st = "open" /\ ~ss[p][s].acc /\ ss[p][s].closing = 0
     /\ ~ss[p][s].wfin
     /\ ss' = [ss EXCEPT ![p][s].closing = ABT + 1, ![p][s].own = Own(p, s, ABT)]
     /\ appDone' = [appDone EXCEPT ![p][s] = TRUE]
@@ -467,7 +466,7 @@ RecvOpen(p, f) ==
     THEN Flag("open after GOAWAY") /\ UNCHANGED <<cr, ss>>   \* the code refuses it with a reset
     ELSE IF Count(p, Peer(p)) >= MaxSess
     THEN Flag("open past max_sessions") /\ UNCHANGED <<cr, ss>>   \* ErrFull
-    ELSE IF cut[p].st # "no" /\ Chain /\ Mutant # "open-after-goaway-unanswered"
+    ELSE IF cut[p].st # "no" /\ Mutant # "open-after-goaway-unanswered"
     THEN /\ cr' = on
          /\ ss' = [ss EXCEPT ![p][s] = [NoSession EXCEPT !.st = "open", !.closing = ABT + 1, !.refd = TRUE,
                                                         !.late = ~CanSend(p)]]
@@ -492,7 +491,7 @@ RecvData(p, f) ==                                \* Conn.next charges, Mux.data 
             \* checked before, buffered after, would be dropped here unseen
             \* (mutant cut-keeps-credit: Mux.cut's ABORT left the credit)
             /\ IF ss[p][s].got \in {Full, RST, ABT, DDL} THEN Flag("data after the session's end") ELSE UNCHANGED err
-       ELSE IF Chain /\ Owner[s] = p /\ ~ss[p][s].acc
+       ELSE IF Owner[s] = p /\ ~ss[p][s].acc
        THEN Flag("data before ACCEPT") /\ UNCHANGED <<cr, ss, dlv>>
        ELSE IF f.n > Win[p] - c.held
        THEN Flag("data past the window") /\ UNCHANGED <<cr, ss, dlv>>
@@ -610,7 +609,7 @@ CutBegin(p, q) ==
     /\ sentGA[p] /\ cut[p].st = "no"
     \* Mutant cut-closes-at-once (the code before): with no
     \* ABORT to send, Mux.Close at once, what was buffered lost.
-    /\ cut' = [cut EXCEPT ![p] = [NoCut EXCEPT !.st = IF Chain /\ (q # {} \/ Mutant # "cut-closes-at-once") THEN "run" ELSE "close",
+    /\ cut' = [cut EXCEPT ![p] = [NoCut EXCEPT !.st = IF q # {} \/ Mutant # "cut-closes-at-once" THEN "run" ELSE "close",
                                               !.q = q, !.in = 1]]
     /\ UNCHANGED lvars
 CutWait(p) ==                                     \* the second call: it waits for cutEnded
@@ -652,7 +651,7 @@ CutClose(p) ==
     /\ cut[p].st \in {"run", "flushed", "close"} /\ ~closed[p]
     /\ \E k \in (IF wshut[p] THEN {Len(out[p])} ELSE 0..Len(out[p])) :
         /\ CloseConn(p, k)
-        /\ cut' = [cut EXCEPT ![p].lost = @ \/ (cut[p].st = "close" /\ Chain /\
+        /\ cut' = [cut EXCEPT ![p].lost = @ \/ (cut[p].st = "close" /\
                                                 \E i \in k + 1..Len(out[p]) : out[p][i].t = "close")]
 \* The connection closed (the cut's close, the peer's, an ABORT that failed
 \* on it): cutEnded is closed (trace CutEnd).

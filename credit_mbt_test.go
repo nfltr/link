@@ -153,7 +153,7 @@ func TestCreditFollowsTheModel(t *testing.T) {
 						}
 						switch {
 						case b.Held > a.Held: // data read off the connection
-							if _, err := c.receivedSID([]byte(sid), b.Held-a.Held, true); err != nil {
+							if _, err := c.receivedSID([]byte(sid), b.Held-a.Held); err != nil {
 								t.Errorf("%s: %s's receivedSID(%d, %d): %v", at, p, s, b.Held-a.Held, err)
 							}
 						case b.Cons > a.Cons: // a read below a quarter window

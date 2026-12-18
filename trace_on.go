@@ -115,11 +115,7 @@ func traceUp(c *Conn) {
 		path = filepath.Join(dir, name+".ndjson")
 	}
 	c.credit.tr = &traceConn{side: side, path: path}
-	chain := 0
-	if c.chain() {
-		chain = 1
-	}
-	traceEv(c.credit.tr, traceEvent{ev: "Up", n: c.credit.window, credit: c.credit.peerWindow, held: chain})
+	traceEv(c.credit.tr, traceEvent{ev: "Up", n: c.credit.window, credit: c.credit.peerWindow})
 }
 
 // traceConnName names a connection's trace file, the same for its two
