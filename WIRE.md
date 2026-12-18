@@ -300,16 +300,22 @@ objects:
 - A valid vector has its fields in `hello`, `reply` or `frame` (byte
   fields in hex): they encode to `hex`, and `hex` decodes to them.
 - An invalid vector has `invalid`: the error a decoder refuses `hex` with
-  (`ErrFrame`, `ErrCredit`, `ErrVersion`, or `error` for any).
+  (`ErrFrame`, `ErrCredit`, `ErrFull`, `ErrVersion`, or `error` for any).
 - Frame vectors are decoded on a connection where session `01` is open
-  with its full credit, the listener's window 262144, and every byte of
-  `hex` must be consumed. Window frames are decoded after the session
-  sent `increment` bytes. A vector with `"chain": true` is decoded on a
+  with its full credit, the listener's window 262144 and its
+  max_sessions 16, and every byte of `hex` must be consumed. Window
+  frames are decoded after the session sent `increment` bytes (at most
+  262144). A vector with `"chain": true` is decoded on a
   connection where both sides announced `FeatureChain` and the decoder
   opened session `01` (no answer yet); its frame fields are `hops`,
-  `trace`, `kind` (`refuse` or `reset`), `abort_code` and `msg`. An
-  invalid vector's `hex` may hold two frames when the second is what the
-  first makes invalid (a second accept).
+  `trace`, `kind` (`refuse` or `reset`), `abort_code` and `msg`. With
+  `"grow": true` both sides announced `FeatureGrow` (a window frame of
+  increment 0 is a BLOCKED, which doubles session `01`'s window), with
+  `"endack": true` `FeatureEndAck` (frame type `endack`). `unread` and
+  `read` are bytes of session `01` the decoder received before the frame
+  that its application has not read, and has read. An invalid vector's
+  `hex` may hold several frames when the last is what the ones before it
+  make invalid (a second accept, a 17th open).
 
 An implementation in another language can run the same vectors.
 

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -82,10 +83,18 @@ type wireVector struct {
 	Kind string `json:"kind"` // hello, reply, frame
 	// Chain: a frame decoded on a FeatureChain connection where this side
 	// opened session 01 and has no answer yet.
-	Chain bool      `json:"chain,omitempty"`
-	Hello *vecHello `json:"hello,omitempty"`
-	Reply *vecReply `json:"reply,omitempty"`
-	Frame *vecFrame `json:"frame,omitempty"`
+	Chain bool `json:"chain,omitempty"`
+	// Grow, EndAck: a frame decoded on a connection where both sides
+	// announced FeatureGrow, FeatureEndAck.
+	Grow   bool `json:"grow,omitempty"`
+	EndAck bool `json:"endack,omitempty"`
+	// Unread, Read: bytes of session 01 the decoder received before the
+	// frame that its application has not read, has read.
+	Unread uint32    `json:"unread,omitempty"`
+	Read   uint32    `json:"read,omitempty"`
+	Hello  *vecHello `json:"hello,omitempty"`
+	Reply  *vecReply `json:"reply,omitempty"`
+	Frame  *vecFrame `json:"frame,omitempty"`
 	// Invalid: the decoder refuses Hex; the error it returns (errors.Is
 	// the named variable, or "error": any).
 	Invalid string   `json:"invalid,omitempty"`
@@ -103,6 +112,18 @@ var traceVec = Trace{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99,
 func chainConn(c *Conn) *Conn {
 	c.features, c.peerFeatures = features, features
 	c.credit.open(string(vecSID), byUs)
+	return c
+}
+
+// featureConn adds v's FeatureGrow and FeatureEndAck to both sides of c.
+func (v wireVector) featureConn(c *Conn) *Conn {
+	if v.Grow {
+		c.features, c.peerFeatures = c.features|featureGrow, c.peerFeatures|featureGrow
+		c.credit.grows, c.credit.winMax, c.credit.budget = true, 4*testWindow, 4*testWindow
+	}
+	if v.EndAck {
+		c.features, c.peerFeatures = c.features|featureEndAck, c.peerFeatures|featureEndAck
+	}
 	return c
 }
 
@@ -127,6 +148,12 @@ func wireVectors() []wireVector {
 			h.Window, h.MaxSessions, h.IntervalMS, h.TimeoutMS, h.Auth = MinWindow, 1, 1000, 1000, bytes.Repeat([]byte{0xa5}, MaxAuth)
 		})},
 		{Name: "hello-unknown-features", Kind: "hello", Hello: h2(func(h *vecHello) { h.Features, h.MaxVersion = 0xffffffff, 9 })},
+		{Name: "hello-features-all", Kind: "hello", Hello: h2(func(h *vecHello) { h.Features, h.AuthMethod, h.Auth = features, MethodName, hexBytes("edge-1") })},
+		{Name: "hello-upper-bounds", Kind: "hello", Hello: h2(func(h *vecHello) {
+			h.Window, h.MaxSessions, h.IntervalMS, h.TimeoutMS = MaxWindow, MaxSessionsWire, 15000, 0xffffffff
+		})},
+		{Name: "hello-auth-method-app", Kind: "hello", Hello: h2(func(h *vecHello) { h.AuthMethod, h.Auth = 128, hexBytes{0xca, 0xfe} })},
+		{Name: "hello-auth-method-255", Kind: "hello", Hello: h2(func(h *vecHello) { h.AuthMethod = 255 })},
 
 		{Name: "hello-bad-magic", Kind: "hello", Invalid: "ErrFrame", Hex: hexBytes("PRI * HTTP/2.0")},
 		{Name: "hello-version-0", Kind: "hello", Invalid: "ErrFrame", Hex: hexBytes("NFDP\x00")},
@@ -145,10 +172,16 @@ func wireVectors() []wireVector {
 		{Name: "reply-bound", Kind: "reply", Reply: &vecReply{Status: statusBound, Features: featureReset, Window: 1 << 20, MaxSessions: 1024}},
 		{Name: "reply-refused", Kind: "reply", Reply: &vecReply{Status: statusRefused}},
 		{Name: "reply-version", Kind: "reply", Reply: &vecReply{Status: statusVersion, MaxVersion: MaxVersion}},
+		{Name: "reply-bound-upper-bounds", Kind: "reply", Reply: &vecReply{Status: statusBound, Features: 0xffffffff, Window: MaxWindow, MaxSessions: MaxSessionsWire}},
+		{Name: "reply-bound-lower-bounds", Kind: "reply", Reply: &vecReply{Status: statusBound, Features: features, Window: MinWindow, MaxSessions: 1}},
 		{Name: "reply-bad-status", Kind: "reply", Invalid: "ErrFrame", Hex: hexBytes{3}},
 		{Name: "reply-bound-version-3", Kind: "reply", Invalid: "ErrFrame", Hex: cat([]byte{statusBound, 3}, be(0), be(1<<20), be(1024))},
 		{Name: "reply-window-too-small", Kind: "reply", Invalid: "ErrFrame", Hex: cat([]byte{statusBound, 2}, be(0), be(MinWindow-1), be(1024))},
 		{Name: "reply-max-sessions-0", Kind: "reply", Invalid: "ErrFrame", Hex: cat([]byte{statusBound, 2}, be(0), be(1<<20), be(0))},
+		{Name: "reply-window-too-large", Kind: "reply", Invalid: "ErrFrame", Hex: cat([]byte{statusBound, 2}, be(0), be(MaxWindow+1), be(1024))},
+		{Name: "reply-max-sessions-too-many", Kind: "reply", Invalid: "ErrFrame", Hex: cat([]byte{statusBound, 2}, be(0), be(1<<20), be(MaxSessionsWire+1))},
+		{Name: "reply-truncated", Kind: "reply", Invalid: "error", Hex: cat([]byte{statusBound, 2}, be(0), be(1<<20))},
+		{Name: "reply-version-truncated", Kind: "reply", Invalid: "error", Hex: hexBytes{statusVersion}},
 
 		{Name: "data", Kind: "frame", Frame: &vecFrame{Type: "data", SID: vecSID, Payload: hexBytes("hello")}},
 		{Name: "data-empty", Kind: "frame", Frame: &vecFrame{Type: "data", SID: hexBytes("\x02"), Payload: hexBytes{}}},
@@ -165,6 +198,11 @@ func wireVectors() []wireVector {
 		{Name: "goaway-no-drain", Kind: "frame", Frame: &vecFrame{Type: "goaway"}},
 		{Name: "goaway-why", Kind: "frame", Frame: &vecFrame{Type: "goaway", DrainMS: 5000, Why: byte(GoAwayRevoked), Text: "credential revoked"}},
 		{Name: "goaway-why-no-text", Kind: "frame", Frame: &vecFrame{Type: "goaway", Why: byte(GoAwayShutdown)}},
+		// Limit edges: the largest field each limit allows.
+		{Name: "data-sid-max", Kind: "frame", Frame: &vecFrame{Type: "data", SID: bytes.Repeat([]byte{'s'}, MaxSID), Payload: hexBytes("x")}},
+		{Name: "open-header-max", Kind: "frame", Frame: &vecFrame{Type: "open", SID: hexBytes("\x07"), Header: bytes.Repeat([]byte{'h'}, MaxHeader)}},
+		{Name: "goaway-reason-max", Kind: "frame", Frame: &vecFrame{Type: "goaway", Reason: strings.Repeat("r", MaxReason)}},
+		{Name: "goaway-why-text-max", Kind: "frame", Frame: &vecFrame{Type: "goaway", Why: byte(GoAwayIdle), Text: strings.Repeat("t", MaxGoAwayText)}},
 
 		{Name: "frame-length-0", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(0), []byte{typeData, 0})},
 		{Name: "frame-too-long", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(MaxFrame+1), []byte{typeData, 0})},
@@ -179,6 +217,12 @@ func wireVectors() []wireVector {
 		{Name: "pong-long", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(9), []byte{typePong, 1, 2, 3, 4, 5, 6, 7, 8, 9})},
 		{Name: "goaway-short", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(3), []byte{typeGoAway, 0, 0, 0})},
 		{Name: "goaway-reason-too-long", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(4+MaxReason+1), []byte{typeGoAway, 0})},
+		{Name: "window-long", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(7), []byte{typeWindow, 1, 1}, be(1), []byte{0})},
+		{Name: "close-short", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(2), []byte{typeClose, 1, 1})},
+		{Name: "open-sid-in-use", Kind: "frame", Invalid: "ErrFrame", Hex: cat(opens(1), opens(1))},
+		{Name: "open-past-max-sessions", Kind: "frame", Invalid: "ErrFull", Hex: opens(17)},
+		{Name: "data-past-window", Kind: "frame", Invalid: "ErrCredit", Unread: testWindow - 4, Hex: cat(be(7), []byte{typeData, 1, 1}, []byte("hello"))},
+		{Name: "data-to-window", Kind: "frame", Unread: testWindow - 5, Frame: &vecFrame{Type: "data", SID: vecSID, Payload: hexBytes("hello")}},
 
 		// FeatureChain (bit 1): frames 8-10.
 		{Name: "accept", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "accept", SID: vecSID, Hops: 2}},
@@ -186,6 +230,8 @@ func wireVectors() []wireVector {
 		{Name: "abort-reset", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "abort", SID: vecSID, Kind: "reset", AbortCode: CodeApp + 7}},
 		{Name: "chain-open", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "chain-open", SID: hexBytes("\x02"), Hops: 3, Trace: hexBytes(traceVec[:]), Header: hexBytes("agent\x00localhost:22")}},
 		{Name: "chain-open-no-header", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "chain-open", SID: hexBytes("\x04"), Trace: hexBytes(traceVec[:])}},
+		{Name: "chain-open-hops-max", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "chain-open", SID: hexBytes("\x06"), Hops: 255, Trace: hexBytes(traceVec[:])}},
+		{Name: "abort-msg-max", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "abort", SID: vecSID, Kind: "reset", AbortCode: CodeConnLost, Hops: 255, Msg: strings.Repeat("m", MaxAbortMsg)}},
 
 		{Name: "accept-without-feature", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(3), []byte{typeAccept, 1, 1, 0})},
 		{Name: "abort-without-feature", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(10), []byte{typeAbort, 1, 1, 1}, be(0), []byte{0, 0, 0})},
@@ -202,7 +248,28 @@ func wireVectors() []wireVector {
 		{Name: "abort-msg-not-utf8", Kind: "frame", Chain: true, Invalid: "ErrFrame", Hex: cat(be(11), []byte{typeAbort, 1, 1, 1}, be(0), []byte{0, 0, 1, 0xff})},
 		{Name: "chain-open-short", Kind: "frame", Chain: true, Invalid: "ErrFrame", Hex: cat(be(10), []byte{typeChainOpen, 1, 3, 0}, traceVec[:7])},
 		{Name: "chain-open-header-too-long", Kind: "frame", Chain: true, Invalid: "ErrFrame", Hex: cat(be(2+1+traceLen+MaxHeader+1), []byte{typeChainOpen, 0})},
+
+		// FeatureGrow (bit 3): BLOCKED and credit up to MaxWindow.
+		{Name: "window-blocked", Kind: "frame", Grow: true, Read: testWindow, Frame: &vecFrame{Type: "window", SID: vecSID}},
+		{Name: "window-grow-to-max", Kind: "frame", Grow: true, Frame: &vecFrame{Type: "window", SID: vecSID, Increment: MaxWindow}},
+		{Name: "window-grow-past-max", Kind: "frame", Grow: true, Invalid: "ErrCredit", Hex: cat(be(6), []byte{typeWindow, 1, 1}, be(MaxWindow-testWindow+1))},
+
+		// FeatureEndAck (bit 2): frame 11.
+		{Name: "endack", Kind: "frame", EndAck: true, Frame: &vecFrame{Type: "endack", SID: vecSID}},
+		{Name: "endack-without-feature", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(2), []byte{typeEndAck, 1, 1})},
+		{Name: "endack-short", Kind: "frame", EndAck: true, Invalid: "ErrFrame", Hex: cat(be(1), []byte{typeEndAck, 1})},
+		{Name: "endack-long", Kind: "frame", EndAck: true, Invalid: "ErrFrame", Hex: cat(be(3), []byte{typeEndAck, 1, 1, 0})},
 	}
+}
+
+// opens is n open frames of sessions 0x10, 0x11, ...: one past the
+// decoder's max_sessions (16) when n is 17.
+func opens(n int) hexBytes {
+	var b []byte
+	for i := range n {
+		b = append(b, 0, 0, 0, 2, typeOpen, 1, byte(0x10+i)) // #nosec G115 -- test
+	}
+	return b
 }
 
 func (h *vecHello) toHello() helloV2 {
@@ -235,6 +302,7 @@ func (v wireVector) encode(t *testing.T) hexBytes {
 	if v.Chain {
 		chainConn(c)
 	}
+	v.featureConn(c)
 	f, sid := v.Frame, string(v.Frame.SID)
 	var err error
 	switch f.Type {
@@ -251,7 +319,13 @@ func (v wireVector) encode(t *testing.T) hexBytes {
 	case "message":
 		err = c.sendMsg(f.Payload)
 	case "window":
+		if f.Increment == 0 && v.Grow {
+			c.sendBlocked(sid)
+			break
+		}
 		c.sendWindow(sid, int(f.Increment))
+	case "endack":
+		err = c.sendEndAck(sid)
 	case "open":
 		err = c.sendOpenFrame(sid, f.Header)
 	case "close":
@@ -328,15 +402,24 @@ func decodeReply(b []byte) (*vecReply, error) {
 // decodeFrame reads one frame on a connection where session vecSID is
 // open with its full credit; the frames Recv applies are read back from
 // their effect. Every byte must be consumed.
-func decodeFrame(t *testing.T, name string, b []byte, inc uint32, chain bool) (*vecFrame, error) {
+func decodeFrame(t *testing.T, v wireVector, inc uint32) (*vecFrame, error) {
+	name, b := v.Name, []byte(v.Hex)
 	c := v2Conn(bufConn{r: bytes.NewReader(b), w: io.Discard})
-	if chain {
+	if v.Chain {
 		chainConn(c)
 	} else {
 		c.credit.Open(string(vecSID))
 	}
-	if inc > 0 && !c.credit.Acquire(string(vecSID), int(inc)) { // room for the window frame's grant
+	v.featureConn(c)
+	sent := min(int(inc), testWindow)
+	if sent > 0 && !c.credit.Acquire(string(vecSID), sent) { // room for the window frame's grant
 		t.Fatalf("%s: acquire", name)
+	}
+	if n := int(v.Unread + v.Read); n > 0 {
+		if _, err := c.credit.receivedSID(vecSID, n, false); err != nil {
+			t.Fatalf("%s: receive %d: %v", name, n, err)
+		}
+		c.credit.Consumed(string(vecSID), int(v.Read))
 	}
 	f, err := c.recvFrame()
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -344,6 +427,8 @@ func decodeFrame(t *testing.T, name string, b []byte, inc uint32, chain bool) (*
 	}
 	var got *vecFrame
 	switch {
+	case err == nil && f.EndAck:
+		got = &vecFrame{Type: "endack", SID: hexBytes(f.SID)}
 	case err == nil && f.Accept:
 		got = &vecFrame{Type: "accept", SID: hexBytes(f.SID), Hops: f.Chain.Hops}
 	case err == nil && f.Abort != nil:
@@ -352,7 +437,7 @@ func decodeFrame(t *testing.T, name string, b []byte, inc uint32, chain bool) (*
 			kind = "refuse"
 		}
 		got = &vecFrame{Type: "abort", SID: hexBytes(f.SID), Kind: kind, AbortCode: f.Abort.Code, Hops: f.Abort.Hops, Msg: f.Abort.Msg}
-	case err == nil && f.Open && chain:
+	case err == nil && f.Open && v.Chain:
 		got = &vecFrame{Type: "chain-open", SID: hexBytes(f.SID), Hops: f.Chain.Hops, Trace: f.Chain.Trace[:], Header: f.Header}
 	case err == nil && f.Open:
 		got = &vecFrame{Type: "open", SID: hexBytes(f.SID), Header: f.Header}
@@ -374,23 +459,25 @@ func decodeFrame(t *testing.T, name string, b []byte, inc uint32, chain bool) (*
 	case len(c.pong) == 1:
 		p := <-c.pong
 		got = &vecFrame{Type: "ping", Ping: p[:]}
-	case inc > 0 && c.credit.sessions[string(vecSID)].n == testWindow:
+	case inc > 0 && c.credit.sessions[string(vecSID)].n == testWindow-sent+int(inc):
 		got = &vecFrame{Type: "window", SID: vecSID, Increment: inc}
+	case v.Grow && inc == 0 && c.credit.sessions[string(vecSID)].win == 2*testWindow: // a BLOCKED doubled the window
+		got = &vecFrame{Type: "window", SID: vecSID}
 	default:
 		got = &vecFrame{Type: "pong"} // applied with no effect: no GOAWAY of this side's waits on it
 	}
-	if err == nil {
-		if _, err := c.recvFrame(); err == nil {
+	for err == nil {
+		if _, err = c.recvFrame(); err == nil && v.Invalid == "" {
 			t.Fatalf("%s: bytes left after the frame", name)
-		} else if !errors.Is(err, io.EOF) {
-			return nil, err // a second frame the first makes invalid
+		} else if err != nil && !errors.Is(err, io.EOF) {
+			return nil, err // a later frame the first ones make invalid
 		}
 	}
 	return got, nil
 }
 
 var vectorErrs = map[string]error{
-	"ErrFrame": ErrFrame, "ErrCredit": ErrCredit, "ErrVersion": ErrVersion, "ErrRefused": ErrRefused,
+	"ErrFrame": ErrFrame, "ErrCredit": ErrCredit, "ErrVersion": ErrVersion, "ErrRefused": ErrRefused, "ErrFull": ErrFull,
 }
 
 func TestWireVectors(t *testing.T) {
@@ -441,7 +528,7 @@ func TestWireVectors(t *testing.T) {
 				if v.Frame != nil {
 					inc = v.Frame.Increment
 				}
-				got, err = decodeFrame(t, v.Name, v.Hex, inc, v.Chain)
+				got, err = decodeFrame(t, v, inc)
 			default:
 				t.Fatalf("kind %q", v.Kind)
 			}
