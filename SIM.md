@@ -21,8 +21,8 @@ step. From the seed alone, a step does one of these:
   reset.
 
 A stream never reorders or duplicates bytes (TCP does not), so those two
-faults are not in it. They belong to a datagram path (pathswitch), which
-the simulator does not drive yet.
+faults are not in it. They belong to a datagram path: see "Datagram
+paths" below.
 
 Between network steps the driver makes the applications' calls, also
 chosen by the seed:
@@ -56,6 +56,73 @@ window that a test hook marks (`testHookOpenChecked`,
 `testHookCloseWriteSent`). The seed picks which goroutines are held and for
 how many of the driver's steps, so the other events of the run cross the
 window there.
+
+## Datagram paths
+
+`simnet.Datagrams` (`internal/simnet/datagram.go`, standard library only)
+is a seeded in-memory UDP network: each `Socket` is a `net.PacketConn`, so
+quic-go runs over it unchanged, inside a `testing/synctest` bubble (a
+packet's delay is a timer on the bubble's clock). Each packet draws its
+faults from its socket's own source, seeded by the network's seed and the
+socket's name, so its fate depends only on the seed and how many packets
+that socket sent before it (`DatagramFaults`):
+
+- loss: dropped with a probability;
+- delay and jitter: a one-way delay plus up to Jitter more, so a later
+  packet may overtake an earlier one (reordering);
+- duplication: the packet arrives twice;
+- blackout: a packet starts a burst in which its direction drops every
+  packet for up to BlackoutMax (`SetDown` is the driver's own blackout);
+- a starved receiver: a socket's reader pauses for up to ReadStallMax
+  while its buffer of Buffer packets fills, and drops the rest.
+
+`TestSimPathLoss` (`peerlink/quiclink/sim_pathloss_test.go`) drives it: a
+pathswitch session moving between a relayed and a direct path, each a QUIC
+connection over its own lossy network (0, 1, 3 or 10 % loss, 40 ms round
+trip), from the relay to the direct path and back to the relay when the
+direct connection dies, both mid-transfer. The seed also draws the
+payload, where the move comes, the jitter, the bursts, a starved
+receiver, a reader that pauses after its reads, late calls of the
+harness's streams and fallback (a loaded machine), and whether the relayed
+leg is a lossless link connection instead. Each run is a bubble on one P
+with crypto/rand seeded (`testing/cryptotest`), so a failing seed replays:
+it prints the command (`LINKSIM_SEED=<seed> LINKSIM_STEPS=1 go test -run
+'^TestSimPathLoss$/^<cell>$' .` in `peerlink/quiclink`). It checks every
+byte both ways, the path at the end, that the move is taken within 3 s
+(bubble time, from the Move or the direct path's death to the agent's
+Attach of the new stream) and that no read waits 15 s for its next bytes
+(a hang: QUIC's own recovery at 10 % loss with bursts and a starved
+receiver took up to 5.3 s in 54,400 runs). A run takes about 25 ms of
+wall time, so a long bound costs nothing: `make sim-pathloss SEED=<first> PATHLOSS_SEEDS=<n>`
+sweeps n seeds a cell and reports every failing one. make ci runs 4 seeds
+a cell (check-quiclink). `TestPathSwitchUnderLoss` is the same session on
+real UDP sockets and the wall clock, a smoke only (`make smoke-pathloss`,
+on the VMs). `make smoke-pathloss-starved` runs many copies of it at once
+on a starved machine (one or two CPUs beside CPU hogs, small socket
+buffers, the process stopped now and then) with a qlog of every cell,
+printed when a cell fails. A move to the direct path that takes exactly
+500 ms in the simulator is QUIC's handshake recovering both first flights
+lost in a burst of drops: a 200 ms probe timeout on each side (quic-go's
+before any RTT sample) plus the path's delay, not a fixed wait in link.
+
+A "stall" of this smoke on a loaded macOS was the test process itself not
+scheduled for 5 to 15 s (a background process there): both ends' qlogs
+go silent at the same instant for the same time and their timers fire
+seconds late. The smoke therefore measures the process's own stops
+(`processStops`) and judges a read's wait without them.
+
+A harness in a bubble must not pause or wait on a `sync.Mutex` while
+another goroutine waits for the clock: a goroutine blocked on a mutex is
+not durably blocked, so the bubble's clock stops and the run hangs on the
+wall clock (the first sweeps hung this way on a pause inside a stream's
+Reset, which pathswitch calls under its lock).
+
+Its first finding was quic-go's, not link's: a Read waiting for a
+RESET_STREAM_AT's reliable bytes was never woken by CancelRead, and the
+stream left the streams map, so the reading goroutine (pathswitch's
+readLoop of a stream it left) blocked forever (seed 2, to-relay/loss-0,
+replayed 5 of 5; fixed in the fork with
+`TestReceiveStreamCancelReadWakesReadWaitingForReliableBytes`).
 
 ## What it checks
 

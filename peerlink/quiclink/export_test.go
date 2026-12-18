@@ -47,6 +47,16 @@ func SetWatchTickHook(f func(peer string)) {
 	testHookWatchTick.Store(&f)
 }
 
+// SetQUICConfigHook makes f edit each new Node's QUIC settings; nil
+// removes it.
+func SetQUICConfigHook(f func(*quic.Config)) {
+	if f == nil {
+		testHookQUICConfig.Store(nil)
+		return
+	}
+	testHookQUICConfig.Store(&f)
+}
+
 // ErrNoDatagramsForTest, ProbeForTest: errNoDatagrams, probe.
 var (
 	ErrNoDatagramsForTest = errNoDatagrams

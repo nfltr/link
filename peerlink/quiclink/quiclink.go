@@ -252,6 +252,9 @@ func New(cfg Config) (*Node, error) {
 	n := &Node{cfg: cfg, endAckIdle: endAckIdle, dialled: map[string]*peerConns{}, served: map[*conn]bool{}, live: map[*conn]bool{},
 		changed: make(chan struct{}), drained: make(chan struct{})}
 	n.qc = quicConfig(cfg, n.liveness(), acks)
+	if h := testHookQUICConfig.Load(); h != nil {
+		(*h)(n.qc)
+	}
 	return n, nil
 }
 
@@ -459,6 +462,10 @@ func keepAliveAfter(iv time.Duration, st quic.ConnectionStats) time.Duration {
 // testHookWatchTick, set by a test, runs in watch as a tick came, before
 // it reads the clock, with the connection's peer.
 var testHookWatchTick atomic.Pointer[func(peer string)]
+
+// testHookQUICConfig, set by a test, edits each new Node's QUIC
+// settings (TestPathSwitchUnderLoss: a qlog of each connection).
+var testHookQUICConfig atomic.Pointer[func(*quic.Config)]
 
 // testHookAccepting, set by a test, runs as a peer's stream arrived
 // (stage "arrived": AcceptStream returned it, nothing counted yet, as if

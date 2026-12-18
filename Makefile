@@ -69,6 +69,30 @@ sim:
 sim-ci:
 	@$(MAKE) --no-print-directory sim SEED=$$(( $$(date -u +%s) / 86400 * 1000000 )) STEPS=1000000 SIM_SECONDS=120
 
+# sim-pathloss: TestSimPathLoss (peerlink/quiclink; SIM.md "Datagram
+# paths"), PATHLOSS_SEEDS seeds of each cell from SEED, every failing seed
+# reported with its replay command.
+PATHLOSS_SEEDS ?= 200
+.PHONY: sim-pathloss
+sim-pathloss:
+	cd peerlink/quiclink && LINKSIM_ALL=1 LINKSIM_SEED=$(SEED) LINKSIM_STEPS=$(PATHLOSS_SEEDS) GOWORK=off go test -count=1 -timeout 15m -run '^TestSimPathLoss$$' -v . >sim.out; st=$$?; grep -v -e '^=== ' -e '^        --- PASS' sim.out; rm -f sim.out; exit $$st
+
+# smoke-pathloss: TestPathSwitchUnderLoss, the real-socket smoke of
+# TestSimPathLoss (real UDP on the wall clock, so not in make ci): each cell
+# PATHLOSS_SMOKE times on a VM.
+PATHLOSS_SMOKE ?= 3
+.PHONY: smoke-pathloss
+smoke-pathloss:
+	cd peerlink/quiclink && LINK_REALCLOCK=1 GOWORK=off go test -count=$(PATHLOSS_SMOKE) -timeout 30m -run '^TestPathSwitchUnderLoss$$' -v .
+
+# smoke-pathloss-starved: TestPathSwitchUnderLoss on a starved machine
+# (scripts/stall-hunt.sh): STRESS_PROCS copies (default 8), each COUNT runs
+# (default 10), at GOMAXPROCS 1 or 2 pinned beside CPU hogs, some with
+# small socket buffers; a cell stalled HUNT_STALL (6s) is red with its qlog.
+.PHONY: smoke-pathloss-starved
+smoke-pathloss-starved:
+	./scripts/stall-hunt.sh $(if $(filter command line,$(origin COUNT)),$(COUNT),10) $(or $(STRESS_PROCS),8)
+
 # sim-chainbound-long: 100M steps of TestSimChainBound (the stalled-reader
 # bound with growing windows, README.md "Chaining") in 4 seed ranges at
 # once, from a first seed that moves daily; each range prints its seeds,
