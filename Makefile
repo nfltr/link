@@ -85,6 +85,14 @@ PATHLOSS_SMOKE ?= 3
 smoke-pathloss:
 	cd peerlink/quiclink && LINK_REALCLOCK=1 GOWORK=off go test -count=$(PATHLOSS_SMOKE) -timeout 30m -run '^TestPathSwitchUnderLoss$$' -v .
 
+# smoke-pathloss-starved: TestPathSwitchUnderLoss on a starved machine
+# (scripts/stall-hunt.sh): STRESS_PROCS copies (default 8), each COUNT runs
+# (default 10), at GOMAXPROCS 1 or 2 pinned beside CPU hogs, some with
+# small socket buffers; a cell stalled HUNT_STALL (6s) is red with its qlog.
+.PHONY: smoke-pathloss-starved
+smoke-pathloss-starved:
+	./scripts/stall-hunt.sh $(if $(filter command line,$(origin COUNT)),$(COUNT),10) $(or $(STRESS_PROCS),8)
+
 # sim-chainbound-long: 100M steps of TestSimChainBound (the stalled-reader
 # bound with growing windows, README.md "Chaining") in 4 seed ranges at
 # once, from a first seed that moves daily; each range prints its seeds,

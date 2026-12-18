@@ -97,7 +97,19 @@ wall time, so a long bound costs nothing: `make sim-pathloss SEED=<first> PATHLO
 sweeps n seeds a cell and reports every failing one. make ci runs 4 seeds
 a cell (check-quiclink). `TestPathSwitchUnderLoss` is the same session on
 real UDP sockets and the wall clock, a smoke only (`make smoke-pathloss`,
-on the VMs).
+on the VMs). `make smoke-pathloss-starved` runs many copies of it at once
+on a starved machine (one or two CPUs beside CPU hogs, small socket
+buffers, the process stopped now and then) with a qlog of every cell,
+printed when a cell fails. A move to the direct path that takes exactly
+500 ms in the simulator is QUIC's handshake recovering both first flights
+lost in a burst of drops: a 200 ms probe timeout on each side (quic-go's
+before any RTT sample) plus the path's delay, not a fixed wait in link.
+
+A "stall" of this smoke on a loaded macOS was the test process itself not
+scheduled for 5 to 15 s (a background process there): both ends' qlogs
+go silent at the same instant for the same time and their timers fire
+seconds late. The smoke therefore measures the process's own stops
+(`processStops`) and judges a read's wait without them.
 
 A harness in a bubble must not pause or wait on a `sync.Mutex` while
 another goroutine waits for the clock: a goroutine blocked on a mutex is

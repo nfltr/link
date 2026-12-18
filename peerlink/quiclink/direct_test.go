@@ -247,6 +247,7 @@ func bindLink(t *testing.T) (*link.Conn, *link.Conn) {
 // token names the session (the relay client's check, here an index).
 func (p *directPair) attach(s pathswitch.Stream, path string) {
 	s = p.wrap(s)
+	p.note("server: %s stream", path)
 	o, err := pathswitch.ReadOpen(s)
 	if err != nil {
 		p.note("server: %s stream: no OPEN: %v", path, err)
@@ -317,11 +318,13 @@ func (p *directPair) direct(t *testing.T, c *pathswitch.Conn, id byte) {
 func (p *directPair) moveDirect(c *pathswitch.Conn, id byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	p.note("client %d: direct open", id)
 	s, err := p.a.Open(ctx, "b", nil)
 	if err != nil {
 		p.note("client %d: direct open: %v", id, err)
 		return err
 	}
+	p.note("client %d: direct opened", id)
 	e, err := c.Move(p.wrap(s), "direct", func(e uint64) []byte { return []byte{id, byte(e)} })
 	p.note("client %d: moved to direct epoch %d: %v", id, e, err)
 	return err

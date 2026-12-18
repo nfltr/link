@@ -38,6 +38,8 @@ import (
 // waits out no 30 s bound), and no read waits simPathStall for its next
 // bytes. LINKSIM_SEED and LINKSIM_STEPS (seeds per
 // cell, default 4) pick the seeds; a failure prints its replay command.
+//
+// serial: seeded replay needs process-wide rand and one CPU
 func TestSimPathLoss(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	first, err := strconv.ParseUint(os.Getenv("LINKSIM_SEED"), 10, 64)
@@ -196,7 +198,9 @@ func newSimPair(t *testing.T, seed uint64, f simnet.DatagramFaults, relayLink bo
 	p.a = mustNew(t, quiclink.Config{Liveness: l,
 		Dial: func(ctx context.Context, _ string, qc *quic.Config) (*quic.Conn, error) {
 			p.punches.Add(1)
+			p.note("client: dial")
 			q, err := dtr.Dial(ctx, db.LocalAddr(), simTLS(clientTLS("a", "b"), wall), qc)
+			p.note("client: dialled: %v", err)
 			if err == nil {
 				p.mu.Lock()
 				p.conns = append(p.conns, q)
