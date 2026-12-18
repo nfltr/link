@@ -19,6 +19,7 @@ import (
 // peer's receive loop, its Read and Write back, this side's receive loop
 // and Read) allocates nothing per message, for short payloads (read ahead
 // and packed) and long ones (pooled buffers).
+// serial: counts allocations process-wide
 func TestSteadyStateAllocs(t *testing.T) {
 	if debugOn {
 		t.Skip("linkdebug records a stack per Read and Write")

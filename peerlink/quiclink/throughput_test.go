@@ -121,6 +121,7 @@ func startPath(t *testing.T, gate <-chan struct{}, delay time.Duration, nth int,
 }
 
 // rates is each counter's rate (MB/s) over the same d, after warm.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func rates(warm, d time.Duration, counters ...*atomic.Int64) []float64 {
 	time.Sleep(warm)
 	from := make([]int64, len(counters))
@@ -361,6 +362,7 @@ func (l *delayLine) close() {
 	}
 }
 
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func (l *delayLine) run() {
 	timer := time.NewTimer(time.Hour)
 	for {

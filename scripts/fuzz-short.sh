@@ -55,7 +55,15 @@ for t in "${TARGETS[@]}"; do
 	echo "── ${dir} ${name} (${FUZZTIME:-10s})"
 	start=$(date +%s)
 	(cd "${dir}" && GOWORK=off go test -run '^$' -fuzz "^${name}\$" -fuzztime "${FUZZTIME:-10s}" \
-		-fuzzminimizetime 100x ${FUZZPARALLEL:+-parallel "${FUZZPARALLEL}"} .) || failed=1
+		-fuzzminimizetime 100x ${FUZZPARALLEL:+-parallel "${FUZZPARALLEL}"} .) || {
+		failed=1
+		# A crasher in the log, so a CI run's log alone is enough to commit
+		# it as a regression seed (go writes it into the run's checkout).
+		git ls-files --others --exclude-standard -- "${dir}/testdata/fuzz/${name}" | while read -r f; do
+			echo "── crasher ${f} (commit it as a regression seed):"
+			cat "${f}"
+		done
+	}
 	echo "── ${dir} ${name}: $(($(date +%s) - start))s"
 done
 exit "${failed}"

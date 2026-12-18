@@ -176,6 +176,7 @@ func agoZero(now, t time.Time) string {
 // fails an echo with ErrDeadPeer, and the run's diagnostics name the
 // session, both pipes of the proxy (no bytes since the hole) and the
 // goroutines; a second ErrDeadPeer writes nothing more.
+// serial: sets the environment
 func TestDiagnoseSilent(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "soak.json")
 	t.Setenv("SOAKOUT", out)

@@ -32,6 +32,7 @@ import (
 // so the step's choice sees the session settled, and the stalls and the
 // detach bound run on the bubble's clock. A seed replays its schedule
 // (TestSimPathsReplay holds it).
+// serial: sets GOMAXPROCS
 func TestSimPaths(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	env := func(name string, def uint64) uint64 {
@@ -66,6 +67,7 @@ func TestSimPaths(t *testing.T) {
 // retained at each step, what each end read): no wall clock or Go scheduling leaks into a run.
 // Not under -race, whose runtime shuffles the run queue on purpose
 // (TestSimPaths still runs there).
+// serial: sets GOMAXPROCS
 func TestSimPathsReplay(t *testing.T) {
 	if raceEnabled {
 		t.Skip("-race shuffles the scheduler's run queue: a seed's interleaving is not its own")

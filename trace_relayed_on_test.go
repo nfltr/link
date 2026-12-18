@@ -15,6 +15,7 @@ import (
 // TestRelayedTraceFilePerPath: a test that builds several relayed paths
 // (TestEndAckEmptyStreamRelayedCloseRaceIsClean's 20 runs) writes one
 // trace each: one file holding 20 paths' steps is no path's behaviour.
+// serial: sets the environment
 func TestRelayedTraceFilePerPath(t *testing.T) {
 	dir, err := os.MkdirTemp("", "rctrace")
 	if err != nil {
@@ -40,6 +41,7 @@ func TestRelayedTraceFilePerPath(t *testing.T) {
 // the read, before JRecv fin, is a JAck answering "close", which A never
 // read (TestEndAckFarEndClosedFirstFails,
 // TestEndAckEmptyStreamRelayedCloseRaceIsClean).
+// serial: sets the environment
 func TestRelayedTraceJAckOfACloseAtJsAnswer(t *testing.T) {
 	dir, err := os.MkdirTemp("", "rctrace")
 	if err != nil {

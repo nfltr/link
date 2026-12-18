@@ -486,7 +486,7 @@ var errSIDInUse = errors.New("link: session id in use")
 
 // testHookAbortForgot, set by a test, runs in sendAbort once the
 // session's credit is forgotten.
-var testHookAbortForgot func()
+var testHookAbortForgot atomic.Pointer[func()]
 
 // testHookLiveFire, set by a test, runs in keepAlive as its timer fired,
 // before it reads the clock, with the ping waiting for its answer.
@@ -509,8 +509,8 @@ func (c *Conn) sendAbort(sid string, a *Abort) error {
 	// peer's max sessions goes after this frame (review F3).
 	c.wmu.Lock()
 	c.credit.forget(sid, code)
-	if testHookAbortForgot != nil {
-		testHookAbortForgot()
+	if h := testHookAbortForgot.Load(); h != nil {
+		(*h)()
 	}
 	err := c.frameLocked(typeAbort, sid, appendAbort(nil, a), nil)
 	if traceOn && err == nil {

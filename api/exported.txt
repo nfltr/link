@@ -1,0 +1,880 @@
+package .
+
+const (
+	CodeUnspecified   uint32 = 0
+	CodeRefused       uint32 = 1
+	CodeDraining      uint32 = 2
+	CodeHopLimit      uint32 = 3
+	CodeNoRoute       uint32 = 4
+	CodeConnLost      uint32 = 5
+	CodeTimeout       uint32 = 6
+	CodeDrainDeadline uint32 = 7
+	CodeApp           uint32 = 1024
+)
+
+const (
+	DefaultWindowMax    = 16 << 20
+	DefaultWindowBudget = 64 << 20
+)
+
+const (
+	MethodNone  byte = 0
+	MethodToken byte = 1
+	MethodName  byte = 2
+)
+
+const (
+	MaxData = 1 << 20
+
+	MaxFrame = 1 + MaxSID + MaxData
+
+	MaxHeader = 64 << 10
+
+	MaxReason = 1024
+)
+
+const (
+	MinWindow = 2 * MaxChunk
+	MaxWindow = 1 << 30
+)
+
+const (
+	MinLivenessInterval = time.Second
+	MaxLivenessInterval = 15 * time.Second
+)
+
+const DefaultMaxHops = 8
+
+const DefaultMaxSessions = 1024
+
+const DefaultWindow = 1 << 20
+
+const Magic = "NFDP"
+
+const MaxAbortMsg = 1024
+
+const MaxAuth = 4096
+
+const MaxChunk = 64 << 10
+
+const MaxGoAwayText = 256
+
+const MaxSID = 255
+
+const MaxSessionsWire = 1 << 20
+
+const MaxVersion = 2
+
+var (
+	ErrDeadPeer error = deadPeerError{}
+
+	ErrGoAway = errors.New("link: connection going away")
+
+	ErrHandshake = errors.New("link: handshake failed")
+
+	ErrAuth = errors.New("link: peer not authenticated")
+
+	ErrVersion = errors.New("link: wire version not supported")
+)
+
+var (
+	LivenessDefault = Liveness{Interval: 5 * time.Second, Timeout: 10 * time.Second}
+
+	LivenessFast = Liveness{Interval: 1500 * time.Millisecond, Timeout: 3 * time.Second}
+
+	LivenessNAT = Liveness{Interval: 10 * time.Second, Timeout: 20 * time.Second}
+
+	LivenessDatacenter = Liveness{Interval: 15 * time.Second, Timeout: 30 * time.Second}
+
+	LivenessMobile = Liveness{Interval: 15 * time.Second, Timeout: 45 * time.Second}
+)
+
+var ErrConnClosed = errors.New("link: connection closed")
+
+var ErrCredit = errors.New("link: peer exceeded the session window")
+
+var ErrDrainDeadline = errors.New("link: the drain's deadline cut the session")
+
+var ErrEndAckIdle = errors.New("link: the far end acknowledged nothing of the session within the idle bound")
+
+var ErrFrame = errors.New("link: malformed frame")
+
+var ErrFull = errors.New("link: connection carries its most sessions")
+
+var ErrOpenRefused = errors.New("link: session refused")
+
+var ErrRefused = errors.New("link: peer refused the connection (check the dialer's Config.Auth against what the listener accepts: its token, CertAuth's client certificate)")
+
+var ErrReset = errors.New("link: session reset by the peer")
+
+var LivenessPresets = []string{"default", "fast", "nat", "datacenter", "mobile"}
+
+func AppendWindow(b []byte, sid string, n int) []byte
+
+func CheckWindow(w uint32) (int, error)
+
+func ContextWithChain(ctx context.Context, c Chain) context.Context
+
+func Forward(route Route, cfg ForwardConfig) func(header []byte, s *Session)
+
+func IsHello(prefix []byte) bool
+
+func ParseWindow(b []byte) (sid string, n int, err error)
+
+func Server(ctx context.Context, nc net.Conn, cfg Config) (*Conn, Identity, error)
+
+type Abort struct {
+	Refused bool
+	Code    uint32
+	Hops    uint8
+	Msg     string
+	// contains filtered or unexported fields
+}
+
+func (a *Abort) Error() string
+
+func (a *Abort) Is(target error) bool
+
+type Authenticator interface {
+	Hello(ctx context.Context, cs tls.ConnectionState) (method byte, payload []byte, err error)
+
+	Verify(ctx context.Context, cs tls.ConnectionState, method byte, payload []byte) (Identity, error)
+}
+
+var CertAuth Authenticator = certAuth{}
+
+var NoAuth Authenticator = noAuth{}
+
+func NameAuth(name string) Authenticator
+
+type Chain struct {
+	Trace Trace
+	Hops  uint8
+}
+
+func ChainFromContext(ctx context.Context) (Chain, bool)
+
+type Config struct {
+	Window int
+
+	WindowMax int
+
+	WindowBudget int
+
+	MaxSessions int
+
+	Liveness Liveness
+
+	Auth Authenticator
+
+	Observer Observer
+
+	Hop bool
+	// contains filtered or unexported fields
+}
+
+func (cfg Config) Validate() error
+
+type Conn struct {
+	// contains filtered or unexported fields
+}
+
+func Client(ctx context.Context, nc net.Conn, cfg Config) (*Conn, error)
+
+func (c *Conn) Close() error
+
+func (c *Conn) Done() <-chan struct{}
+
+func (c *Conn) Stats() ConnStats
+
+func (c *Conn) Version() int
+
+type ConnStats struct {
+	BytesIn, BytesOut uint64
+
+	SessionsOpened, SessionsAborted uint64
+
+	CreditWaits uint64
+	CreditWait  time.Duration
+
+	QueuedBytes int
+
+	WindowGrowths uint64
+	WindowGrown   int
+}
+
+type Credit struct {
+	// contains filtered or unexported fields
+}
+
+func NewCredit(window, peerWindow int, grant func(sid string, n int)) *Credit
+
+func (c *Credit) Acquire(sid string, n int) bool
+
+func (c *Credit) Close()
+
+func (c *Credit) Consumed(sid string, n int)
+
+func (c *Credit) Forget(sid string)
+
+func (c *Credit) Grant(sid string, n int) error
+
+func (c *Credit) Open(sid string)
+
+func (c *Credit) PeerWindow() int
+
+func (c *Credit) Received(sid string, n int) error
+
+func (c *Credit) SetObserver(obs Observer)
+
+func (c *Credit) Window() int
+
+type ForwardConfig struct {
+	MaxHops       uint8
+	AnswerTimeout time.Duration
+
+	Observer Observer
+}
+
+type GoAwayError struct {
+	Reason GoAwayReason
+	Text   string
+	Remote bool
+}
+
+func (e *GoAwayError) Error() string
+
+func (e *GoAwayError) Unwrap() error
+
+type GoAwayReason uint8
+
+const (
+	GoAwayUnknown GoAwayReason = iota
+	GoAwayNormal
+	GoAwayShutdown
+	GoAwayDrain
+	GoAwayMove
+	GoAwayReplaced
+	GoAwayRevoked
+	GoAwayProtocolError
+	GoAwayIdle
+)
+
+func (r GoAwayReason) String() string
+
+type HopEvent struct {
+	Kind    HopKind
+	Chain   Chain
+	Latency time.Duration
+	Err     error
+	In, Out int64
+
+	FirstOut time.Time
+
+	Moved func() (in, out int64)
+}
+
+type HopKind uint8
+
+const (
+	HopOpened HopKind = iota
+	HopAnswered
+	HopEnded
+)
+
+type Identity struct{ Method, Subject string }
+
+type Liveness struct {
+	Interval time.Duration
+
+	Timeout time.Duration
+}
+
+func ParseLiveness(spec string) (Liveness, error)
+
+func (l Liveness) DeadAfter(stated time.Duration) time.Duration
+
+func (l Liveness) String() string
+
+func (l Liveness) Validate() error
+
+type Mux struct {
+	// contains filtered or unexported fields
+}
+
+func NewMux(c *Conn) *Mux
+
+func (m *Mux) Close() error
+
+func (m *Mux) Conn() *Conn
+
+func (m *Mux) Drain(ctx context.Context) error
+
+func (m *Mux) DrainReason(ctx context.Context, reason GoAwayReason, text string) error
+
+func (m *Mux) Open(ctx context.Context, header []byte) (*Session, error)
+
+func (m *Mux) Serve(accept func(open []byte, s *Session)) error
+
+func (m *Mux) Sessions() int
+
+type NopObserver struct{}
+
+func (NopObserver) ConnDown(Identity, error)
+
+func (NopObserver) ConnUp(Identity)
+
+func (NopObserver) CreditWait(time.Duration)
+
+func (NopObserver) GoAway(Identity)
+
+func (NopObserver) Hop(HopEvent)
+
+func (NopObserver) PingRTT(time.Duration)
+
+func (NopObserver) SessionAbort(Abort, bool)
+
+func (NopObserver) SessionClose(error)
+
+func (NopObserver) SessionOpen()
+
+type Observer interface {
+	ConnUp(Identity)
+	ConnDown(Identity, error)
+	SessionOpen()
+	SessionClose(error)
+	CreditWait(time.Duration)
+	PingRTT(time.Duration)
+	GoAway(Identity)
+	Hop(HopEvent)
+	SessionAbort(Abort, bool)
+	// contains filtered or unexported methods
+}
+
+type OwnedWriter interface {
+	WriteOwned(b []byte) error
+}
+
+type Pool struct {
+	// contains filtered or unexported fields
+}
+
+func NewPool(cfg PoolConfig) (*Pool, error)
+
+func (p *Pool) Close() error
+
+func (p *Pool) ConnStats() ConnStats
+
+func (p *Pool) Drain(ctx context.Context) error
+
+func (p *Pool) Open(ctx context.Context, header []byte) (s *Session, err error)
+
+func (p *Pool) Stats() PoolStats
+
+type PoolConfig struct {
+	Link Config
+
+	Dial func(ctx context.Context) (net.Conn, error)
+
+	Min, Max int
+
+	Grow func(PoolStats) bool
+
+	GrowWait time.Duration
+
+	Backoff func(attempt int) time.Duration
+
+	Accept func(open []byte, s *Session)
+}
+
+func (cfg PoolConfig) Validate() error
+
+type PoolStats struct{ Conns, Sessions int }
+
+type Route func(ctx context.Context, in *Session) (*Session, error)
+
+type Session struct {
+	// contains filtered or unexported fields
+}
+
+func (s *Session) AbortWith(a *Abort) error
+
+func (s *Session) Accept() error
+
+func (s *Session) AcceptPath(pathLen uint8) error
+
+func (s *Session) AckEnd()
+
+func (s *Session) Answered(ctx context.Context) error
+
+func (s *Session) Chain() Chain
+
+func (s *Session) Close() error
+
+func (s *Session) CloseWrite() error
+
+func (s *Session) CloseWriteSync() error
+
+func (s *Session) CloseWriteSyncReceived(received func()) error
+
+func (s *Session) Done() <-chan struct{}
+
+func (s *Session) Err() error
+
+func (s *Session) Header() []byte
+
+func (s *Session) HoldEndAck()
+
+func (s *Session) LocalAddr() net.Addr
+
+func (s *Session) OnGrant(f func(n int))
+
+func (s *Session) PathLen() uint8
+
+func (s *Session) Read(b []byte) (n int, err error)
+
+func (s *Session) Refuse(code uint32, msg string) error
+
+func (s *Session) RemoteAddr() net.Addr
+
+func (s *Session) Reset() error
+
+func (s *Session) SetDeadline(t time.Time) error
+
+func (s *Session) SetReadDeadline(t time.Time) error
+
+func (s *Session) SetWriteDeadline(t time.Time) error
+
+func (s *Session) Write(b []byte) (int, error)
+
+func (s *Session) WriteTo(w io.Writer) (int64, error)
+
+type Trace [16]byte
+
+type VersionError struct{ Max int }
+
+func (e *VersionError) Error() string
+
+func (e *VersionError) Is(target error) bool
+
+package peerlink
+
+var ErrDraining = errors.New("peerlink: draining")
+
+var ErrPeerUnreachable = errors.New("peerlink: peer unreachable")
+
+func Forward(route Route, cfg link.ForwardConfig) func(peer string, header []byte, s Session)
+
+func Join(a, b net.Conn) error
+
+func SyncsEnd(c net.Conn) bool
+
+type ChainSession interface {
+	Session
+	Accept() error
+	AcceptPath(pathLen uint8) error
+	Refuse(code uint32, msg string) error
+	AbortWith(a *link.Abort) error
+	Answered(ctx context.Context) error
+	Chain() link.Chain
+	PathLen() uint8
+}
+
+type Config struct {
+	Dial func(ctx context.Context, peer string) (net.Conn, error)
+
+	Connect []string
+
+	Listener net.Listener
+
+	Link link.Config
+
+	Pool link.PoolConfig
+
+	Observer func(peer string) link.Observer
+
+	ServedPeer func(nc net.Conn, id link.Identity) string
+}
+
+type EndAcker interface {
+	HoldEndAck()
+	AckEnd()
+}
+
+type EndNotifier interface {
+	EndDelivered()
+}
+
+type Link interface {
+	Open(ctx context.Context, peer string, header []byte) (Session, error)
+
+	Serve(accept func(peer string, header []byte, s Session)) error
+
+	Drain(ctx context.Context) error
+}
+
+type Listener struct {
+	// contains filtered or unexported fields
+}
+
+func NewListener() *Listener
+
+func (l *Listener) Accept() (net.Conn, error)
+
+func (l *Listener) Addr() net.Addr
+
+func (l *Listener) Close() error
+
+func (l *Listener) Handle(_ string, _ []byte, s Session)
+
+type Node struct {
+	// contains filtered or unexported fields
+}
+
+func New(cfg Config) (*Node, error)
+
+func (n *Node) DeadAfter() time.Duration
+
+func (n *Node) Drain(ctx context.Context) error
+
+func (n *Node) Open(ctx context.Context, peer string, header []byte) (Session, error)
+
+func (n *Node) Serve(accept func(peer string, header []byte, s Session)) error
+
+type Route func(ctx context.Context, peer string, header []byte, in Session) (Session, error)
+
+type Session interface {
+	net.Conn
+
+	CloseWrite() error
+
+	Reset() error
+}
+
+package peerlink/peerlinktest
+
+func Liveness(t testing.TB) link.Liveness
+
+func Run(t *testing.T, newPair func(t *testing.T) Pair)
+
+type Pair struct {
+	A, B peerlink.Link
+
+	Reverse bool
+
+	AName, BName string
+
+	DeadAfter time.Duration
+
+	BlackHole func()
+
+	Cut func()
+
+	Throttle func(bytesPerSecond int)
+}
+
+type PipeStats struct {
+	Conn      int
+	Dir       string
+	Read      int64
+	Written   int64
+	LastRead  time.Time
+	LastWrite time.Time
+	State     string
+	Since     time.Time
+}
+
+type Proxy struct {
+	// contains filtered or unexported fields
+}
+
+func NewProxy(t testing.TB, target string) *Proxy
+
+func (p *Proxy) Addr() string
+
+func (p *Proxy) BlackHole()
+
+func (p *Proxy) Cut()
+
+func (p *Proxy) Delay(d time.Duration)
+
+func (p *Proxy) Fin()
+
+func (p *Proxy) Pipes() []PipeStats
+
+func (p *Proxy) Stall(d time.Duration)
+
+func (p *Proxy) Throttle(bytesPerSecond int)
+
+type UDPProxy struct {
+	// contains filtered or unexported fields
+}
+
+func NewUDPProxy(t testing.TB, target string) *UDPProxy
+
+func (p *UDPProxy) Addr() string
+
+func (p *UDPProxy) BlackHole()
+
+func (p *UDPProxy) Cut()
+
+func (p *UDPProxy) Delay(d time.Duration)
+
+func (p *UDPProxy) Rebind()
+
+func (p *UDPProxy) Stall(d time.Duration)
+
+func (p *UDPProxy) Throttle(bytesPerSecond int)
+
+package peerlink/quiclink
+
+const (
+	CodeRefused quic.StreamErrorCode = 1
+	CodeReset   quic.StreamErrorCode = 2
+	CodeClosed  quic.StreamErrorCode = 3
+)
+
+const (
+	CodeDone          quic.ApplicationErrorCode = 0
+	CodeDrainDeadline quic.ApplicationErrorCode = 1
+	CodeUnnamed       quic.ApplicationErrorCode = 2
+	CodeDeadPeer      quic.ApplicationErrorCode = 3
+
+	CodeNoAckFrequency quic.ApplicationErrorCode = 4
+)
+
+const ALPNEndAck = "peerlink-chain-endack"
+
+const MaxCandidates = 8
+
+var DefaultAckPolicy = AckPolicy{AckElicitingThreshold: 9, ReorderingThreshold: 10}
+
+var ErrNoAckFrequency = errors.New("quiclink: the peer does not support QUIC ACK frequency (min_ack_delay): quiclink before v0.8.0")
+
+func Punch(ctx context.Context, tr *quic.Transport, cands []netip.AddrPort, tc *tls.Config, qc *quic.Config) (*quic.Conn, error)
+
+type AckPolicy struct {
+	AckElicitingThreshold int
+
+	ReorderingThreshold int
+
+	MaxAckDelay time.Duration
+}
+
+type Config struct {
+	Dial func(ctx context.Context, peer string, qc *quic.Config) (*quic.Conn, error)
+
+	Connect []string
+
+	PacketConn net.PacketConn
+	TLS        *tls.Config
+
+	Transport *quic.Transport
+
+	ServedPeer func(c *quic.Conn) (string, error)
+
+	Liveness link.Liveness
+
+	Window int
+
+	MaxWindow int
+
+	ConnWindow func(c *quic.Conn, delta uint64) bool
+
+	MaxSessions int
+
+	Conns int
+
+	Datagrams bool
+
+	Acks AckPolicy
+
+	Congestion Congestion
+
+	NoPacing bool
+
+	MaxPacketSize int
+
+	Socket Socket
+}
+
+type Congestion uint8
+
+const (
+	CongestionBBR Congestion = iota
+
+	CongestionReno
+)
+
+type Node struct {
+	// contains filtered or unexported fields
+}
+
+func New(cfg Config) (*Node, error)
+
+func (n *Node) DeadAfter() time.Duration
+
+func (n *Node) Drain(ctx context.Context) error
+
+func (n *Node) Open(ctx context.Context, peer string, header []byte) (peerlink.Session, error)
+
+func (n *Node) QUICConfig() *quic.Config
+
+func (n *Node) Serve(accept func(peer string, header []byte, s peerlink.Session)) error
+
+func (n *Node) SocketBuffers() (read, write int, err error)
+
+func (n *Node) Stats() link.ConnStats
+
+type Session struct {
+	// contains filtered or unexported fields
+}
+
+func (s *Session) AbortWith(a *link.Abort) error
+
+func (s *Session) Accept() error
+
+func (s *Session) AcceptPath(pathLen uint8) error
+
+func (s *Session) AckEnd()
+
+func (s *Session) Answered(ctx context.Context) error
+
+func (s *Session) Chain() link.Chain
+
+func (s *Session) Close() error
+
+func (s *Session) CloseWrite() error
+
+func (s *Session) CloseWriteSync() error
+
+func (s *Session) CloseWriteSyncReceived(received func()) error
+
+func (s *Session) HoldEndAck()
+
+func (s *Session) LocalAddr() net.Addr
+
+func (s *Session) MinRTT() time.Duration
+
+func (s *Session) OnDatagram(f func(p []byte))
+
+func (s *Session) OnGrant(f func(n int))
+
+func (s *Session) PathLen() uint8
+
+func (s *Session) Read(b []byte) (int, error)
+
+func (s *Session) Refuse(code uint32, msg string) error
+
+func (s *Session) RemoteAddr() net.Addr
+
+func (s *Session) Reset() error
+
+func (s *Session) SendDatagram(p []byte) error
+
+func (s *Session) SetDeadline(t time.Time) error
+
+func (s *Session) SetReadDeadline(t time.Time) error
+
+func (s *Session) SetWriteDeadline(t time.Time) error
+
+func (s *Session) Write(b []byte) (int, error)
+
+type Socket struct {
+	ReceiveBuffer, SendBuffer int
+
+	NoGSO, NoGRO bool
+
+	NoECN bool
+}
+
+package pathswitch
+
+var (
+	ErrReset = errors.New("pathswitch: session reset")
+
+	ErrDetached = errors.New("pathswitch: no stream within the detach bound")
+
+	ErrProtocol = errors.New("pathswitch: protocol error")
+
+	ErrStaleEpoch = errors.New("pathswitch: stale epoch")
+
+	ErrNotClient = errors.New("pathswitch: wrong side")
+)
+
+func Refuse(o Open)
+
+type Config struct {
+	Window int
+
+	MaxWindow int
+
+	Detach time.Duration
+
+	Linger time.Duration
+
+	OnStreamEnd func(epoch uint64, err error)
+}
+
+type Conn struct {
+	// contains filtered or unexported fields
+}
+
+func Client(first Stream, path string, cfg Config) *Conn
+
+func Server(first Stream, path string, cfg Config) *Conn
+
+func (c *Conn) Abort()
+
+func (c *Conn) Attach(o Open, path string) error
+
+func (c *Conn) Close() (err error)
+
+func (c *Conn) CloseRead() error
+
+func (c *Conn) CloseWrite() error
+
+func (c *Conn) Current() Stream
+
+func (c *Conn) Done() <-chan struct{}
+
+func (c *Conn) Dropped() bool
+
+func (c *Conn) Epoch() uint64
+
+func (c *Conn) Move(s Stream, path string, token func(epoch uint64) []byte) (uint64, error)
+
+func (c *Conn) Path() string
+
+func (c *Conn) PeerEnded() bool
+
+func (c *Conn) Read(p []byte) (int, error)
+
+func (c *Conn) WaitAcked(n uint64, d time.Duration) bool
+
+func (c *Conn) Write(p []byte) (int, error)
+
+func (c *Conn) Written() uint64
+
+type Open struct {
+	Epoch uint64
+	Token []byte
+	Abort bool
+	// contains filtered or unexported fields
+}
+
+func ReadOpen(s Stream) (Open, error)
+
+type RoundTripper interface {
+	MinRTT() time.Duration
+}
+
+type Stream interface {
+	io.Reader
+	io.Writer
+
+	CloseWrite() error
+
+	Reset() error
+}
+

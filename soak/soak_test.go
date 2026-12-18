@@ -170,6 +170,7 @@ type summary struct {
 	Only string `json:"only,omitempty"`
 }
 
+// serial: forces a process-wide GC
 func TestSoak(t *testing.T) {
 	total := env("SOAKTIME", 0)
 	if total <= 0 {

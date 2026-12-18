@@ -20,6 +20,8 @@ import (
 // (5.2 s measured: the timer runs from its last ack-eliciting packet), never by a 10 s watch. Raw
 // quic-go with the old settings (no keep-alive: B silent at once).
 func TestIdleTimeoutIsBothSides(t *testing.T) {
+	t.Parallel()
+
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	pc := listenUDP(t)

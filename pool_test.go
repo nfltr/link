@@ -592,6 +592,7 @@ func TestPoolMaintainDialsNothingAfterClose(t *testing.T) {
 // end: spec/Pool.tla Place needs it up, C18) is passed like a broken one:
 // Open opens on a new connection instead of returning a session on the
 // ended one.
+// serial: sets the package variable testHookPoolPlaced
 func TestPoolOpenPassesAConnectionThatEndedDuringItsOpen(t *testing.T) {
 	addr, _, accepted := echoListener(t)
 	p := mustPool(t, PoolConfig{
@@ -633,6 +634,7 @@ func TestPoolOpenPassesAConnectionThatEndedDuringItsOpen(t *testing.T) {
 // the peer's drain barrier, and the peer serves it: Open returns it on
 // that connection, no second dial; picking again would reset a session the
 // peer serves.
+// serial: sets the package variable testHookPoolPlaced
 func TestPoolOpenKeepsASessionItsPeerAdmittedBeforeItsGoAway(t *testing.T) {
 	addr, muxes, accepted := echoListener(t)
 	p := mustPool(t, PoolConfig{

@@ -6,7 +6,10 @@ Every decoder has a Go fuzz target, seeded from the wire vectors
 every plain `go test` runs. `make fuzz-short` runs each target for
 `FUZZTIME` (default 10 s, part of `make check`); `make fuzz-long` for 30
 minutes each (`SHARD=i/n` runs every n-th target from the i-th, so
-`SHARD=1/5` ... `SHARD=5/5` split it across five CI jobs); GitHub Actions for 5 minutes each, weekly. A crasher is
+`SHARD=1/5` ... `SHARD=5/5` split it across five CI jobs); GitHub Actions for 5 minutes each, weekly; `make fuzz-nightly` 3
+minutes each in one job, a CI runner's nightly pass (go keeps the corpus
+it grows in GOCACHE between runs). A failing target prints its crasher's
+input in the log. A crasher is
 committed with its fix as a regression input. `fuzz-short` fails when its
 list and the repository's `func Fuzz*` differ (`go test -fuzz` passes on a
 name that matches nothing).
@@ -69,5 +72,6 @@ already closed (its credit forgotten, so the data is dropped); found in
 
 Cumulative: 4.85 h.
 
-Target for v1.0 (README, Maturity): 24 h cumulative without a crasher in
-the library. Add each run's minutes to the table.
+Target for v1.0 (README, Maturity): 15 minutes per target without a crasher in
+the library, run on the v1.0 commit, and the nightly pass. Add each
+run's minutes to the table.

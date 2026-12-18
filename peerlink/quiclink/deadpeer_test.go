@@ -58,6 +58,7 @@ func (c *stallConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 // the cut and the moment the process last ran again after a stop
 // (spec/QuicWatch.tla DetectBound: silence counts only while the process
 // runs, link's spec/README.md "Starvation"; stopProbe).
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestDeadPeerSendStalled(t *testing.T) {
 	pc := listenUDP(t)
 	px := peerlinktest.NewUDPProxy(t, pc.LocalAddr().String())
@@ -137,6 +138,7 @@ type stopProbe struct {
 	late time.Duration
 }
 
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func startStopProbe(t *testing.T) *stopProbe {
 	p := &stopProbe{}
 	stop := make(chan struct{})

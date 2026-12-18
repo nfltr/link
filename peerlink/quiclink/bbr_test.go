@@ -16,6 +16,8 @@ import (
 // TestBulkUploadOnReorderingPath: 3 Mbit/s of 300 at 260 ms RTT, 0.05 %
 // loss; BBR 190).
 func TestNodeUsesBBR(t *testing.T) {
+	t.Parallel()
+
 	n, err := quiclink.New(quiclink.Config{Dial: func(context.Context, string, *quic.Config) (*quic.Conn, error) { return nil, nil }})
 	if err != nil {
 		t.Fatal(err)

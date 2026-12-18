@@ -198,6 +198,13 @@ fuzz-short:
 fuzz-long:
 	SHARD=$(SHARD) FUZZTIME=$(or $(FUZZTIME),30m) ./scripts/fuzz-short.sh
 
+# fuzz-nightly: a CI runner's nightly pass, every target for FUZZTIME
+# (default 3m) in one job; go keeps the corpus it grows in GOCACHE between
+# nights, and a crasher's input is printed in the log to commit as a seed.
+.PHONY: fuzz-nightly
+fuzz-nightly:
+	FUZZTIME=$(or $(FUZZTIME),3m) ./scripts/fuzz-short.sh
+
 # pathswitch's FuzzPathswitch (fault schedules over its paths) for
 # FUZZTIME (default 10m); its seeds run in check-pathswitch.
 .PHONY: fuzz-pathswitch
@@ -437,7 +444,15 @@ check-meta:
 # A new test that only reads files belongs in SOURCE_TESTS.
 SOURCE_TESTS := ^(TestDocCodeBlocksAreCompiled|TestExportedNamesDocumented|TestDocsNameNoGhosts|TestModuleBoundary|TestSourceFilesCarryLicenseHeader|TestSpecTraceEventsMapped|TestSpecWritesMapped|TestRelayedCloseTraceEventsMapped|TestSpecReadWaitEventsMapped|TestSpecStateMap|TestSpecStateMapRefuses|TestCodeMutantsApply)$$
 .PHONY: check-fast build-cross check-source test-impact ci-impact
-check-fast: check-fmt vet build build-cross test-identity check-source test-impact check-meta
+check-fast: check-fmt vet build build-cross test-identity check-source test-impact check-meta check-clockpar
+# check-clockpar: no real clock (time.Sleep, After, NewTicker, NewTimer,
+# Tick) in a test without `//realclock: <reason>`, every Test starts with
+# t.Parallel() or says `//serial: <reason>`; scripts/clockpar-baseline.txt
+# lists today's offenders and may only shrink (internal/clockpar).
+.PHONY: check-clockpar
+check-clockpar:
+	GOWORK=off go test -count=1 ./internal/clockpar
+	GOWORK=off go run ./internal/clockpar
 build-cross:
 	CGO_ENABLED=0 GOOS=$(if $(filter darwin,$(shell go env GOOS)),linux,darwin) go build ./...
 check-source:

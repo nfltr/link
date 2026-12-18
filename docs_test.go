@@ -23,6 +23,8 @@ var goBlock = regexp.MustCompile("(?s)```go\n(.*?)```")
 // test, or the source itself), so a doc cannot show code that does not
 // build or no longer runs. Change the Example, then paste it.
 func TestDocCodeBlocksAreCompiled(t *testing.T) {
+	t.Parallel()
+
 	var sources []string
 	var docs []string
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
@@ -78,6 +80,8 @@ func containsAny(sources []string, s string) bool {
 // (the nested modules' too) has a doc comment, or a line comment in its
 // group, so pkg.go.dev shows no bare name.
 func TestExportedNamesDocumented(t *testing.T) {
+	t.Parallel()
+
 	for _, dir := range []string{".", "internal/bytequeue", "peerlink", "peerlink/peerlinktest", "peerlink/quiclink", "pathswitch"} {
 		fset := token.NewFileSet()
 		pkgs, err := parser.ParseDir(fset, dir, func(fi fs.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, parser.ParseComments)

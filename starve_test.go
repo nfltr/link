@@ -31,6 +31,7 @@ func (g *starvedConn) Read(b []byte) (int, error) {
 // receive loop reads it. The connection must live on: the late fire is a
 // look, the receive loop reads, the peer answered. Before the fix that
 // fire ended the connection with ErrDeadPeer.
+// serial: sets the package variable testHookLiveFire
 func TestStarvedProcessKeepsALivePeer(t *testing.T) {
 	l := Liveness{Interval: 2 * time.Second, Timeout: 4 * time.Second}
 	a0, b := tcpPair(t)

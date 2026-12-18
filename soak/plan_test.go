@@ -123,6 +123,8 @@ func chainPlan(r *mrand.Rand, deadAfter time.Duration) []fault {
 // epoch or config a different one; over many seeds every kind of fault
 // and end comes up, each inside its window of the epoch.
 func TestPlanReplay(t *testing.T) {
+	t.Parallel()
+
 	const dead = 4500 * time.Millisecond
 	a := planString(3, plan(epochRand(42, 3, 1, 0), false, dead))
 	if b := planString(3, plan(epochRand(42, 3, 1, 0), false, dead)); a != b {

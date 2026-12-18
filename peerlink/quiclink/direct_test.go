@@ -418,6 +418,7 @@ func readAllGap(r io.Reader, pace func()) ([]byte, time.Duration, error) {
 // connection, punched on b's shared Transport), then the direct
 // connection dies and both fall back to the relay: every byte arrives,
 // once, in order.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestDirectPairSwitching(t *testing.T) {
 	p := newDirectPair(t)
 	const n = 4 << 20

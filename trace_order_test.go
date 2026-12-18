@@ -55,6 +55,7 @@ func traceIndex(lines []string, want string) int {
 // GOAWAY read between an Open's buffering and its line came first in the
 // trace: an Open after the GOAWAY, which spec/Trace.tla rejects (make
 // sim-traces, 8 of 40 seeds).
+// serial: sets the environment
 func TestTraceOpenBeforePeersGoAway(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "trace.ndjson")
 	t.Setenv("LINKTRACE_FILE", path)
@@ -125,6 +126,7 @@ func (f *failWrites) Write(b []byte) (int, error) {
 // next Write logged an Acquire, and its Close a Forget, before any
 // Accept: steps spec/Trace.tla rejects for a session not answered (make
 // sim-traces).
+// serial: sets the environment
 func TestTraceAnswerOnFailedWrites(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "trace.ndjson")
 	t.Setenv("LINKTRACE_FILE", path)
@@ -186,6 +188,7 @@ func TestTraceAnswerOnFailedWrites(t *testing.T) {
 // queue: TestChainMiddleHopFaultsMixed's "second ABORT after the cut"
 // rejection (C18 k), whose drain cut aborted a session its peer had opened
 // and then refused it.
+// serial: sets the environment
 func TestTraceRecvOfARefusalOfAGoneSession(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "trace.ndjson")
 	t.Setenv("LINKTRACE_FILE", path)

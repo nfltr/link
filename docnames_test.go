@@ -187,6 +187,8 @@ var (
 // unless the package exports it again (Pump, FeatureChain). A rename or
 // an unexport that leaves its docs behind fails here (30 such references were left by the v0.13.0 cut).
 func TestDocsNameNoGhosts(t *testing.T) {
+	t.Parallel()
+
 	pkgs := map[string]docPkg{}
 	for name, dir := range docPkgs {
 		pkgs[name] = loadDocPkg(t, dir)

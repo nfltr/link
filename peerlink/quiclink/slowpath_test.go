@@ -35,6 +35,7 @@ func (c *delayConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 // not Interval (finding QW1, spec/QuicWatch.tla, QuicWatchPTO.cfg). The
 // watch must wait for the answer. Before the fix it closed the live peer
 // (CodeDeadPeer) 3 s in.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestSlowPathKeepsALiveIdlePeer(t *testing.T) {
 	l := link.LivenessFast
 	pc := listenUDP(t)

@@ -34,6 +34,7 @@ import (
 // driver waiting after each step until every goroutine of the run is
 // blocked, its timers on the bubble's clock, so a seed replays its
 // interleaving (TestSimChainBoundReplay holds it).
+// serial: sets GOMAXPROCS
 func TestSimChainBound(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	var near float64
@@ -59,6 +60,7 @@ func TestSimChainBound(t *testing.T) {
 // run's outcome): no wall clock or Go scheduling leaks into a run. Not
 // under -race, whose runtime shuffles the run queue on purpose (seed 7
 // gave two hashes there).
+// serial: sets GOMAXPROCS
 func TestSimChainBoundReplay(t *testing.T) {
 	if raceEnabled {
 		t.Skip("-race shuffles the scheduler's run queue: a seed's interleaving is not its own")
@@ -87,6 +89,7 @@ func TestSimChainBoundReplay(t *testing.T) {
 // TestSimChainBoundWitness: the invariant is not vacuous. With the bound
 // stated before window growth (links x Window + hops x Batch, fixed
 // windows) planted in its place, some seed of growing windows fails it.
+// serial: sets GOMAXPROCS
 func TestSimChainBoundWitness(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	fixed := func(links, window, _ int) int64 { return chainbound.InFlight(links, window, window) }

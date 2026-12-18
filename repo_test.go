@@ -14,6 +14,8 @@ import (
 // TestModuleBoundary: the module links the standard library and itself,
 // nothing else, so it can be used and moved anywhere.
 func TestModuleBoundary(t *testing.T) {
+	t.Parallel()
+
 	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "./...").CombinedOutput()
 	if err != nil {
 		t.Fatalf("go list: %v\n%s", err, out)
@@ -26,6 +28,8 @@ func TestModuleBoundary(t *testing.T) {
 }
 
 func TestSourceFilesCarryLicenseHeader(t *testing.T) {
+	t.Parallel()
+
 	err := filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err

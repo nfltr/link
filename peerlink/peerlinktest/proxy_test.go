@@ -15,6 +15,8 @@ import (
 // TestProxyThrottleRate: a throttled Proxy relays at its rate, give or
 // take (on Linux it once relayed a seventh of it: Throttle).
 func TestProxyThrottleRate(t *testing.T) {
+	t.Parallel()
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +89,8 @@ func roundTrip(t *testing.T, c net.Conn) time.Duration {
 // TestProxyStallDelayFin: Stall holds the bytes, then relays them; Delay
 // adds latency each way; Fin makes the dialer read EOF.
 func TestProxyStallDelayFin(t *testing.T) {
+	t.Parallel()
+
 	p := peerlinktest.NewProxy(t, echoServer(t))
 	c, err := net.Dial("tcp", p.Addr())
 	if err != nil {

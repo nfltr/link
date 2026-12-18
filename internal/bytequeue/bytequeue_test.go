@@ -46,6 +46,8 @@ func TestQueueBoundsBytesAndDrainsAfterClose(t *testing.T) {
 }
 
 func TestPopBatchTakesBacklogUpToMax(t *testing.T) {
+	t.Parallel()
+
 	q := New(100)
 	for _, s := range []string{"ab", "cd", "ef", "gh"} {
 		q.Push([]byte(s))
@@ -93,6 +95,8 @@ func TestCloseWakesBlockedPushAndPop(t *testing.T) {
 // credit with: every pop reports the bytes it took, closed-queue drains
 // included, and an empty pop reports nothing.
 func TestOnPopReportsBytesTaken(t *testing.T) {
+	t.Parallel()
+
 	q := New(1 << 10)
 	var got []int
 	q.OnPop(func(n int) { got = append(got, n) })
@@ -116,6 +120,7 @@ func TestOnPopReportsBytesTaken(t *testing.T) {
 
 // A queue that drains reuses its array: pushes and pops in turn allocate
 // nothing.
+// serial: counts allocations process-wide
 func TestDrainedQueueReusesItsArray(t *testing.T) {
 	q := New(1 << 20)
 	b := []byte("x")
@@ -137,6 +142,8 @@ func TestDrainedQueueReusesItsArray(t *testing.T) {
 // TestNewRefusesNoLimit: a queue that would take nothing panics at New,
 // saying why, instead of blocking its first Push for good.
 func TestNewRefusesNoLimit(t *testing.T) {
+	t.Parallel()
+
 	defer func() {
 		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "limit") {
 			t.Fatalf("New(0) recovered %v, want a panic about the limit", r)
@@ -147,6 +154,7 @@ func TestNewRefusesNoLimit(t *testing.T) {
 
 // A queue that never drains (a reader one slice behind) reuses the head
 // of its array that pops freed: no allocation per push.
+// serial: counts allocations process-wide
 func TestQueueReusesItsArray(t *testing.T) {
 	q := New(1 << 20)
 	b := make([]byte, 1)
@@ -165,6 +173,8 @@ func TestQueueReusesItsArray(t *testing.T) {
 // Append copies onto the newest queued slice while its spare capacity
 // takes all of b, and declines otherwise.
 func TestQueueAppend(t *testing.T) {
+	t.Parallel()
+
 	q := New(1 << 20)
 	if q.Append([]byte("a")) {
 		t.Fatal("Append to an empty queue")

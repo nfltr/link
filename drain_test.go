@@ -554,6 +554,7 @@ func TestDrainDeadlineAbortsAHeldSession(t *testing.T) {
 // reads the refusal (CodeDraining), not the connection's end (spec/Link.tla
 // OpensAnswered, mutants open-after-goaway-unanswered and
 // shut-before-refusal).
+// serial: sets the package variable testHookAbortForgot
 func TestOpenReadAfterTheCutsSnapshotIsRefused(t *testing.T) {
 	c, s := v2pair(t, v2cfg, v2cfg)
 	dm, lm := NewMux(c), NewMux(s)
@@ -567,7 +568,7 @@ func TestOpenReadAfterTheCutsSnapshotIsRefused(t *testing.T) {
 	waitUntil(t, func() bool { return lm.Sessions() == 1 })
 	var once sync.Once
 	crossed := make(chan *Session, 1)
-	testHookAbortForgot = func() {
+	abortForgot := func() {
 		once.Do(func() { // the cut's ABORT of "held": its snapshot is taken
 			s, err := openV2(dm, "crossed")
 			if err != nil {
@@ -585,7 +586,8 @@ func TestOpenReadAfterTheCutsSnapshotIsRefused(t *testing.T) {
 			crossed <- s
 		})
 	}
-	t.Cleanup(func() { testHookAbortForgot = nil })
+	testHookAbortForgot.Store(&abortForgot)
+	t.Cleanup(func() { testHookAbortForgot.Store(nil) })
 	if err := lm.goAway(time.Now().Add(20*time.Millisecond), GoAwayDrain, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -702,6 +704,7 @@ func TestDrainDeadlineKeepsAnEndedSessionsClose(t *testing.T) {
 // returned the closed Mux's net.ErrClosed ("use of closed network
 // connection": a relay restart's client read a cut on a connection the
 // old process took and drained).
+// serial: sets the package variable testHookOpenChecked
 func TestOpenRacingThePeersDrainFailsGoAway(t *testing.T) {
 	dm, lm := v2muxPair(t, v2echo, v2cfg, v2cfg)
 	hook := func() {

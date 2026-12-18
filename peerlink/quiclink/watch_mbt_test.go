@@ -36,6 +36,8 @@ type watchRow struct {
 // reach it (none in 200000 QuicWatchStops walks: the peer's own packets
 // keep coming). G = 4 and Quiet = K + Timeout/2 are each configuration's.
 func TestWatchFollowsTheModel(t *testing.T) {
+	t.Parallel()
+
 	dir := os.Getenv("MBT_DIR")
 	if dir == "" {
 		dir = filepath.Join("..", "..", "testdata", "mbt")
@@ -102,6 +104,8 @@ func TestWatchFollowsTheModel(t *testing.T) {
 // keep-alive, the verdict. quic-go then reads it; the second look, D = 1
 // later, takes the verdict back.
 func TestWatchSecondLookTakesBack(t *testing.T) {
+	t.Parallel()
+
 	ms := func(n int) time.Time { return time.Unix(0, 0).Add(time.Duration(n) * time.Millisecond) }
 	w := watchState{seen: ms(0), prev: ms(12)}
 	if !w.tick(ms(17), 0, ms(9), 4*time.Millisecond, 16*time.Millisecond) {
@@ -139,6 +143,8 @@ func readRows(t *testing.T, f string) []watchRow {
 
 // TestKeepAliveAfter: quic-go's keep-alive period, Interval or 1.5 PTO.
 func TestKeepAliveAfter(t *testing.T) {
+	t.Parallel()
+
 	iv := 1500 * time.Millisecond
 	for _, c := range []struct {
 		srtt, dev, want time.Duration

@@ -73,6 +73,7 @@ func TestSessionPump(t *testing.T) {
 }
 
 // An idle pumped session has no goroutine of its own.
+// serial: counts the process's goroutines
 func TestSessionPumpIdleHoldsNoGoroutine(t *testing.T) {
 	const n = 50
 	got := make(chan *Session, n)

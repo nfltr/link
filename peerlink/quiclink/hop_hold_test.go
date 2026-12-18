@@ -65,6 +65,7 @@ func (w *writeSignal) Write(p []byte) (int, error) {
 // recorded (make spec-traces, hopholdquic): the two-joint trace with a
 // QUIC far end, which peerlink's own tests cannot build (quiclink's module
 // requires link's).
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestJoinsHoldOntoASequentialQuicApp(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	for _, name := range []string{"1", "2", "3"} {
@@ -183,6 +184,7 @@ type wrappedSession struct{ *link.Session }
 
 func (w wrappedSession) Unwrap() net.Conn { return w.Session }
 
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func testJoinHoldsOntoAConcurrentQuicApp(t *testing.T, wrap func(*link.Session) net.Conn) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	ctx := context.Background()

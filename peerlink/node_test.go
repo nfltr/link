@@ -46,6 +46,8 @@ func nodes(t *testing.T, l link.Liveness, addr func(net.Listener) string, obs fu
 }
 
 func TestConformance(t *testing.T) {
+	t.Parallel()
+
 	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
 		var px *peerlinktest.Proxy
 		a, b := nodes(t, peerlinktest.Liveness(t), func(ln net.Listener) string {
@@ -94,6 +96,8 @@ func reverse(t *testing.T, l link.Liveness, pool link.PoolConfig, addr func(net.
 // TestConformanceReverse: the suite with A opening its sessions on the
 // connections B dialled.
 func TestConformanceReverse(t *testing.T) {
+	t.Parallel()
+
 	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
 		var px *peerlinktest.Proxy
 		a, b := reverse(t, peerlinktest.Liveness(t), link.PoolConfig{}, func(ln net.Listener) string {
@@ -215,6 +219,8 @@ func mustNew(t testing.TB, cfg peerlink.Config) *peerlink.Node {
 
 // TestNewRefuses: New refuses a Config that cannot work, naming the field.
 func TestNewRefuses(t *testing.T) {
+	t.Parallel()
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

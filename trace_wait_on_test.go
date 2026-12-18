@@ -14,6 +14,7 @@ import (
 // grows, FeatureGrow) writes no waiters' trace: CreditWaiters.tla's
 // window is fixed, a grant past it is CreditGrow.tla's growth
 // (TestGrantPastTheHelloWindow's trace was rejected at its Grant).
+// serial: sets the environment
 func TestWaitTraceSkipsAGrowingCredit(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LINKTRACE_WAIT", dir)

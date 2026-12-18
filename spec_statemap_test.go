@@ -185,6 +185,7 @@ func specHas(t *testing.T, mod, name string) bool {
 	return ids[name]
 }
 
+// serial: sets the package variable specIdents
 func TestSpecStateMap(t *testing.T) {
 	code := codeStates(t)
 	if len(code) < 100 {
@@ -260,6 +261,8 @@ func stateMapErrors(code map[string]string, rows map[string]stateRow, has func(m
 
 // TestSpecStateMapRefuses: each refusal names its fix.
 func TestSpecStateMapRefuses(t *testing.T) {
+	t.Parallel()
+
 	has := func(mod, name string) bool { return mod == "Link.tla" && name == "Recv" }
 	for _, c := range []struct {
 		name string

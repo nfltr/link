@@ -30,6 +30,8 @@ func (c *Credit) win(sid string) int {
 // than half of it is unread; never past WindowMax or the budget; an end
 // gives the growth back.
 func TestWindowGrowthRule(t *testing.T) {
+	t.Parallel()
+
 	const w = 4 * MaxChunk
 	c := growCredit(w, 4*w, 3*w+w/2)
 	c.peerBlocked("s") // before any data: a peer's early BLOCKED (mutant no-epoch)
@@ -89,6 +91,8 @@ func TestWindowGrowthRule(t *testing.T) {
 // growth is taken up to MaxWindow, a fixed one's is ErrCredit (mutant
 // fixed-cap-sender is the other way round).
 func TestGrantPastTheHelloWindow(t *testing.T) {
+	t.Parallel()
+
 	const w = 4 * MaxChunk
 	for _, grows := range []bool{false, true} {
 		c := NewCredit(w, w, func(string, int) {})
@@ -162,6 +166,8 @@ func TestStoppedReaderGrowsNothing(t *testing.T) {
 // growth goes back to the budget, as its end would (spec/CreditGrow.tla
 // GrownAccount; the growth trace's Open of a live session).
 func TestReopenedSessionGivesItsGrowthBack(t *testing.T) {
+	t.Parallel()
+
 	const w = 4 * MaxChunk
 	c := growCredit(w, 4*w, 4*w)
 	if err := c.Received("s", w); err != nil {

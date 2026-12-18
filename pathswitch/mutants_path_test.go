@@ -103,6 +103,8 @@ func wantSent(t *testing.T, action string, got []string, want ...string) {
 // TraceDirectPath.tla:Abort — a second Abort of a session this end
 // already reset sends nothing more: one ABORT (mutant abort-reabort).
 func TestAbortOnce(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		p := rawPair(t)
 		defer p.end()
@@ -140,6 +142,8 @@ func TestRecvEndCountBelowRcvd(t *testing.T) {
 // new stream but its OPEN until the server's RESUME, its END neither
 // (mutant sendend-sWait-ignored).
 func TestSendEndWaitsForResume(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		p1, p2 := rawPair(t), rawPair(t)
 		defer p1.end()
@@ -205,6 +209,8 @@ func TestAckOncePerCount(t *testing.T) {
 // sends from on the new stream: bytes sent on the old stream and not
 // counted there are sent again (mutant resume-nxt-not-set).
 func TestResumeResendsFromItsCount(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		p1, p2 := rawPair(t), rawPair(t)
 		defer p1.end()
@@ -229,6 +235,8 @@ func TestResumeResendsFromItsCount(t *testing.T) {
 // TraceDirectPath.tla:Recv — the bytes taken count: their ACK carries
 // them (mutant recv-count-dropped).
 func TestRecvCounts(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		p := rawPair(t)
 		defer p.end()

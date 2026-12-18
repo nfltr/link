@@ -45,6 +45,8 @@ func (v vector) frame(t *testing.T) frame {
 // vector's bytes are refused with its error (ErrProtocol, or io errors for
 // a truncated frame: "truncated").
 func TestWireVectors(t *testing.T) {
+	t.Parallel()
+
 	b, err := os.ReadFile("testdata/wire_vectors.json")
 	if err != nil {
 		t.Fatal(err)

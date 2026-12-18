@@ -19,6 +19,7 @@ import (
 
 // openEmpty opens a session from a that writes nothing and returns it
 // with b's accepted end.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func openEmpty(t *testing.T, a *quiclink.Node, acc chan peerlink.Session) (*quiclink.Session, *quiclink.Session) {
 	t.Helper()
 	s, err := a.Open(context.Background(), "b", nil)
@@ -63,6 +64,7 @@ func TestEndAckEmptyStreamAfterThePeersWholeClose(t *testing.T) {
 // TestEndAckEmptyStreamPeerResetFails: only a clean close is: the peer's
 // Reset of an empty stream still fails the wait (EmptyClosed needs
 // rclosed; link reads an empty stream's reset as ErrReset too).
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestEndAckEmptyStreamPeerResetFails(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	s, r := openEmpty(t, a, acc)
@@ -78,6 +80,7 @@ func TestEndAckEmptyStreamPeerResetFails(t *testing.T) {
 // suite (relay-core's TestConnIsANetConn over link; BasicIO's c2, which
 // wrote nothing, Closes after c1's whole Close: its error was the peer's
 // STOP_SENDING before).
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestSessionIsANetConn(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	nettest.TestConn(t, func() (net.Conn, net.Conn, func(), error) {
@@ -207,6 +210,7 @@ func TestEndAckRelayedCloseSequentialApp(t *testing.T) {
 // unblocked"), as nettest's CloseTimeout needs once its echo stopped
 // reading (it hung for its 60 s bound before: the
 // peer's STOP_SENDING ended the echo, so nothing reopened the window).
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestCloseUnblocksAWrite(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	s, err := a.Open(context.Background(), "b", nil)

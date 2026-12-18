@@ -66,6 +66,8 @@ type liveRow struct {
 // the model's next state (the verdict, the timer's deadline, pingAt,
 // looked), and ping exactly when the model does.
 func TestLivenessFollowsTheModel(t *testing.T) {
+	t.Parallel()
+
 	const iv, to, gap = 2, 4, 1 // spec/Liveness.cfg
 	steps := 0
 	for _, f := range mbtFiles(t, "live") {
@@ -97,6 +99,8 @@ func TestLivenessFollowsTheModel(t *testing.T) {
 // now 1.5 s + 0.5 µs, rx 0.9 µs: 1.5 s - 0.4 µs in nanoseconds, idle)
 // is a ping to the code as to the model (floored: 1.5 s, the interval).
 func TestLiveNowIsWholeMicroseconds(t *testing.T) {
+	t.Parallel()
+
 	const iv = 1500 * time.Millisecond
 	c := &Conn{t0: time.Now().Add(-iv - 500*time.Nanosecond)}
 	c.rxAt.Store(int64(900 * time.Nanosecond))

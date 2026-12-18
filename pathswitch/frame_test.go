@@ -63,6 +63,8 @@ func FuzzReadFrame(f *testing.F) {
 // payload ends with the errors io.ReadFull gives: io.EOF right after the
 // header, io.ErrUnexpectedEOF inside it, whatever the buffer's size.
 func TestReadFrameDataInPlace(t *testing.T) {
+	t.Parallel()
+
 	whole := encodeFrame(frame{t: fData, data: bytes.Repeat([]byte{5}, maxFrame)})
 	var buf []byte
 	f, err := readFrame(bufio.NewReaderSize(bytes.NewReader(whole), 32<<10), &buf)

@@ -62,8 +62,8 @@ func FuzzRecv(f *testing.F) {
 			if n := len(m.Data) + len(m.Msg); n > MaxFrame {
 				t.Fatalf("frame of %d bytes, maxFrame %d", n, MaxFrame)
 			}
-			if !m.Open && !m.Close && (m.Data == nil) == (m.Msg == nil) {
-				t.Fatalf("frame %+v is neither data, a message, an open nor a close", m)
+			if !m.Open && !m.Close && !m.EndAck && (m.Data == nil) == (m.Msg == nil) {
+				t.Fatalf("frame %+v is neither data, a message, an open, a close nor an end's acknowledgement", m)
 			}
 			if m.SID == "7" {
 				if accepted += len(m.Data); accepted > testWindow {

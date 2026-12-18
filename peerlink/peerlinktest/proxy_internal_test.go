@@ -12,6 +12,7 @@ import (
 // Pipes once the target accepted it, however late the Proxy's accept loop
 // runs after its dial returned (TestProxyPipes read none on Linux CI
 // right after its target's Accept: the pipes were added after the dial).
+// serial: sets the package variable dialed
 func TestProxyPipesListedOnceTargetAccepts(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

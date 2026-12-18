@@ -31,6 +31,8 @@ func (c lostOnWrite) Write(p []byte) (int, error) {
 // logged once the write returned, it landed after it (a
 // rejected join trace in make spec-traces).
 func TestTraceCopyBeforeAConcurrentLost(t *testing.T) {
+	t.Parallel()
+
 	path := filepath.Join(t.TempDir(), "join.ndjson")
 	j := &joint{tr: &joinTrace{path: path}}
 	w := &connWriter{c: lostOnWrite{j: j}, moved: &atomic.Int64{}, tj: j}

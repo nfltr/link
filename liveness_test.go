@@ -14,6 +14,8 @@ import (
 )
 
 func TestLivenessPresets(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name      string
 		want      Liveness
@@ -45,6 +47,8 @@ func TestLivenessPresets(t *testing.T) {
 }
 
 func TestParseLivenessRawAndInvalid(t *testing.T) {
+	t.Parallel()
+
 	for spec, want := range map[string]Liveness{
 		"interval=2s,timeout=6s":   {2 * time.Second, 6 * time.Second},
 		"mobile,timeout=90s":       {15 * time.Second, 90 * time.Second},
@@ -76,6 +80,8 @@ func TestParseLivenessRawAndInvalid(t *testing.T) {
 // fixed 15s, a peer's bounds) is never declared dead before three of its
 // intervals; one that states none leaves liveness to the transport.
 func TestLivenessDeadAfterFollowsTheStatedInterval(t *testing.T) {
+	t.Parallel()
+
 	if got := LivenessFast.DeadAfter(5 * time.Second); got != 15*time.Second {
 		t.Errorf("fast against a 5s peer: %s, want 15s", got)
 	}

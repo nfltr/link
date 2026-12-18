@@ -67,6 +67,8 @@ var testPKI = sync.OnceValue(func() *pki {
 // in the 62nd minute of a -count=20 loop under test-under-load (90 m
 // timeout) and every later TLS test failed with "certificate has expired".
 func TestPKIOutlivesTheTestBinary(t *testing.T) {
+	t.Parallel()
+
 	for name, c := range testPKI().certs {
 		leaf, err := x509.ParseCertificate(c.Certificate[0])
 		if err != nil {
@@ -313,6 +315,7 @@ func mustNew(t testing.TB, cfg quiclink.Config) *quiclink.Node {
 // on its only connection (it drains, a session still open), Open toward
 // it fails at once with link.ErrGoAway instead of waiting for another
 // connection until its ctx ends.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestOpenTowardDrainingPeer(t *testing.T) {
 	pc := listenUDP(t)
 	a := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("a"), Liveness: link.LivenessFast})
@@ -386,6 +389,7 @@ func TestDrainDeadlineCutIsDrainDeadline(t *testing.T) {
 // sees GOAWAY (Open toward the drainer fails with link.ErrGoAway) instead
 // of the connection closing under it with nothing said: the interleaving
 // behind TestOpenTowardDrainingPeer's hang on the Linux runner (a065109).
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestDrainDuringDialSendsGoAway(t *testing.T) {
 	pc := listenUDP(t)
 	a := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("a"), Liveness: link.LivenessFast})
@@ -433,6 +437,7 @@ func TestDrainDuringDialSendsGoAway(t *testing.T) {
 // TestNodeDropsIdlePeers: a Node keeps no dialled state for a peer whose
 // dial failed or whose connection closed (a peer named by an address that
 // changes otherwise piled up until Drain, its closed connection with it).
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestNodeDropsIdlePeers(t *testing.T) {
 	t.Run("dial fails", func(t *testing.T) {
 		n := mustNew(t, quiclink.Config{Liveness: link.LivenessFast,

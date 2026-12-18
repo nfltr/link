@@ -24,6 +24,8 @@ func closedStop() <-chan struct{} {
 // TraceCreditGrow.tla:Block and :Win — a waiting sender sends one BLOCKED
 // until the peer's next window update, and one again after it.
 func TestMutGrowBlockedOncePerUpdate(t *testing.T) {
+	t.Parallel()
+
 	c := NewCredit(100, 100, func(string, int) {})
 	blocks := 0
 	c.grows, c.winMax, c.budget = true, 400, 1000
@@ -54,6 +56,8 @@ func TestMutGrowBlockedOncePerUpdate(t *testing.T) {
 // TraceCreditGrow.tla:Read — the window update after a growth carries the
 // growth (owed) with the bytes read.
 func TestMutGrowReadGrantCarriesGrowth(t *testing.T) {
+	t.Parallel()
+
 	var grants []int
 	c := NewCredit(100, 100, func(_ string, n int) { grants = append(grants, n) })
 	c.grows, c.winMax, c.budget = true, 400, 1000
@@ -74,6 +78,8 @@ func TestMutGrowReadGrantCarriesGrowth(t *testing.T) {
 
 // TraceCreditWaiters.tla:Grant — a window update's bytes become credit.
 func TestMutWaitGrantAddsCredit(t *testing.T) {
+	t.Parallel()
+
 	c := NewCredit(100, 100, func(string, int) {})
 	c.Open("a")
 	if !c.Acquire("a", 100) {
@@ -105,6 +111,8 @@ func waitingAcquire(t *testing.T, c *Credit, sid string, n int, action string) <
 // TraceSessionWrite.tla:Grant — a window update wakes the sender waiting
 // for credit.
 func TestMutWriteGrantWakesSender(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		c := NewCredit(100, 100, func(string, int) {})
 		defer c.Close()
@@ -129,6 +137,8 @@ func TestMutWriteGrantWakesSender(t *testing.T) {
 // TraceSessionWrite.tla:Open — opening an id again wakes the old
 // session's waiting sender.
 func TestMutWriteOpenReuseWakesSender(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
 		c := NewCredit(100, 100, func(string, int) {})
 		defer c.Close()
@@ -242,6 +252,8 @@ func TestMutWritePastDeadlineNoCredit(t *testing.T) {
 // TraceSessionWrite.tla:Wake — a sender woken by its stop channel says so
 // (stopped), not that the credit ended.
 func TestMutWriteWakeIsStopped(t *testing.T) {
+	t.Parallel()
+
 	c := NewCredit(100, 100, func(string, int) {})
 	c.Open("a")
 	c.Acquire("a", 100)

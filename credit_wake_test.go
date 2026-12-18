@@ -79,6 +79,7 @@ func waitAcquiring(t *testing.T, n int) {
 // TestCreditOpenMakesNoWakeChannel: a session's credit makes its wake
 // channel only when a sender waits (docs/performance.md, "Credit's wake
 // channel"): an Open and Forget allocate the credit alone.
+// serial: counts allocations process-wide
 func TestCreditOpenMakesNoWakeChannel(t *testing.T) {
 	c := NewCredit(8, 8, func(string, int) {})
 	if n := testing.AllocsPerRun(100, func() { c.Open("s"); c.Forget("s") }); n > 1 {

@@ -22,6 +22,8 @@ import (
 // path needs more than its first 16 MiB, a connection's memory bound does
 // not move).
 func TestMaxWindowAutoTunes(t *testing.T) {
+	t.Parallel()
+
 	dial := func(context.Context, string, *quic.Config) (*quic.Conn, error) { return nil, nil }
 	const mib = 1 << 20
 	for _, tc := range []struct {

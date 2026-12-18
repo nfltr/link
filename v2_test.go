@@ -117,6 +117,8 @@ func tcpPairOn(t testing.TB, ln net.Listener) (net.Conn, net.Conn) {
 // TestTCPPairSkipsAStrayDial: a dial already queued on the listener (a
 // redial from elsewhere to the port this test got) is not taken for ours.
 func TestTCPPairSkipsAStrayDial(t *testing.T) {
+	t.Parallel()
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -191,6 +193,8 @@ func TestHandshakeVersionNegotiation(t *testing.T) {
 // either side, with an error that names the fix: the listener before it
 // replies or checks the credential, the dialer once it read the reply.
 func TestHandshakeRefusesAPeerWithoutRequiredFeatures(t *testing.T) {
+	t.Parallel()
+
 	for _, bit := range []uint32{featureChain, featureEndAck, featureGrow} {
 		hello := appendHelloV2(nil, helloV2{maxVersion: MaxVersion, features: features &^ bit, window: testWindow,
 			maxSessions: DefaultMaxSessions, liveness: LivenessFast, method: MethodToken, auth: []byte("x")})
@@ -239,6 +243,8 @@ func TestHandshakeRefusals(t *testing.T) {
 }
 
 func TestIsHello(t *testing.T) {
+	t.Parallel()
+
 	if !IsHello([]byte("NFDP\x02")) || IsHello([]byte("NFD")) || IsHello([]byte("PRI *")) {
 		t.Fatal("IsHello")
 	}
@@ -471,6 +477,8 @@ func TestPingRTTObserved(t *testing.T) {
 }
 
 func TestCreditOverACallersTransport(t *testing.T) {
+	t.Parallel()
+
 	// A caller with a transport of its own carries the window updates.
 	var updates [][]byte
 	var mu sync.Mutex

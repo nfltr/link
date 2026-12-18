@@ -27,9 +27,14 @@ import (
 	"github.com/nfltr/link/internal/chainbound"
 )
 
+// serial: reads the process's memory statistics
 func TestChainPlain(t *testing.T) { chain(t, opts{transport: "tcp"}) }
-func TestChainTLS(t *testing.T)   { chain(t, opts{transport: "tcp", tlsDir: pki(t), tls: "localhost"}) }
-func TestChainQUIC(t *testing.T)  { chain(t, opts{transport: "quic", tlsDir: pki(t), tls: "localhost"}) }
+
+// serial: reads the process's memory statistics
+func TestChainTLS(t *testing.T) { chain(t, opts{transport: "tcp", tlsDir: pki(t), tls: "localhost"}) }
+
+// serial: reads the process's memory statistics
+func TestChainQUIC(t *testing.T) { chain(t, opts{transport: "quic", tlsDir: pki(t), tls: "localhost"}) }
 
 // chain runs origin -> hop -> echo in process for 3 s over base's
 // transport and checks the summary and each role's /metrics.

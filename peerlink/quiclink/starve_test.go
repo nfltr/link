@@ -42,6 +42,7 @@ func (c *heldConn) ReadFrom(b []byte) (int, net.Addr, error) {
 // S1): its packets wait in the socket, its liveness check runs late and
 // before quic-go read them. The connection must live on. Before the fix
 // the late check closed it (CodeDeadPeer).
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestStarvedProcessKeepsALivePeer(t *testing.T) {
 	l := link.LivenessFast
 	pc := listenUDP(t)

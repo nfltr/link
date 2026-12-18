@@ -21,6 +21,8 @@ import (
 // TestSpeedKnobsValidation: New refuses a speed knob that cannot work,
 // naming the field, and takes every valid one (link 1.0 gate item 8c).
 func TestSpeedKnobsValidation(t *testing.T) {
+	t.Parallel()
+
 	dial := func(context.Context, string, *quic.Config) (*quic.Conn, error) { return nil, nil }
 	pc := listenUDP(t)
 	for _, tc := range []struct {
@@ -60,6 +62,8 @@ func TestSpeedKnobsValidation(t *testing.T) {
 // TestSpeedKnobsReachQUIC: each knob is the fork's setting on the Node's
 // connections, and the zero values are today's (BBR, paced, 1452).
 func TestSpeedKnobsReachQUIC(t *testing.T) {
+	t.Parallel()
+
 	dial := func(context.Context, string, *quic.Config) (*quic.Conn, error) { return nil, nil }
 	for _, tc := range []struct {
 		cfg  quiclink.Config

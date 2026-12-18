@@ -18,6 +18,7 @@ import (
 // tests) is no step of JoinClose.tla, whose only failure is B's whole
 // close: the joint logs nothing from there (a D1Copy ok 0 with A never
 // closed by the joint was rejected).
+// serial: sets the environment
 func TestJoinTraceEndsAtAFailureOutsideTheModel(t *testing.T) {
 	dir, err := os.MkdirTemp("", "jctrace")
 	if err != nil {

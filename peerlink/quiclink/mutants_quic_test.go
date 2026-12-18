@@ -14,6 +14,7 @@ import (
 )
 
 // waitErr is ch's result within d; else it fails naming the action.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func waitErr(t *testing.T, ch chan error, d time.Duration, action string) error {
 	t.Helper()
 	select {
@@ -109,6 +110,7 @@ func TestEndAckReadEOFAfterAckSendsNoEnd(t *testing.T) {
 // far end's 'E' read before the connection's end is the wait's answer,
 // even when both are pending as the wait looks: CloseWriteSync is nil,
 // never link.ErrConnClosed.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestEndAckAnswerBeforeCutWins(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	for i := range 16 { // each on a new connection: a redials

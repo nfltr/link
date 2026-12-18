@@ -50,6 +50,7 @@ var endAckProtos = []string{quiclink.ALPNEndAck}
 
 // openSent opens a session from a, writes msg and returns it with b's
 // accepted end.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func openSent(t *testing.T, a *quiclink.Node, acc chan peerlink.Session, msg string) (*quiclink.Session, *quiclink.Session) {
 	t.Helper()
 	s, err := a.Open(context.Background(), "b", nil)
@@ -78,6 +79,7 @@ func closeSync(s *quiclink.Session) chan error {
 // ack-at-write: CloseWrite, the code before):
 // CloseWriteSync returns nil only once the far end read every byte and
 // the FIN.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestEndAckCloseWaitsForFarEnd(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	s, r := openSent(t, a, acc, "tail")
@@ -117,6 +119,7 @@ func TestEndAckMuteFarEndIdles(t *testing.T) {
 // TestEndAckConnectionEndFailsTheWait (spec/EndAckLeg.tla Cut): the
 // connection ends while the far end has not read the end: the wait fails
 // with link.ErrConnClosed at once, not at the idle bound.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestEndAckConnectionEndFailsTheWait(t *testing.T) {
 	a, b, acc := endAckPair(t, 0, nil, endAckProtos...)
 	s, _ := openSent(t, a, acc, "tail")
@@ -147,6 +150,7 @@ func TestEndAckCloseBeforeReadFails(t *testing.T) {
 // STOP_SENDING) reached this side before CloseWriteSync: the FIN cannot go
 // out, and the wait's answer is link.ErrReset, not quic-go's "close called
 // for canceled stream" (the order TestEndAckCloseBeforeReadFails races).
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestEndAckCloseAfterPeerStopFails(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	s, r := openSent(t, a, acc, "tail")
@@ -169,6 +173,7 @@ func TestEndAckCloseAfterPeerStopFails(t *testing.T) {
 // TestEndAckFarEndResetFails (spec/EndAckLeg.tla RFail): a far end that
 // resets the session before it read the end says 'A' on the control
 // stream: the wait fails with link.ErrReset, not at the idle bound.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestEndAckFarEndResetFails(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	s, r := openSent(t, a, acc, "tail")
@@ -227,6 +232,7 @@ func tcpConns(t *testing.T) (*net.TCPConn, *net.TCPConn) {
 // CloseWriteSync returns nil only once the client read every byte and the
 // FIN; the agent exits at once after (its Node cut), and the client has
 // the whole tail.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func TestEndAckRelayedCloseThenExit(t *testing.T) {
 	a, _, acc := endAckPair(t, 0, nil, endAckProtos...)
 	ctx := context.Background()
@@ -347,6 +353,7 @@ func TestEndAckJointsCrossingOverQUIC(t *testing.T) {
 }
 
 // wait is ch's result, bounded only against a hang.
+// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
 func wait(t *testing.T, ch chan error, what string) error {
 	t.Helper()
 	select {
@@ -362,6 +369,8 @@ func wait(t *testing.T, ch chan error, what string) error {
 // writes (traceEA, failEnd's, TraceMuteForTest's) is a step of link's
 // spec/TraceEndAckLeg.tla, and each of its steps has a hook point.
 func TestEndAckTraceEventsMapped(t *testing.T) {
+	t.Parallel()
+
 	code := map[string]bool{}
 	lit := regexp.MustCompile(`traceEA\(s, "([A-Za-z]+)"|failEnd\("([A-Za-z]+)"\)|ackWith\("([A-Za-z]+)"`)
 	for _, f := range []string{"endack.go", "quiclink.go", "chain.go", "export_test.go"} {

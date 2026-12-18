@@ -40,6 +40,8 @@ func oldControl(p []byte) []byte {
 // as a stream id: the 'D' was swallowed (the drainer's Drain hung until
 // its ctx ended) or a session of the old peer's got a stray answer.
 func TestDrainCountIsInvisibleToAnOldPeer(t *testing.T) {
+	t.Parallel()
+
 	counts := []uint64{1 << 20, 1<<32 + 65, 1<<62 - 1}
 	for n := uint64(0); n < 1<<16; n++ {
 		counts = append(counts, n)

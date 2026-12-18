@@ -20,6 +20,8 @@ import (
 // quiclink.DefaultAckPolicy (an ACK every 10 packets, none for reordering
 // within 10: spec/AckFrequency.tla) or Config.Acks.
 func TestNodeAsksForAckFrequency(t *testing.T) {
+	t.Parallel()
+
 	dial := func(context.Context, string, *quic.Config) (*quic.Conn, error) { return nil, nil }
 	n := mustNew(t, quiclink.Config{Dial: dial})
 	if got, want := quiclink.AckFrequency(n), (quic.AckFrequency{AckElicitingThreshold: 9, ReorderingThreshold: 10}); got == nil || *got != want {
