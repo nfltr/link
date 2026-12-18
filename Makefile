@@ -121,12 +121,14 @@ sim-traces-paths:
 # (scripts/test-under-load.sh, the same file in link, relay and relay-core):
 # a test that waits a fixed time for what a busy machine does later fails
 # here; wait for the event or state instead, with a bound only against a hang.
-# A nested module's: PKGS='-C peerlink/quiclink .'.
+# A nested module's: PKGS='-C peerlink/quiclink .'. RUN=TestA,TestB (on the
+# command line) adds -run '^(TestA|TestB)$' as stress-race does; COUNT (on the
+# command line) overrides LOAD_COUNT.
 LOAD_COUNT ?= 5
 .PHONY: test-under-load
 test-under-load:
 	@test -n "$(PKGS)" || { echo "test-under-load: PKGS='<packages>' is required" >&2; exit 2; }
-	@./scripts/test-under-load.sh $(LOAD_COUNT) $(PKGS)
+	@LOAD_TEST_FLAGS="$(LOAD_TEST_FLAGS)$(if $(filter command line,$(origin RUN)), -run ^($(subst $(comma),|,$(RUN)))$$)" ./scripts/test-under-load.sh $(if $(filter command line,$(origin COUNT)),$(COUNT),$(LOAD_COUNT)) $(PKGS)
 # data-load (make ci's race job, last; on Linux): when the commits since
 # origin/main change a data-path file, the session's, peerlink's,
 # pathswitch's and quiclink's tests under test-under-load and pathswitch's
@@ -147,7 +149,7 @@ stressC = $(if $(filter -C,$(firstword $(stressP))),$(wordlist 1,2,$(stressP)))
 stress-race:
 	@test -n "$(PKGS)" || { echo "stress-race: PKGS='<packages>' is required" >&2; exit 2; }
 	go test $(stressC) -race -count=$(COUNT) $(if $(filter command line,$(origin RUN)),-run '^($(subst $(comma),|,$(RUN)))$$') $(filter-out $(stressC),$(stressP))
-# stress-flaky: every known-flaky test of scripts/flaky-tests.txt -race -count
+# stress-flaky: every quarantined test of scripts/flaky.txt -race -count
 # STRESS_COUNT (10) under test-under-load (scripts/stress-flaky.sh); a release
 # candidate runs it on the Mac (`taskpolicy -b make stress-flaky`).
 .PHONY: stress-flaky
@@ -392,6 +394,34 @@ check-spec-drift:
 check-meta:
 	@./scripts/check-spec-drift.sh maps
 	@[ -z "$(META_RANGE)" ] || ./scripts/check-spec-drift.sh "$(META_RANGE)"
+
+# check-fast (under 2 min): the checks that only read the
+# source, the pre-push hook's (scripts/pre-push, every branch and tag push)
+# and make ci's first job (.github/workflows/check.yml; a red one stops the
+# others): gofmt, vet, the build here and for the other OS of the host pair,
+# the identity and public-text checks' tests, the source-reading tests
+# (internal/publictext and SOURCE_TESTS: docs, names, license headers, the
+# spec maps), impact.sh's own test and check-meta (META_RANGE).
+# A new test that only reads files belongs in SOURCE_TESTS.
+SOURCE_TESTS := ^(TestDocCodeBlocksAreCompiled|TestExportedNamesDocumented|TestDocsNameNoGhosts|TestModuleBoundary|TestSourceFilesCarryLicenseHeader|TestSpecTraceEventsMapped|TestSpecWritesMapped|TestRelayedCloseTraceEventsMapped|TestSpecReadWaitEventsMapped|TestSpecStateMap|TestSpecStateMapRefuses|TestCodeMutantsApply)$$
+.PHONY: check-fast build-cross check-source test-impact ci-impact
+check-fast: check-fmt vet build build-cross test-identity check-source test-impact check-meta
+build-cross:
+	CGO_ENABLED=0 GOOS=$(if $(filter darwin,$(shell go env GOOS)),linux,darwin) go build ./...
+check-source:
+	go test -count=1 ./internal/publictext/
+	go test -count=1 -run '$(SOURCE_TESTS)' .
+test-impact:
+	./scripts/impact_test.sh
+
+# ci-impact BASE=<ref> (an iteration ticket, never a landing): check-fast,
+# go test -race of the packages changed since BASE and the packages that
+# import them, then the added or changed tests COUNT (20) times
+# (scripts/impact.sh; a go.mod, script, Makefile or testdata change tests
+# everything). On a VM: ci-run.sh linux link <sha> ci-impact BASE=<sha>.
+ci-impact: check-fast
+	@test -n "$(BASE)" || { echo "ci-impact: BASE=<ref> is required, e.g. make ci-impact BASE=origin/main" >&2; exit 2; }
+	IMPACT_TEST="go test -count=1 -race" IMPACT_FULL="$(MAKE) test-race" ./scripts/impact.sh run $(BASE)
 
 # spec-nightly: spec, then Link.cfg with its crash (invariants and Refines,
 # 45 million states); spec-nightly-wide: the wider Pool and Link
