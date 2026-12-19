@@ -692,6 +692,26 @@ CloseGiveUp ==
     /\ UNCHANGED <<rGone, k, decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
     /\ UNCHANGED closeVars
 
+\* The end that cannot open a stream, its stream dead, waits for the
+\* decider's next one (pathswitch's detach bound) while that stream's first
+\* frame is in flight: its path still delivers, so the wait goes on (time
+\* abstract: the detach bound restarts at each progress, Conn.Progress, and
+\* fires only once the path delivers nothing; Fallback's fairness then
+\* brings the stream). Mutant "handover-total-bound": it gives up a fixed
+\* time after its stream died, whatever the progress (pathswitch's detach
+\* bound before Progress: the anonymous share's direct-to-relay move at
+\* 20 % relay loss, the OPEN behind the relay's backlog past 30 s): a live,
+\* slow handover is reset (CloseKeepsLive).
+HandoverGiveUp ==
+    /\ Mutant = "handover-total-bound" /\ Proved /\ ab = "none" /\ vanished = "none"
+    /\ IF decider = "S"
+       THEN /\ RLive /\ st[rEp].dead /\ \E e \in DOMAIN d : e > rEp /\ d[e] # <<>>
+            /\ ab' = "R" /\ rGone' = TRUE /\ UNCHANGED sGone
+       ELSE /\ SLive /\ st[sEp].dead /\ \E e \in DOMAIN k : e > sEp /\ k[e] # <<>>
+            /\ ab' = "S" /\ sGone' = TRUE /\ UNCHANGED rGone
+    /\ UNCHANGED <<d, k, abSends, decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
+    /\ UNCHANGED closeVars
+
 Next ==
     \/ \E h \in {"peer", "rogue"} : Offer(h)
     \/ Verify \/ Refuse \/ Revive \/ Rebind \/ RePunch
@@ -704,6 +724,7 @@ Next ==
     \/ AppRead \/ ReadBlock \/ ReadEnd \/ AppEOF \/ RClose \/ RCloseReset
     \/ \E x \in {"S", "R"} : Vanish(x) \/ LingerOut(x)
     \/ CloseGiveUp
+    \/ HandoverGiveUp
 
 \* Every step of the ends is taken while enabled; the relay is redialled;
 \* a decider whose stream ended falls back. Moves, offers, deaths and

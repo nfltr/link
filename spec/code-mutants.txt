@@ -1112,6 +1112,13 @@ file mux.go
 old len(m.acks) == 0 && m.owed == 0 && closed(m.c.drained)
 new len(m.acks) == 0 && closed(m.c.drained)
 
+mutant handover-ignores-progress DirectPath.tla:HandoverGiveUp
+dir pathswitch
+run ^TestHandoverProgressOutlivesDetach$
+file conn.go
+old 	if c.detach != nil && !c.gone {
+new 	if false {
+
 mutant close-stall-from-start DirectPath.tla:CloseGiveUp
 dir pathswitch
 run ^TestCloseSlowTailNotReset$

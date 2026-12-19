@@ -759,6 +759,42 @@ func (c *Conn) free(n uint64) {
 	c.cond.Broadcast()
 }
 
+// armDetach starts the detach bound of ps, the current stream, which
+// ended: the session gives up (ErrDetached) unless a new stream comes or
+// Progress restarts the bound first. A timer stopped by Progress whose
+// function already waits for c.mu finds itself replaced and does nothing.
+func (c *Conn) armDetach(ps *pstream) {
+	var t *time.Timer
+	t = time.AfterFunc(c.cfg.Detach, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.cur == ps && c.detach == t {
+			c.fail(ErrDetached)
+			c.shutdown(false)
+		}
+	})
+	c.detach = t
+}
+
+// Progress tells a session waiting for its next stream (its stream died:
+// the detach bound runs) that the path bringing it still delivers: the
+// caller calls it for each record or chunk of bytes that path brings for
+// this session before the new stream's OPEN (a relay's backlog ahead of
+// it). Progress is exactly such a call: it restarts the detach bound, so
+// the session gives up (ErrDetached) only after Config.Detach with no
+// progress, never a fixed time after its stream died (a slow handover
+// completes, a dead one ends within Detach; TestHandoverProgressOutlivesDetach,
+// TestHandoverNoProgressGivesUp). A no-op while the session has a live
+// stream, or once it ended. Abort's and Close's waits keep their bounds.
+func (c *Conn) Progress() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.detach != nil && !c.gone {
+		c.detach.Stop()
+		c.armDetach(c.cur)
+	}
+}
+
 func (c *Conn) stopDetach() {
 	if c.detach != nil {
 		c.detach.Stop()
@@ -795,15 +831,7 @@ func (c *Conn) streamEnded(ps *pstream, err error) {
 		return
 	}
 	if c.ab == abNone || c.ab == abLocal {
-		d := c.cfg.Detach
-		c.detach = time.AfterFunc(d, func() {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			if c.cur == ps {
-				c.fail(ErrDetached)
-				c.shutdown(false)
-			}
-		})
+		c.armDetach(ps)
 		if c.client && c.cfg.OnStreamEnd != nil {
 			go c.cfg.OnStreamEnd(ps.epoch, err)
 		}

@@ -25,7 +25,8 @@ type Config struct {
 	// grows to what the path holds. The window never falls.
 	MaxWindow int
 	// Detach bounds how long an end waits for a new stream once its
-	// stream ended before it resets the session (ErrDetached); an
+	// stream ended with no progress (Conn.Progress restarts it) before
+	// it resets the session (ErrDetached); an
 	// aborter (Abort) waits as long for the peer, and a Close (and
 	// WaitAcked) as long with nothing acknowledged. 0: 30 s.
 	Detach time.Duration

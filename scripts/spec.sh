@@ -859,8 +859,9 @@ mutants)
 	# END before the last byte, a reset sent once only (a RESUME without
 	# an END not yet read is the design since: R drops the
 	# END sent again).
-	# The client leaving before the agent's FIN. A Close with a total bound resets a live, slow tail.
-	for m in free-on-send send-before-resume write-stale resume-from-acked read-stale no-bind keep-dead-path end-early leave-at-complete total-bound; do
+	# The client leaving before the agent's FIN. A Close with a total bound resets a live, slow tail;
+	# a handover's wait with one (no restart on progress) resets a live, slow handover.
+	for m in free-on-send send-before-resume write-stale resume-from-acked read-stale no-bind keep-dead-path end-early leave-at-complete total-bound handover-total-bound; do
 		job mutant "$dp2" 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
 	done
 	job mutant DirectPathReset.cfg 'Mutant = "none"' 'Mutant = "abort-not-resent"' DirectPath.tla

@@ -848,6 +848,8 @@ func (c *Conn) Path() string
 
 func (c *Conn) PeerEnded() bool
 
+func (c *Conn) Progress()
+
 func (c *Conn) Read(p []byte) (int, error)
 
 func (c *Conn) WaitAcked(n uint64, d time.Duration) bool
