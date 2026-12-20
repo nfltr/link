@@ -2268,6 +2268,7 @@ no longer writes.
 | `Conn.lastPing` (the drain barrier's order) | `Conn.pingTime` | `Ping` |
 | `Conn.closing` (`wshut`) | `Conn.closeFlushed` | `Leave` |
 | `Conn.rxAt` (`Liveness.tla` `rx`) | `Conn.read` | `Liveness.tla` `Recv` |
+| `Conn.txAt` (`Liveness.tla` `tx`) | `Conn.frameWaitLocked` | `Liveness.tla` `Send`, a ping in `FireAt` |
 | `Pool.dials` (`dials`) | `Pool.pick`, `Pool.maintain`, `Pool.dial`, `Pool.Drain` | `Pick` (room; growth: `gr`), `MaintainCheck`, `DialUp`/`DialFails`, `DrainStart` (the first replacement, under the snapshot's lock: C6) and `DrainDial` (`dial`'s `next`: the next one as this one ends) |
 | `Pool.conns` (`cs`) | `Pool.dial` | `DialUp`; its Serve goroutine's removal is `Remove` |
 | `Pool.changed` (`mtw`, `opw`) | `Pool.changedLocked` | `Changed` in `DialUp`, `DialFails`, `PeerGoAway`, `DrainGoAway`, `Remove` |
@@ -2286,13 +2287,15 @@ are Link's by the refinement mapping `LS` (`MCLink.tla`), checked by
 | `Tick` | time passing (no code) |
 | `Arrive` | the peer's bytes reach the socket (no code) |
 | `Recv` | `Conn.read`: any bytes read set `rxAt` |
+| `Send` | `Conn.frameWaitLocked`: any frame buffered sets `txAt` |
 | `Die` | the environment (the peer or path stops) |
 | `Sleep`, `Wake` | the environment: the process stops running (starved, a stopped VM) and runs again |
-| `FireAt(n, r)`, `Fire` | one pass of `keepAlive`'s loop after its timer fired: `liveFire` (now, `rxAt`, `pingAt`, `looked`) decides dead, look, re-arm or ping (`keepAlive` reads the clock, pings, `t.Reset`s) |
+| `FireAt(n, r, s)`, `Fire` | one pass of `keepAlive`'s loop after its timer fired: `liveFire` (now, `rxAt`, `txAt`, `pingAt`, `looked`) decides dead, look, re-arm or ping (`keepAlive` reads the clock, pings, `t.Reset`s) |
 | `Stall`, `FireMutant` | mutants only (`reader-writes`, `deadline-from-rx`) |
 
 Code writes: `pingAt`, `looked` and the timer are `keepAlive`'s locals, written only
-by `liveFire`'s result (`FireAt`); `rxAt` by `Conn.read` (`Recv`); a pong
+by `liveFire`'s result (`FireAt`); `rxAt` by `Conn.read` (`Recv`); `txAt`
+by `Conn.frameWaitLocked` (`Send`, and `FireAt`'s pings); a pong
 answered (`Conn.control`) changes no variable of the model.
 
 **`Pool.tla`** (`pool.go`):
@@ -2401,7 +2404,8 @@ session, credit, held, consumed and pend must be the model's.
 walks (`Liveness.cfg` and `LivenessStarve.cfg`, `live-*` and
 `live-starve-*`) on `liveFire`, keepAlive's decision (extracted for it,
 the loop unchanged): the verdict, the timer's deadline, `pingAt`,
-`looked`, and whether it pings. Code mutants each caught (tried once, by hand): a grant at half a
+`looked`, and whether it pings (a probe, or a keep-alive from a side
+that sent nothing for an interval). Code mutants each caught (tried once, by hand): a grant at half a
 window, a grant that keeps one byte held, a window update bound one short
 (Credit); the ping re-armed at Timeout, an idle check off by one
 (liveFire). Ceiling: a charge bound one too loose is not caught (the
@@ -2865,7 +2869,8 @@ racing `maintain`, three connection slots, two environment events; about
   failed: the waiter dials one itself).
 
 **`Liveness.tla`** (`Conn.keepAlive`) in discrete time: the last frame
-received (`rxAt`), the ping waiting for an answer (`pingAt`), the one
+received (`rxAt`), the last frame sent (`txAt`), the ping waiting for an
+answer (`pingAt`), the one
 timer, which fires at its deadline or up to `Late` ticks after (a starved
 process: the Go timer and the goroutine that reads it), a peer that
 answers a ping within `Rtt < Timeout` while alive and goes silent at any
@@ -2878,14 +2883,30 @@ up to twice for as long as it may (Rtt 1); seconds ("Starvation" below).
   ping (`now - pingAt >= Timeout`), not at the last frame: a ping that
   went out late still gets its full Timeout.
 - `NeverEarly`: never sooner than Interval + Timeout after the last frame.
+- `HeardEvery`: a running side buffers a frame at least every Interval +
+  Late, though its peer's bytes keep arriving: a side that sent nothing
+  for an interval pings (no ping then waits for an answer: the verdict
+  stays anchored at `rxAt`, the bound and `NeverEarly` as before). The
+  code before pinged only once nothing arrived for an interval: a side
+  that only received (its peer sent 1.5 MB at once; it read at 1 KiB/s)
+  sent nothing, and the peer, whose own ping waited behind those
+  megabytes, heard nothing for Interval + Timeout and ended a live,
+  moving connection (`ErrDeadPeer` at 15 s at `default`). This is what
+  makes the model's `Rtt` hold for the peer: a live peer is heard from
+  within Interval + Late whatever waits in this side's direction. Not
+  once a look found nothing read since the ping: the peer is then silent
+  (its path dead or jammed). Wire effect: one ping per Interval from a
+  side that only receives.
 - `DetectBound`: a silent peer is declared dead by Interval + Timeout +
   2 x Late after its last frame, and that bound is tight (TLC finds a
   behaviour that needs all of it). Only two fires add their lateness:
   the ping's (each earlier fire re-arms at `rxAt + Interval`, anchored at
   the frame, so their lateness does not add up) and the verdict's
   (anchored at the ping).
-- Mutants: `rearm-timeout` (after the ping the timer looks again Timeout
-  on, not Interval: the next ping goes late, `DetectBound` breaks),
+- Mutants: `recv-idle-only` (the code before: a ping only after nothing
+  arrived for an interval, `HeardEvery` breaks), `rearm-timeout` (after
+  the ping the timer looks again Timeout on, not Interval: the next ping
+  goes late, `DetectBound` and `HeardEvery` break),
   `deadline-from-rx` (the verdict at `rxAt + Interval + Timeout` whatever
   the ping's time: `NoFalseDead` breaks once a fire is late),
   `reader-writes` (finding F7 of the spec review, the code before: the receive loop waits on a write, `NoFalseDead` breaks).

@@ -55,16 +55,17 @@ func mbtRead[T any](t *testing.T, f string) []T {
 // liveRow is a state of spec/Liveness.tla (spec/MBTLive.tla) and the
 // action that led to it.
 type liveRow struct {
-	A                      string
-	Now, Rx, PingAt, Timer int
-	Dead, Looked           bool
+	A                          string
+	Now, Rx, Tx, PingAt, Timer int
+	Dead, Looked               bool
 }
 
 // TestLivenessFollowsTheModel replays every Fire step of the model's
 // behaviours on keepAlive's decision (liveFire), one tick a nanosecond,
 // with Liveness.cfg's Interval 2, Timeout 4 and Gap 1: the code must reach
 // the model's next state (the verdict, the timer's deadline, pingAt,
-// looked), and ping exactly when the model does.
+// looked), and ping exactly when the model does (a probe, or a side that
+// sent nothing for an interval: tx moves to the fire's time).
 func TestLivenessFollowsTheModel(t *testing.T) {
 	t.Parallel()
 
@@ -79,11 +80,11 @@ func TestLivenessFollowsTheModel(t *testing.T) {
 			}
 			steps++
 			d := func(n int) time.Duration { return time.Duration(n) }
-			dead, ping, due, at, look := liveFire(d(next.Now), d(next.Rx), d(prev.PingAt), prev.Looked, iv, to, gap)
-			mping := next.PingAt == next.Now && !(prev.PingAt >= 0 && prev.Rx < prev.PingAt)
+			dead, ping, due, at, look := liveFire(d(next.Now), d(next.Rx), d(prev.Tx), d(prev.PingAt), prev.Looked, iv, to, gap)
+			mping := (next.PingAt == next.Now && !(prev.PingAt >= 0 && prev.Rx < prev.PingAt)) || (prev.Tx < next.Now && next.Tx == next.Now)
 			if dead != next.Dead || (!dead && (due != d(next.Timer) || at != d(next.PingAt) || look != next.Looked)) || ping != mping {
-				t.Errorf("%s step %d (now %d, rx %d, pingAt %d, looked %v): code dead %v, ping %v, timer %d, pingAt %d, looked %v; model dead %v, ping %v, timer %d, pingAt %d, looked %v",
-					filepath.Base(f), i, next.Now, next.Rx, prev.PingAt, prev.Looked, dead, ping, due, at, look, next.Dead, mping, next.Timer, next.PingAt, next.Looked)
+				t.Errorf("%s step %d (now %d, rx %d, tx %d, pingAt %d, looked %v): code dead %v, ping %v, timer %d, pingAt %d, looked %v; model dead %v, ping %v, timer %d, pingAt %d, looked %v",
+					filepath.Base(f), i, next.Now, next.Rx, prev.Tx, prev.PingAt, prev.Looked, dead, ping, due, at, look, next.Dead, mping, next.Timer, next.PingAt, next.Looked)
 			}
 		}
 	}
@@ -104,11 +105,11 @@ func TestLiveNowIsWholeMicroseconds(t *testing.T) {
 	const iv = 1500 * time.Millisecond
 	c := &Conn{t0: time.Now().Add(-iv - 500*time.Nanosecond)}
 	c.rxAt.Store(int64(900 * time.Nanosecond))
-	now, rx := c.liveNow()
+	now, rx, _ := c.liveNow()
 	if now%time.Microsecond != 0 || rx != 0 {
 		t.Fatalf("liveNow %v, %v: want whole microseconds (rx 0)", now, rx)
 	}
-	_, ping, _, _, _ := liveFire(now, rx, -1, false, iv, 2*iv, iv/4)
+	_, ping, _, _, _ := liveFire(now, rx, 0, -1, false, iv, 2*iv, iv/4)
 	if !ping {
 		t.Fatalf("fire at %v, last read %v: no ping; the trace's floored times make it one", now, rx)
 	}

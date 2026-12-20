@@ -66,6 +66,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Conn.ticket` | field | none: write ticket queue order |
 | `link.Conn.turns` | field | none: write scheduling turns |
 | `link.Conn.tx` | field | none: stats counter |
+| `link.Conn.txAt` | field | `Liveness.tla`: tx |
 | `link.Conn.waiters` | field | none: goroutine parking bookkeeping |
 | `link.Conn.woken` | field | none: a count of parkLocked's wakes, read by a test |
 | `link.Conn.wbuf` | field | `Link.tla`: out |

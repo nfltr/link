@@ -904,7 +904,7 @@ mutants)
 	for w in WitnessDirect WitnessFallback WitnessResent WitnessRogue WitnessFull WitnessWithheld WitnessEndResent WitnessLeftAnswer; do job witness "$dp2" $w DirectPath.tla; done
 	for w in WitnessResetAcross WitnessResetDirect; do job witness DirectPathReset.cfg $w DirectPath.tla; done
 	job witness DirectPathProof.cfg WitnessDirect DirectPath.tla
-	for m in rearm-timeout deadline-from-rx reader-writes never-dead; do
+	for m in recv-idle-only rearm-timeout deadline-from-rx reader-writes never-dead; do
 		job mutant Liveness.cfg 'Mutant = "none"' "Mutant = \"$m\"" Liveness.tla
 	done
 	# a starved process: the verdict without a look, the

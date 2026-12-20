@@ -214,7 +214,11 @@ the budget per direction.
 Liveness comes from the dialer's hello (interval, timeout) unless the
 listener configured its own. Each side:
 
-- sends a ping once it received nothing for the interval;
+- sends a ping once it received nothing for the interval, and once it
+  sent nothing for the interval though it receives (so its peer hears
+  from it at least every interval, even when that peer's own ping waits
+  behind data this side reads slowly; such a ping leaves the timeout
+  below unchanged);
 - ends the connection (`ErrDeadPeer`) once nothing arrived for the timeout
   after that ping, so a silent peer is dead within interval + timeout of
   its last frame, whether the connection is idle or busy;

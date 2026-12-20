@@ -417,6 +417,13 @@ file conn.go
 old if looked && now-pingAt >= to {
 new if now-pingAt >= to {
 
+mutant live-recv-idle-only TraceLive.tla:Fire
+dir .
+run ^(TestReceiveOnlySideKeepsItsPeerAlive|TestReceiveOnlySideStillDetectsADeadPeer|TestLivenessFollowsTheModel)$
+file conn.go
+old if tx+iv > now { // and sent within one\n\t\t\treturn false, false, min(rx, tx) + iv, -1, false
+new if true {\n\t\t\treturn false, false, rx + iv, -1, false
+
 mutant live-fire-ignores-due TraceLive.tla:Fire
 dir .
 run ^(TestDeadPeerBusy|TestDeadPeerWorstCaseIdle)$

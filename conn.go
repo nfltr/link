@@ -216,6 +216,7 @@ type Conn struct {
 	id              Identity
 	t0              time.Time
 	rxAt            atomic.Int64 // time.Since(t0) of the last bytes received (Conn.read)
+	txAt            atomic.Int64 // time.Since(t0) of the last frame buffered to send (frameWaitLocked)
 	pong            chan [pingLen]byte
 	goingAway       atomic.Bool // either side sent GOAWAY
 	peerGoAway      chan struct{}
@@ -283,7 +284,7 @@ func (c *Conn) up(obs Observer, id Identity) {
 	if traceOn {
 		// Here, not in keepAlive: its goroutine may first run after the
 		// Conn closed and its tester removed LINKTRACE's directory.
-		traceLive(c, "Live", 0, 0, -1, false)
+		traceLive(c, "Live", 0, 0, 0, -1, false)
 	}
 	go c.keepAlive()
 }
@@ -910,6 +911,7 @@ func (c *Conn) frameWaitLocked(typ byte, sid string, body []byte, wd *writeDeadl
 		b = append(append(b, byte(len(sid))), sid...) // #nosec G115 -- len(sid) <= MaxSID
 	}
 	*c.wbuf = append(b, body...)
+	c.txAt.Store(int64(time.Since(c.t0)))
 	if typ == typeData {
 		if c.inBuf == nil {
 			c.inBuf = map[string]bool{}
@@ -1470,6 +1472,9 @@ func (c *Conn) small(n, lo, hi int) ([]byte, error) {
 // keepAlive runs a connection's liveness: it pings once nothing
 // arrived for the interval, ends the connection (ErrDeadPeer) once nothing
 // arrived for the timeout after the ping, and answers the peer's pings.
+// It also pings once it sent nothing for the interval, though bytes
+// arrive: its peer then hears from it at least every interval, even when
+// that peer's own ping waits behind megabytes this side reads slowly.
 func (c *Conn) keepAlive() {
 	iv, to := c.live.Interval, c.live.Timeout
 	t := time.NewTimer(iv)
@@ -1487,14 +1492,14 @@ func (c *Conn) keepAlive() {
 		if h := testHookLiveFire.Load(); h != nil {
 			(*h)(c, pingAt)
 		}
-		now, rx := c.liveNow()
+		now, rx, tx := c.liveNow()
 		if traceOn {
-			traceLive(c, "Fire", now, rx, pingAt, looked)
+			traceLive(c, "Fire", now, rx, tx, pingAt, looked)
 		}
-		dead, ping, due, at, look := liveFire(now, rx, pingAt, looked, iv, to, iv/4)
+		dead, ping, due, at, look := liveFire(now, rx, tx, pingAt, looked, iv, to, iv/4)
 		if dead {
 			if traceOn {
-				traceLive(c, "Dead", now, rx, pingAt, looked)
+				traceLive(c, "Dead", now, rx, tx, pingAt, looked)
 			}
 			c.fail(ErrDeadPeer)
 			return
@@ -1507,20 +1512,20 @@ func (c *Conn) keepAlive() {
 	}
 }
 
-// liveNow is keepAlive's clock as its timer fires: now and the last read
-// (rxAt), since the Conn's t0, in whole microseconds, the unit of its
-// trace (spec/TraceLive.tla). Decided on nanoseconds, a fire with now - rx
+// liveNow is keepAlive's clock as its timer fires: now, the last read
+// (rxAt) and the last frame buffered to send (txAt), since the Conn's t0,
+// in whole microseconds, the unit of its trace (spec/TraceLive.tla). Decided on nanoseconds, a fire with now - rx
 // a fraction of a microsecond under Interval was idle to the code and a
 // ping to the model, which then refused the trace's next step (link
 // spec-traces, TestChainMiddleHopFaultsMixed, 2026-12-10).
-func (c *Conn) liveNow() (now, rx time.Duration) {
-	return time.Since(c.t0).Truncate(time.Microsecond), time.Duration(c.rxAt.Load()).Truncate(time.Microsecond)
+func (c *Conn) liveNow() (now, rx, tx time.Duration) {
+	return time.Since(c.t0).Truncate(time.Microsecond), time.Duration(c.rxAt.Load()).Truncate(time.Microsecond), time.Duration(c.txAt.Load()).Truncate(time.Microsecond)
 }
 
 // liveFire is one pass of keepAlive's loop once its timer fired at now,
-// the last bytes received at rx, the ping waiting for its answer sent at
-// pingAt (-1: none), looked whether an earlier fire since it found nothing
-// read, all since the Conn's t0 (spec/Liveness.tla FireAt;
+// the last bytes received at rx, the last frame sent at tx, the ping
+// waiting for its answer sent at pingAt (-1: none), looked whether an
+// earlier fire since it found nothing read, all since the Conn's t0 (spec/Liveness.tla FireAt;
 // liveness_mbt_test.go replays the model's steps on it): the peer is dead,
 // or keepAlive pings first (ping), then waits for its timer at due with
 // the ping at at (-1: none) and look.
@@ -1530,15 +1535,21 @@ func (c *Conn) liveNow() (now, rx time.Duration) {
 // the bytes waiting in the socket, so a fire that finds nothing read is a
 // look first, and the verdict comes at a later fire, gap after the look at
 // the earliest: the receive loop runs meanwhile.
-func liveFire(now, rx, pingAt time.Duration, looked bool, iv, to, gap time.Duration) (dead, ping bool, due, at time.Duration, look bool) {
+func liveFire(now, rx, tx, pingAt time.Duration, looked bool, iv, to, gap time.Duration) (dead, ping bool, due, at time.Duration, look bool) {
 	if pingAt >= 0 && rx < pingAt { // nothing since the ping
 		if looked && now-pingAt >= to {
 			return true, false, 0, pingAt, true
 		}
 		return false, false, max(pingAt+to, now+gap), pingAt, true
 	}
-	if rx+iv > now { // idle less than an interval
-		return false, false, rx + iv, -1, false
+	if rx+iv > now { // heard from within an interval
+		if tx+iv > now { // and sent within one
+			return false, false, min(rx, tx) + iv, -1, false
+		}
+		// Sent nothing for an interval: ping so the peer hears from this
+		// side (its own ping may wait behind data this side reads slowly).
+		// No ping waits for an answer: the verdict stays rx's, as before.
+		return false, true, rx + iv, -1, false
 	}
 	// Ping, and look again an interval on (Timeout is at least that): once
 	// the pong came the next ping goes Interval after it, so a peer that

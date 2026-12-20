@@ -89,7 +89,7 @@ var modelled = map[string][]string{
 	"Credit":        {"sessions", "opened", "cut"},
 	"Session":       {"closed", "peerClosed", "halfClosed", "peerHalf", "finSent", "ans"},
 	"Mux":           {"sess", "done", "leaving", "left", "cutting"},
-	"Conn":          {"goingAway", "goAwayAt", "rxAt", "lastPing", "closing"},
+	"Conn":          {"goingAway", "goAwayAt", "rxAt", "txAt", "lastPing", "closing"},
 	"Pool":          {"conns", "dials", "changed", "growing", "refused"},
 }
 

@@ -4,12 +4,14 @@
 package link
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -133,4 +135,120 @@ func TestSlowFrameIsNoDeadPeer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// slowReadConn reads at most 1 KiB per wait (the test's: a second in its
+// bubble): a receiver far slower than its peer's sender.
+type slowReadConn struct {
+	net.Conn
+	wait func()
+}
+
+func (c slowReadConn) Read(p []byte) (int, error) {
+	c.wait()
+	return c.Conn.Read(p[:min(len(p), 1<<10)])
+}
+
+// A side that only receives (its peer sent 1 MiB at once; it reads
+// 1 KiB/s) and has nothing to send pings once it sent nothing for an
+// interval: its peer, whose own ping waits behind the megabyte, hears
+// from it and does not end the live, moving connection (ErrDeadPeer at
+// Interval + Timeout before; spec/Liveness.tla HeardEvery).
+func TestReceiveOnlySideKeepsItsPeerAlive(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		live := LivenessDefault
+		cfg := Config{Window: testWindow, MaxSessions: DefaultMaxSessions, Liveness: live}
+		a, b := net.Pipe()
+		snd := newConnV2(a, cfg, testWindow, DefaultMaxSessions, true)
+		rcv := newConnV2(slowReadConn{b, func() { time.Sleep(time.Second) }}, cfg, testWindow, DefaultMaxSessions, false)
+		defer func() {
+			_ = snd.Close()
+			_ = rcv.Close()
+			time.Sleep(2 * time.Second) // the slow reader wakes to the close and ends
+		}()
+		for _, c := range []*Conn{snd, rcv} {
+			c.up(nil, Identity{})
+			go func() {
+				for {
+					if _, err := c.recvFrame(); err != nil {
+						return
+					}
+				}
+			}()
+		}
+		go func() {
+			body := make([]byte, 64<<10)
+			for range 16 {
+				if snd.sendMsg(body) != nil {
+					return
+				}
+			}
+			_ = snd.flush()
+		}()
+		time.Sleep(4 * (live.Interval + live.Timeout))
+		for _, c := range []*Conn{snd, rcv} {
+			if err := c.endErr(); err != nil {
+				t.Fatalf("after %v of a live, moving connection: %v", 4*(live.Interval+live.Timeout), err)
+			}
+		}
+		if n := rcv.rx.Load(); n >= 1<<20 {
+			t.Fatalf("the receiver read %d bytes: the megabyte was not still queued", n)
+		}
+	})
+}
+
+// A peer that goes silent is still declared dead exactly Interval +
+// Timeout after its last frame, by a side that pinged only because it
+// sent nothing (the keep-alive leaves the verdict anchored at rxAt).
+func TestReceiveOnlySideStillDetectsADeadPeer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		live := LivenessDefault
+		a, raw := net.Pipe()
+		c := newConnV2(a, Config{Window: testWindow, MaxSessions: DefaultMaxSessions, Liveness: live}, testWindow, DefaultMaxSessions, false)
+		defer func() { _ = c.Close(); _ = raw.Close() }()
+		c.up(nil, Identity{})
+		go func() {
+			for {
+				if _, err := c.recvFrame(); err != nil {
+					return
+				}
+			}
+		}()
+		pings := make(chan int, 1)
+		go func() {
+			n := 0
+			for f := range readRawFrames(raw) {
+				if f.typ == typePing {
+					n++
+					select {
+					case <-pings:
+					default:
+					}
+					pings <- n
+				}
+			}
+		}()
+		// A message a second for 4 intervals, nothing more.
+		for range 4 * int(live.Interval/time.Second) {
+			if _, err := raw.Write(frame(1, typeMsg, 'x')); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+		}
+		last := time.Duration(c.rxAt.Load())
+		synctest.Wait()
+		if n := <-pings; n < 3 {
+			t.Fatalf("%d pings from a side that sent nothing for 4 intervals, want one an interval", n)
+		}
+		time.Sleep(last + live.Interval + live.Timeout - time.Since(c.t0) - time.Millisecond)
+		if err := c.endErr(); err != nil {
+			t.Fatalf("ended before Interval + Timeout after the last frame: %v", err)
+		}
+		time.Sleep(2 * time.Millisecond)
+		if err := c.endErr(); !errors.Is(err, ErrDeadPeer) {
+			t.Fatalf("Interval + Timeout after the last frame: %v, want ErrDeadPeer", err)
+		}
+	})
 }

@@ -300,7 +300,8 @@ refs.
 ## Liveness and deadlines
 
 **Liveness is per link.** A connection pings once nothing arrived for its
-`Interval` and is dead once nothing arrived for `Interval + Timeout`
+`Interval` (or nothing was sent for it: a side that only receives still
+pings, so its peer hears from it) and is dead once nothing arrived for `Interval + Timeout`
 (`link.ErrDeadPeer`), so an idle connection costs a few bytes whatever
 its session count: an idle link carried 156 bytes in 20 s with one
 session open on it and 208 with 500 (measured below). Set a preset on the
