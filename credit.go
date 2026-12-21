@@ -283,7 +283,8 @@ func (s *sessionCredit) txCount() uint64 {
 // resetAt applies the peer's reset of sid counting count bytes: more
 // received is a protocol error (ErrFrame); exactly those ends the credit
 // (Forget); fewer leaves it until the rest arrived (ahead: the last data
-// frame ends it, receivedSID's last). A second reset ahead is ErrFrame.
+// frame ends it, receivedSID's last). A later reset may lower the count
+// (a hop that lost the rest: Session.cutAhead), never raise it (ErrFrame).
 func (c *Credit) resetAt(sid string, count uint64) (ahead bool, err error) {
 	c.mu.Lock()
 	s := c.sessions[sid]
@@ -291,7 +292,7 @@ func (c *Credit) resetAt(sid string, count uint64) (ahead bool, err error) {
 	case s == nil:
 		c.mu.Unlock()
 		return false, nil
-	case uint64(s.rcvd) > count || s.rstIn: // #nosec G115 -- rcvd >= 0
+	case uint64(s.rcvd) > count || s.rstIn && count > s.rstAt: // #nosec G115 -- rcvd >= 0
 		c.mu.Unlock()
 		return false, ErrFrame
 	case uint64(s.rcvd) == count: // #nosec G115 -- rcvd >= 0
@@ -330,6 +331,26 @@ func (c *Credit) resetOut(sid string, count uint64) (done bool, n uint64) {
 	c.mu.Unlock()
 	c.dropped(s)
 	return true, count
+}
+
+// cutOut ends sid's credit for a reset sent ahead whose counted bytes
+// will not all be buffered (sendAbortCut): ok, with the bytes buffered
+// (the lowered count), unless sid has no such credit (the last counted
+// byte went, or none was sent ahead).
+func (c *Credit) cutOut(sid string) (count uint64, ok bool) {
+	c.mu.Lock()
+	s := c.sessions[sid]
+	if s == nil || !s.outAt {
+		c.mu.Unlock()
+		return 0, false
+	}
+	if traceOn {
+		traceEv(c.tr, traceEvent{ev: "Forget", sid: sid, n: 3})
+	}
+	c.dropLocked(sid)
+	c.mu.Unlock()
+	c.dropped(s)
+	return s.tx, true
 }
 
 // sentRaw counts n bytes buffered on sid by a caller driving the Conn

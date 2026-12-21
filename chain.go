@@ -316,7 +316,8 @@ func (s *Session) AbortWith(a *Abort) error {
 	if debugOn {
 		debugReleased(s)
 	}
-	if s.aheadOut.Load() { // reset already, ahead of its last bytes (one reset only)
+	if s.aheadOut.Load() { // reset already, ahead of its last bytes: they stop here
+		s.cutAhead(a)
 		return nil
 	}
 	if !a.Refused && s.nack() { // ended here, its end not acknowledged: the peer's wait ends

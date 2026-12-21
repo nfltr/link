@@ -281,6 +281,55 @@ func TestResetAheadEndsAtTheFarEndsClose(t *testing.T) {
 	})
 }
 
+// A hop that sent a reset ahead of bytes it then cannot pass on (its
+// connection toward A died with them) ends the reset's prefix where it
+// stopped: C reads the bytes that came, then an error, never a clean end
+// and never a wait for ever. Before, every end of the hop's session after
+// its reset ahead was a no-op, and C waited for the rest for good (the
+// chain drain test hung so: TestChainMiddleHopFaultsIntegrity/drain).
+func TestResetAheadCutShortEndsThePrefix(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		p := newPrefixPath(t, 11, 2)
+		defer p.stop()
+		data := bytes.Repeat([]byte("cut"), 20*prefixWindow/3)
+		go func() { _, _ = p.a.Write(data) }() // more than the path holds: it waits for credit
+		time.Sleep(time.Second)
+		_ = p.a.Reset()
+		select {
+		case <-p.c.Done():
+		case <-time.After(30 * time.Second):
+			t.Fatal("C never learned of the reset")
+		}
+		time.Sleep(time.Second)
+		_ = p.relay[0].Close() // hop 1 to hop 2: the bytes hop 1 still held are gone
+		type read struct {
+			n   int
+			err error
+		}
+		r := make(chan read, 1)
+		go func() {
+			got, err := io.ReadAll(p.c)
+			if !bytes.Equal(got, data[:len(got)]) {
+				err = fmt.Errorf("read other bytes than A wrote (%w)", err)
+			}
+			r <- read{len(got), err}
+		}()
+		select {
+		case got := <-r:
+			if got.err == nil || got.n >= len(data) {
+				t.Fatalf("C read %d of %d bytes, then %v: want fewer, then an error", got.n, len(data), got.err)
+			}
+		case <-time.After(time.Minute):
+			t.Fatal("C's reads never ended: the hop's reset counted bytes it never sent, and nothing ended it")
+		}
+		time.Sleep(time.Second)
+		if n := p.relay[1].Sessions(); n != 0 {
+			t.Fatalf("hop 2 holds %d sessions after C read to the end: want none", n)
+		}
+	})
+}
+
 // sidFrame is one frame of a session sid: typ, sid, body.
 func sidFrame(typ byte, sid string, body ...byte) []byte {
 	b := append([]byte{byte(len(sid))}, sid...)
@@ -366,11 +415,18 @@ func TestResetCount(t *testing.T) {
 			t.Fatalf("read %q, %v: want ok, then the abort", got, err)
 		}
 	})
+	t.Run("lowered", func(t *testing.T) { // a hop that lost the rest (Session.cutAhead)
+		t.Parallel()
+		got, err, _, serr := rawReset(t, resetFrame("1", 5), data("hel"), resetFrame("1", 3))
+		if string(got) != "hel" || !errors.Is(err, ErrReset) {
+			t.Fatalf("read %q, %v (serve %v): want hel, then ErrReset", got, err, serr)
+		}
+	})
 	for name, frames := range map[string][][]byte{
-		"count below what arrived": {data("hello"), resetFrame("1", 3)},
-		"bytes past the count":     {resetFrame("1", 3), data("hello")},
-		"a second reset":           {resetFrame("1", 3), resetFrame("1", 3)},
-		"a reset with no count":    {sidFrame(typeClose, "1", closeReset)},
+		"count below what arrived":  {data("hello"), resetFrame("1", 3)},
+		"bytes past the count":      {resetFrame("1", 3), data("hello")},
+		"a second reset raising it": {resetFrame("1", 3), resetFrame("1", 4)},
+		"a reset with no count":     {sidFrame(typeClose, "1", closeReset)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

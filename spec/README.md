@@ -634,6 +634,24 @@ still holds up to C's window per reset session until C reads or closes
 `TestResetDeliversPrefix`, `TestResetReachesAStuckReader`,
 `TestResetAheadEndsAtTheFarEndsClose`, `TestResetCount`.
 
+Chained (2026-12-21, the link make ci hang in
+`TestChainMiddleHopFaultsIntegrity/drain`): the hop's count also covers
+bytes not yet at the hop when its own peer's reset came ahead (a chain),
+and the connection toward A may end with them. The hop's copy then ended
+short of the count it had sent C, every later end of C's session was a
+no-op (one reset only), and C waited for the rest for ever. The fix: the
+hop sends a second reset lowering the count to the bytes it sent
+(`Session.cutAhead`, `Conn.sendAbortCut`, `Credit.cutOut`; the receiver's
+`Credit.resetAt` takes a lower count, never a higher one), as QUIC's
+later RESET_STREAM_AT lowers the reliable size. `RelayedClose.tla`
+gains `Chained` (A a hop: `AResetAhead`, its reset counts all K and its
+bytes follow it), J's `jin`/`jac` (bytes read, the count read), the
+hop's "rstcut" in `abortC`, and `PrefixEnds` (once C's session failed,
+its reads end unless it stopped reading or a connection or the relay
+ended); `RelayedCloseReset.cfg` sets `Chained`. Mutant `ahead-never-cut`
+(the old one-reset rule) fails `PrefixEnds`; witness `WitnessCutAhead`
+is reached. Test: `TestResetAheadCutShortEndsThePrefix` (failed before).
+
 ## A joint's side closed whole (JoinClose.tla, 2026-11-12)
 
 nfltr's connect conformance `TestE2EE/exit_10` flaked on Linux: a client

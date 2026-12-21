@@ -1530,7 +1530,8 @@ func (s *Session) Reset() error {
 		debugReleased(s)
 	}
 	traceRC(s.m, s.id, "A", "AReset")
-	if s.aheadOut.Load() { // reset already, ahead of its last bytes (one reset only)
+	if s.aheadOut.Load() { // reset already, ahead of its last bytes: they stop here
+		s.cutAhead(nil)
 		return nil
 	}
 	if s.nack() { // ended here, its end not acknowledged: the peer's wait ends
@@ -1573,6 +1574,23 @@ func (s *Session) abortAhead(a *Abort, count uint64) {
 			s.m.drop(s)
 		}
 	})
+}
+
+// cutAhead ends a reset that went ahead (abortAhead) of bytes the joint
+// will not all write (its source ended first: they were lost before this
+// hop): a second reset lowers the count to the bytes sent, so the peer's
+// reads end after them instead of waiting for the rest for ever (QUIC: a
+// later RESET_STREAM_AT lowers the reliable size). Nothing goes once the
+// last counted byte went.
+func (s *Session) cutAhead(a *Abort) {
+	s.once.Do(func() {}) // abortAhead's frame went first
+	if a == nil {
+		a = &Abort{Code: CodeUnspecified}
+	}
+	if s.m.c.sendAbortCut(s.id, a) == nil {
+		_ = s.m.c.flush()
+	}
+	s.m.drop(s)
 }
 
 // LocalAddr is the connection's.

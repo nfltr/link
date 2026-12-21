@@ -169,6 +169,7 @@ CONSTANTS
     TraceFile = "$1"
     K = $k
     W = 2
+    Chained = FALSE
     Mutant = "none"
 INIT TraceInit
 NEXT TraceNext
@@ -978,11 +979,13 @@ mutants)
 	# A reset's prefix (C's window below A's bytes): C's reads ending at a
 	# reset that went ahead, before the bytes it counts (a reset without a
 	# count); no reset ahead, so a far end that never reads never learns
-	# of it; a hop dropping the bytes it had not passed on.
-	for m in reset-overtakes-data stuck-reader-blocks-reset relay-drops-prefix; do
+	# of it; a hop dropping the bytes it had not passed on; a hop whose
+	# copy ended short of its reset's count (A's connection died with the
+	# rest) sending nothing more.
+	for m in reset-overtakes-data stuck-reader-blocks-reset relay-drops-prefix ahead-never-cut; do
 		job mutant RelayedCloseReset.cfg 'Mutant = "none"' "Mutant = \"$m\"" RelayedClose.tla
 	done
-	for w in WitnessAhead WitnessStuckReset; do job witness RelayedCloseReset.cfg $w RelayedClose.tla; done
+	for w in WitnessAhead WitnessStuckReset WitnessCutAhead; do job witness RelayedCloseReset.cfg $w RelayedClose.tla; done
 	# Two joints' holds (HopHold.tla): a hold that ends at
 	# the ENDACK (the code since RELAYCLOSE: crossing half closes wait for
 	# each other until the idle bound resets both), no hold, an end

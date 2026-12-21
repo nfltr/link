@@ -567,6 +567,23 @@ func (c *Conn) sendAbortAt(sid string, a *Abort, count uint64) (done bool, err e
 	return done, err
 }
 
+// sendAbortCut buffers a second ABORT for sid, after sendAbortAt's,
+// counting only the bytes buffered (Session.cutAhead); none once the last
+// counted byte went (the credit ended).
+func (c *Conn) sendAbortCut(sid string, a *Abort) error {
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	count, ok := c.credit.cutOut(sid)
+	if !ok {
+		return nil
+	}
+	err := c.frameLocked(typeAbort, sid, binary.BigEndian.AppendUint64(appendAbort(nil, a), count), nil)
+	if traceOn && err == nil {
+		traceEv(c.credit.tr, traceEvent{ev: "Close", sid: sid, n: 3})
+	}
+	return err
+}
+
 // abort counts an ABORT frame sent or received (byPeer) and reports it.
 func (c *Conn) abort(a *Abort, byPeer bool) {
 	c.aborted.Add(1)

@@ -152,8 +152,10 @@ A session is a pair of byte streams identified by its sid.
   hop's reset sent on ahead of bytes it still passes on, section 12),
   the session has failed at once (its writes fail; it sends no more),
   and its credit lives until the last counted byte arrived: those data
-  frames are charged and acknowledged as before; a second reset of it
-  is a protocol error. A receiver that gives up early (closes or resets
+  frames are charged and acknowledged as before. A second reset of it
+  may lower `count` (to no less than what arrived), never raise it
+  (`ErrFrame`): a hop that cannot pass the rest on sends one (section 12).
+  A receiver that gives up early (closes or resets
   the session meanwhile) sends its own close as usual, which ends the
   sender's credit, and it stops.
 - **Ids in a Mux.** A `Mux` picks ids as unsigned varints (LEB128,
@@ -373,7 +375,11 @@ report the far end's answer, and why and where a path broke.
   ahead of the bytes it has not passed on yet, with the count of every
   byte that side gets; it then passes those on as that side's credit
   allows. A reader that reads slowly or never learns of the reset at
-  once and still reads the whole prefix.
+  once and still reads the whole prefix. A hop whose copy ends before
+  the last counted byte (its own side's connection ended with the rest)
+  sends a second abort counting the bytes it sent, so the reader's reads
+  end after them with the error instead of waiting (QUIC: a later
+  RESET_STREAM_AT lowers the reliable size).
 
 Data before the answer is allowed from the opener (no round trip per
 hop) and uses its credit; toward a refused session it is discarded.
