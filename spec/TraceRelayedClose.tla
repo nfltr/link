@@ -31,6 +31,7 @@ Step ==
       [] E.ev = "AReset" -> AReset \/ AResetWaiting \/ AResetFirst
       [] E.ev = "JRecv" -> JRecv /\ Head(toJ) = JFrame(E.t)
       [] E.ev = "D1End" -> D1End /\ ((E.eof = "1") = ReadsEof(jfin, jfail))
+      [] E.ev = "JAhead" -> JAhead
       [] E.ev = "JAck" -> JAck
       [] E.ev = "JIdle" -> JIdle
       [] E.ev = "JSyncFail" -> JSyncFail

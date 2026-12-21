@@ -163,7 +163,7 @@ func TestV2Golden(t *testing.T) {
 		{typeClose, v2Session, []byte{closeHalf}},
 		{typeClose, "\x02", []byte{closeFull}},
 		{typeClose, "\x03", []byte{closeFull}},
-		{typeClose, "\x04", []byte{closeReset}},
+		{typeClose, "\x04", append([]byte{closeReset}, make([]byte, countLen)...)}, // a reset counting no bytes
 		{typeWindow, v2Session, []byte{0, 0, 0x80, 0}},
 		{typePing, "", v2Ping[:]},
 		{typePong, "", v2Ping[:]},

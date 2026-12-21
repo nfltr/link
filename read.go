@@ -39,6 +39,7 @@ type rframe struct {
 	sid   []byte // a data frame's; nil for other frames
 	view  bool
 	known bool // a data frame's session has credit here (Credit.receivedSID)
+	last  bool // the last bytes a reset that came ahead counts: the session ends (Mux.data)
 }
 
 // recvIdle gives the read-ahead buffer back at a frame boundary with

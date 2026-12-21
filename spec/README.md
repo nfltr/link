@@ -71,8 +71,9 @@ constants differ from its file (`scripts/spec-bounds.sh check`).
 | `QuicWatchPTO.cfg` | Iv = 8, To = 16, KA = 12, Rtt = 6, Late = 1, B = 96, Sleeps = 0, MinSleep = 0, MaxSleep = 0, Horizon = 52 |
 | `QuicWatchStarve.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 30, Sleeps = 1, MinSleep = 6, MaxSleep = 12, Horizon = 44 |
 | `QuicWatchStops.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 2, MinSleep = 0, MaxSleep = 5, Horizon = 28 |
-| `RelayedClose.cfg` | K = 2 |
-| `RelayedCloseEmpty.cfg` | K = 0 |
+| `RelayedClose.cfg` | K = 2, W = 2 |
+| `RelayedCloseEmpty.cfg` | K = 0, W = 1 |
+| `RelayedCloseReset.cfg` | K = 2, W = 1 |
 | `SessionRead.cfg` | Readers = {1, 2}, Slices = 2, Copier = 0, WCopier = 0, Pumps = FALSE |
 | `SessionReadPump.cfg` | Readers = {1, 2}, Slices = 2, Copier = 2, WCopier = 0, Pumps = TRUE |
 | `SessionReadPumpWriteTo.cfg` | Readers = {1, 2, 3}, Slices = 2, Copier = 2, WCopier = 3, Pumps = TRUE |
@@ -598,6 +599,40 @@ sent), `closeAckErr`'s caller and `closedFirst` in `endack.go`; a hop's
 Close whose peer's end its join never passed on (both halves passed: no
 CLOSE goes) acknowledges that end instead of resetting it when the peer
 sent no byte (`Session.got`, `mux.go` Close).
+
+## A reset's prefix (RelayedClose.tla JAhead, 2026-12-21)
+
+A program that writes a reply (a refusal naming its reason) and then
+resets must have the peer read the reply. Over one connection link's
+frames are in order, so a reset never overtook the bytes before it;
+through a hop it did not either, but the hop passed the reset on only
+after its last byte, which waited for the onward reader's credit: a
+far end that never reads never learned of the reset, and the hop held
+both sessions for ever. Nothing on the wire let a receiver check it got
+every byte a reset ended.
+
+Design (WIRE.md sections 5 and 12, `FeatureResetAt`; prior art QUIC's
+RESET_STREAM_AT, draft-ietf-quic-reliable-stream-reset, which quiclink
+already uses): close code 2 and abort carry the count of the session's
+bytes the sender buffered before them. The receiver reads exactly those,
+then the failure; more is a protocol error. A hop that reads a reset of
+one side (no FIN before it) sends its abort to the other side at once,
+ahead of the bytes it still holds, counting every byte that side gets;
+the session there fails at once and keeps its credit until the last
+counted byte arrived. `RelayedClose.tla` gains C's window `W`, a reader
+that stops for good (`CStuck`), the hop's `JAhead` and C's count check:
+`ResetDeliversPrefix` (a reset before the FIN, connections up: C's reads
+end with the failure only after every byte A wrote), `CountHolds` and
+`ResetTakesEffect` (C's session fails while the hop still holds bytes
+for it). `RelayedCloseReset.cfg` (K = 2, W = 1) checks them; mutants
+`reset-overtakes-data`, `stuck-reader-blocks-reset` and
+`relay-drops-prefix` each fail, witnesses `WitnessAhead` and
+`WitnessStuckReset` are reached. A stuck reader also stalls the end
+acknowledgement, so `Stalled` counts it with a mute far end. The hop
+still holds up to C's window per reset session until C reads or closes
+(as QUIC's sender keeps the reliable bytes). Tests:
+`TestResetDeliversPrefix`, `TestResetReachesAStuckReader`,
+`TestResetAheadEndsAtTheFarEndsClose`, `TestResetCount`.
 
 ## A joint's side closed whole (JoinClose.tla, 2026-11-12)
 
@@ -2256,8 +2291,8 @@ no longer writes.
 | `Session.halfClosed` (`ss.wfin`) | `Session.closeWrite` | `CloseWriteMark` |
 | `Session.finSent` (`ss.fin`) | `Session.closeWrite` | `CloseWriteSend` |
 | `Session.peerHalf` (`ss.rfin`) | `Mux.serve` | `RecvClose` code 1 |
-| `Session.peerClosed` (`ss.pclosed`) | `Mux.serve`, `Mux.close`, `Mux.openChain`, `Session.closeWrite` | `RecvClose` 0, 2, 3; `Down`; `OpenRefused` (the peer never heard of it); `CloseWriteSend` after the peer's FIN (both halves: `Mux.drop`) |
-| `Session.closed` (`ss.st = "gone"`) | `Session.ended` | every end: `End`, `RecvClose`, `Down`, `CloseWriteSend` with `rfin` |
+| `Session.peerClosed` (`ss.pclosed`) | `Mux.serve`, `Mux.close`, `Mux.openChain`, `Session.closeWrite`, `Mux.lastCounted` | `RecvClose` 0, 2, 3; `Down`; `OpenRefused` (the peer never heard of it); `CloseWriteSend` after the peer's FIN (both halves: `Mux.drop`) |
+| `Session.closed` (`ss.st = "gone"`) | `Session.ended`, `Mux.serve` | every end: `End`, `RecvClose`, `Down`, `CloseWriteSend` with `rfin` |
 | `Mux.sess` (`ss.st`) | `Mux.add`, `Mux.drop`, `Mux.close` | `OpenCheck`, `RecvOpen` (add); every end (drop; `Drop` after a CloseWrite that ended both halves); `Down` |
 | `Mux.leaving` | `Mux.goAway` | `GoAway` |
 | `Mux.left` | `Mux.leave`, `Mux.closeIdle` | `Leave` (`LeaveWhenDrained`); `closeIdle` is `Pool.Close`'s `Leave` without a GOAWAY (`Pool.tla` `CloseSnap`) |

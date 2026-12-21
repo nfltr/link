@@ -5,7 +5,7 @@
 # spec.sh check|mutants|traces: the TLA+ model of spec/ (spec/README.md).
 #   check    TLC on spec/Link.cfg, LinkDrain.cfg and LinkSess.cfg (no crash),
 #            LinkCrash.cfg, then spec/Pool.cfg, Liveness.cfg, Join.cfg,
-#            JoinClose.cfg and CreditWaiters.cfg, CreditGrow.cfg, CreditGrowOne.cfg, SessionRead.cfg, SessionReadWriteTo.cfg, SessionReadPump.cfg, SessionReadPumpWriteTo.cfg, SessionReadWriteTos.cfg, SessionWrite.cfg, DirectPath.cfg, DirectPathGrow.cfg, RelayedClose.cfg, RelayedCloseEmpty.cfg, HopHold.cfg, HopHoldSeq.cfg, HopHoldConc.cfg, HopHoldDrain.cfg, EndAckLeg.cfg, EndAckLegQuic.cfg, AutoWindow.cfg, QuicDrain.cfg:
+#            JoinClose.cfg and CreditWaiters.cfg, CreditGrow.cfg, CreditGrowOne.cfg, SessionRead.cfg, SessionReadWriteTo.cfg, SessionReadPump.cfg, SessionReadPumpWriteTo.cfg, SessionReadWriteTos.cfg, SessionWrite.cfg, DirectPath.cfg, DirectPathGrow.cfg, RelayedClose.cfg, RelayedCloseEmpty.cfg, RelayedCloseReset.cfg, HopHold.cfg, HopHoldSeq.cfg, HopHoldConc.cfg, HopHoldDrain.cfg, EndAckLeg.cfg, EndAckLegQuic.cfg, AutoWindow.cfg, QuicDrain.cfg:
 #            every invariant and liveness property, and Refines.
 #   invariants  the same, Link's invariants only, Refines only on
 #            LinkCrash.cfg (CI's; Pool's liveness is checked too, seconds).
@@ -168,6 +168,7 @@ rctrace() {
 CONSTANTS
     TraceFile = "$1"
     K = $k
+    W = 2
     Mutant = "none"
 INIT TraceInit
 NEXT TraceNext
@@ -566,7 +567,7 @@ check | invariants)
 			tlcrun "$work/$cfg"
 		done
 	}
-	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchLoad Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges QuicDrain"
+	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchLoad Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty RelayedCloseReset HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges QuicDrain"
 	models() {
 		# PoolDrain (Min 2: a Drain failing halfway) and QuicWatchStops (two
 		# short stops, ~10 s) only in full: their mutants are CI's.
@@ -974,6 +975,14 @@ mutants)
 	# stream (closeAckErr, closedFirst after ENDACKTRUTH).
 	job mutant RelayedCloseEmpty.cfg 'Mutant = "none"' 'Mutant = "close-resets"' RelayedClose.tla
 	job witness RelayedCloseEmpty.cfg WitnessEmptyClosed RelayedClose.tla
+	# A reset's prefix (C's window below A's bytes): C's reads ending at a
+	# reset that went ahead, before the bytes it counts (a reset without a
+	# count); no reset ahead, so a far end that never reads never learns
+	# of it; a hop dropping the bytes it had not passed on.
+	for m in reset-overtakes-data stuck-reader-blocks-reset relay-drops-prefix; do
+		job mutant RelayedCloseReset.cfg 'Mutant = "none"' "Mutant = \"$m\"" RelayedClose.tla
+	done
+	for w in WitnessAhead WitnessStuckReset; do job witness RelayedCloseReset.cfg $w RelayedClose.tla; done
 	# Two joints' holds (HopHold.tla): a hold that ends at
 	# the ENDACK (the code since RELAYCLOSE: crossing half closes wait for
 	# each other until the idle bound resets both), no hold, an end

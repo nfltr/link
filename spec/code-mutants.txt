@@ -56,8 +56,8 @@ new 	if r+s.owed < s.win/64 {
 mutant senddata-unanswered Trace.tla:SendData
 run ^TestWriteAfterRefuseSendsNoData$
 file credit.go
-old 	ok := s != nil && (s.by != byPeer || s.answered)
-new 	ok := s != nil
+old 	ok = s != nil && (s.by != byPeer || s.answered) && !s.rstIn
+new 	ok = s != nil && !s.rstIn
 
 mutant window-past-limit Trace.tla:Window
 run ^TestGrantCountsCreditInAWrite$
@@ -110,8 +110,8 @@ new 	for c.writing && c.werr == nil {
 mutant close-keeps-credit Trace.tla:Close
 run ^TestCloseForgetsItsCreditAtOnce$
 file conn.go
-old 		c.credit.forget(sid, int(code))
-new 		_ = code
+old 		s := c.credit.forget(sid, int(code))
+new 		var s *sessionCredit
 
 mutant forget-keeps-count Trace.tla:Forget
 run ^(TestMuxMaxSessions|TestCloseWriteEndingBothHalvesFreesItsSessionAtOnce)$
@@ -1206,3 +1206,33 @@ run ^TestMoveAfterPeerLeftEndsClean$
 file conn.go
 old go answerLeft(o, appendCount(nil, fResume, c.rpos()), c.cfg.Detach)
 new _ = appendCount
+
+mutant reset-count-ignored TraceRelayedClose.tla:CEnd
+run ^TestResetCount$
+file credit.go
+old 	case uint64(s.rcvd) > count || s.rstIn: // #nosec G115 -- rcvd >= 0
+new 	case false:
+
+mutant reset-ahead-drops-credit TraceRelayedClose.tla:CEnd
+run ^(TestResetCount|TestResetReachesAStuckReader)$
+file credit.go
+old 	s.rstIn, s.rstAt = true, count
+new 	c.dropLocked(sid)\n\tc.mu.Unlock()\n\treturn false, nil
+
+mutant hop-reset-not-ahead TraceRelayedClose.tla:JAhead
+run ^(TestResetReachesAStuckReader|TestResetAheadEndsAtTheFarEndsClose)$
+file join.go
+old 	src.onReset.Store(&ahead)
+new 	_ = ahead
+
+mutant hop-ahead-drops-prefix TraceRelayedClose.tla:JAhead
+run ^(TestResetReachesAStuckReader|TestResetDeliversPrefix)$
+file join.go
+old 	dst.abortAhead(a, count)
+new 	dst.abortAhead(a, dst.m.c.credit.txOf(dst.id))
+
+mutant reset-counts-nothing TraceRelayedClose.tla:CRecv
+run ^(TestResetDeliversPrefix|TestResetCount)$
+file conn.go
+old 			body = binary.BigEndian.AppendUint64(body, s.txCount())
+new 			body = binary.BigEndian.AppendUint64(body, s.txCount()*0)

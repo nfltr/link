@@ -320,13 +320,24 @@ func (m *Mux) data(f rframe) {
 			releaseData(f.Data)
 		}
 		s.kick()
-		return // the queue owns f.Data
+		m.lastCounted(s, f) // the queue owns f.Data
+		return
 	}
 	if !f.view {
 		releaseData(f.Data)
 	}
 	if s != nil {
 		s.kick()
+	}
+	m.lastCounted(s, f)
+}
+
+// lastCounted ends s once f carried the last bytes a reset that came
+// ahead counts (rframe.last): its reads end after them with the reset.
+func (m *Mux) lastCounted(s *Session, f rframe) {
+	if f.last && s != nil {
+		s.peerClosed.Store(true)
+		m.drop(s)
 	}
 }
 
@@ -378,6 +389,20 @@ func (m *Mux) serve(f rxFrame, accept func([]byte, *Session)) {
 				s.fail(f.Abort)
 			case f.Reset:
 				s.fail(ErrReset)
+			}
+			if h := s.onReset.Load(); h != nil && f.Reset && !s.peerHalf.Load() {
+				(*h)(f.count) // a joint sends its reset on at once (a FIN first: the tail, the FIN, then it)
+			}
+			if f.ahead {
+				// The reset came ahead of bytes it counts (WIRE.md section
+				// 5): the session fails now (Done, Err; writes end), its
+				// reads take those bytes as they come, then the failure;
+				// the last of them ends it (data). This side's Close or
+				// Reset meanwhile tells the peer to stop.
+				s.closed.Store(true)
+				m.closeAck(f)
+				s.endOnce.Do(func() { close(s.done) })
+				return
 			}
 			s.peerClosed.Store(true)
 			// The peer takes no more: an end it had not acknowledged never
@@ -710,6 +735,11 @@ type Session struct {
 	finSent    atomic.Bool             // CloseWrite buffered its CLOSE
 	shut       atomic.Bool             // Close ran, set before it ends the ENDACK waits (closeWrite looks after its own)
 	once       sync.Once
+	readN      atomic.Int64 // bytes Read took (a joint's count base: Join forwards the rest)
+	aheadOut   atomic.Bool  // this side's reset went ahead of bytes it still sends (abortAhead)
+	// onReset, set by a joint, gets the count of the peer's reset of
+	// the session (its receive loop: it must not block).
+	onReset atomic.Pointer[func(count uint64)]
 
 	err     atomic.Pointer[error] // why the session was cut; nil: it ends with io.EOF
 	finRead atomic.Bool           // the peer's FIN was read before the cut: reads still end with io.EOF
@@ -880,6 +910,7 @@ func (s *Session) Read(b []byte) (n int, err error) {
 		s.rest, s.cur = data, data
 	}
 	n = copy(b, s.rest)
+	s.readN.Add(int64(n))
 	if s.rest = s.rest[n:]; len(s.rest) == 0 {
 		releaseData(s.cur)
 		s.cur = nil
@@ -1230,6 +1261,12 @@ func (s *Session) send(b []byte, flush bool) (int, error) {
 		if err == nil && !s.wrote.Load() {
 			s.wrote.Store(true)
 		}
+		if err == nil && s.aheadOut.Load() && !s.m.c.credit.alive(s.id) {
+			if !flush || n != len(p) {
+				_ = s.m.c.flush()
+			}
+			s.m.drop(s) // the last byte its reset counts went: the session ends here (abortAhead)
+		}
 		if err != nil {
 			if errors.Is(err, os.ErrDeadlineExceeded) || err == io.ErrClosedPipe {
 				s.m.c.credit.refund(s.id, n) // nothing of it was sent
@@ -1481,16 +1518,21 @@ func (s *Session) Close() error {
 	return nil
 }
 
-// Reset ends the session as failed: the peer reads ErrReset (a peer of
-// link v0.3.0 or later, which reads CLOSE code 2; an older one reads a
-// close).
-// Reads and writes here end with an *Abort (errors.Is ErrReset), never a
-// clean end.
+// Reset ends the session as failed: the peer reads every byte a Write
+// here returned before Reset, then ErrReset, never a clean end (the reset
+// counts them: WIRE.md section 5), also through hops (link Forward),
+// where a reader that never reads still learns of the reset at once.
+// Reset never waits for the peer; the bytes the peer sent that were not
+// read here are dropped. Reads and writes here end with an *Abort
+// (errors.Is ErrReset), never a clean end.
 func (s *Session) Reset() error {
 	if debugOn {
 		debugReleased(s)
 	}
 	traceRC(s.m, s.id, "A", "AReset")
+	if s.aheadOut.Load() { // reset already, ahead of its last bytes (one reset only)
+		return nil
+	}
 	if s.nack() { // ended here, its end not acknowledged: the peer's wait ends
 		s.m.ackDone(s.id, ErrReset) // and this side's own (spec/RelayedClose.tla AResetWaiting)
 		return nil
@@ -1506,6 +1548,31 @@ func (s *Session) Reset() error {
 		}
 	})
 	return nil
+}
+
+// abortAhead resets the session with a (a joint passing on its other
+// side's reset) ahead of the bytes it has still to write: the peer's
+// session fails at once and reads count bytes in all, then a; the
+// joint's copy writes the rest as the peer's credit allows, and the
+// session ends with the last of them (send). A peer that never reads
+// cannot hold the reset back (spec/RelayedClose.tla JAhead,
+// ResetTakesEffect).
+func (s *Session) abortAhead(a *Abort, count uint64) {
+	s.once.Do(func() {
+		s.endHere(a)
+		if s.peerClosed.Load() {
+			s.m.drop(s)
+			return
+		}
+		s.aheadOut.Store(true)
+		done, err := s.m.c.sendAbortAt(s.id, a, count)
+		if err == nil {
+			_ = s.m.c.flush()
+		}
+		if done || err != nil {
+			s.m.drop(s)
+		}
+	})
 }
 
 // LocalAddr is the connection's.

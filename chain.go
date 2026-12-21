@@ -316,6 +316,9 @@ func (s *Session) AbortWith(a *Abort) error {
 	if debugOn {
 		debugReleased(s)
 	}
+	if s.aheadOut.Load() { // reset already, ahead of its last bytes (one reset only)
+		return nil
+	}
 	if !a.Refused && s.nack() { // ended here, its end not acknowledged: the peer's wait ends
 		s.m.ackDone(s.id, a) // and this side's own (spec/RelayedClose.tla AResetWaiting)
 		return nil

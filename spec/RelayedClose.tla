@@ -19,6 +19,15 @@
 (* failed session fails, leaves C's abort to the other direction while    *)
 (* that one runs (held), so the abort never overtakes the tail.           *)
 (*                                                                         *)
+(* A reset delivers its prefix (WIRE.md section 5, QUIC RESET_STREAM_AT):  *)
+(* a reset frame carries the count of bytes its sender wrote before it.   *)
+(* J, reading A's reset with bytes still to pass on (C's window W full: C *)
+(* reads slowly or never), sends its own reset to C at once, ahead of     *)
+(* them, with the count of bytes C gets in all, and keeps passing them on *)
+(* as C's window opens. C's session fails at once; its reads take exactly *)
+(* the counted bytes, then the failure. A count below what arrived is a   *)
+(* protocol error.                                                        *)
+(*                                                                         *)
 (* The far end's program: C acknowledges the end only once   *)
 (* its application read it (CEnd's io.EOF), or closed the session whole   *)
 (* after reading every byte (ackAtClose); never at its Mux's receipt of   *)
@@ -31,10 +40,11 @@
 (* after its last progress (the session's bytes acknowledged advancing),  *)
 (* whatever the connection's liveness says. Time is abstract: the idle    *)
 (* timer may fire while no acknowledgement is under way (Stalled).        *)
-EXTENDS Naturals, Sequences
+EXTENDS Integers, Sequences
 
 CONSTANTS
     K,       \* A's bytes
+    W,       \* C's window: A's bytes J may have on the way to C or unread there
     Mutant   \* "none"; "ack-on-receipt": C's Mux acknowledges the FIN it
              \* received, before C's application read it (link's far end
              \* before); "close-before-ack": Close returns once the FIN is
@@ -76,7 +86,15 @@ CONSTANTS
              \* after its FIN taken for one closed whole; C's next write failed
              \* io.ErrClosedPipe, the peer's whole close, and C's program
              \* reported success for bytes A never took: pipe
-             \* TestReceiverStopsEarly/relayed)
+             \* TestReceiverStopsEarly/relayed);
+             \* "reset-overtakes-data": C's reads end at the reset that
+             \* went ahead, before the bytes it counts (a reset without a
+             \* count: link before the count);
+             \* "stuck-reader-blocks-reset": J sends no reset ahead, only
+             \* after the last byte, which waits for C's window (link
+             \* before: a far end that never reads never learns of the reset);
+             \* "relay-drops-prefix": J drops the bytes it had not passed
+             \* on at A's reset and counts only those it had
 
 VARIABLES
     aw,      \* bytes A wrote
@@ -110,10 +128,17 @@ VARIABLES
     ccut,    \* C's connection to the relay ended
     cclosed, \* J closed C's session whole, cleanly (no failure: C's writes
              \* then fail io.ErrClosedPipe, the peer's whole close)
-    mute     \* C answers pings but never acknowledges (broken or hostile)
+    mute,    \* C answers pings but never acknowledges (broken or hostile)
+    jrst,    \* J read A's reset frame
+    jsent,   \* A's bytes J wrote onto C
+    cahead,  \* J sent C its reset ahead of bytes still to pass on (one reset)
+    jcnt,    \* the count that reset carries: the bytes C gets in all
+    ccnt,    \* the count C read with a reset ahead; -1: none
+    stuck    \* C's reader stopped reading (for ever)
 
 vars == <<aw, ret, rst, exited, toJ, fromJ, afail, lost1, gone, jq, jfin, jfail, d1, d0,
-          cw, cabort, toC, cq, cfin, cfail, crd, cend, fromC, ccut, mute, aclosed, cclosed>>
+          cw, cabort, toC, cq, cfin, cfail, crd, cend, fromC, ccut, mute, aclosed, cclosed,
+          jrst, jsent, cahead, jcnt, ccnt, stuck>>
 aVars == <<aw, ret, rst, exited, afail, aclosed>>
 
 \* J's clean whole close of A's session loses nothing of a stream that
@@ -121,8 +146,9 @@ aVars == <<aw, ret, rst, exited, afail, aclosed>>
 \* FIN): A's Close reads it clean, and errs with a byte written (C may
 \* not have taken it).
 EmptyClosed == aclosed /\ aw = 0 /\ ~rst /\ Mutant # "close-resets"
-jVars == <<jq, jfin, jfail, d1, d0, cabort>>
-cVars == <<cw, cq, cfin, cfail, crd, cend, fromC, ccut, mute, cclosed>>
+jVars == <<jq, jfin, jfail, d1, d0, cabort, jrst, jsent, cahead, jcnt>>
+jNew == <<jrst, jsent, cahead, jcnt>>
+cVars == <<cw, cq, cfin, cfail, crd, cend, fromC, ccut, mute, cclosed, ccnt, stuck>>
 
 Init ==
     /\ aw = 0 /\ ret = "no" /\ rst = FALSE /\ exited = FALSE /\ afail = FALSE /\ aclosed = FALSE
@@ -131,6 +157,7 @@ Init ==
     /\ cw = FALSE /\ cabort = FALSE /\ toC = <<>>
     /\ cq = 0 /\ cfin = FALSE /\ cfail = FALSE /\ crd = 0 /\ cend = ""
     /\ fromC = <<>> /\ ccut = FALSE /\ mute = FALSE /\ cclosed = FALSE
+    /\ jrst = FALSE /\ jsent = 0 /\ cahead = FALSE /\ jcnt = 0 /\ ccnt = -1 /\ stuck = FALSE
 
 \* A reader's end once its queue drained: io.EOF when the peer's FIN came
 \* (before any failure: frames are read in order), else the failure.
@@ -180,7 +207,7 @@ ADown ==
 \* abort in flight is no acknowledgement: a wait may give up while J's
 \* abort travels to A (waitAck counts only the session's acknowledged
 \* bytes; TraceRelayedClose.tla found it: JIdle, then AIdle).
-Stalled(alive) == mute /\ fromC = <<>> /\ (\A i \in DOMAIN fromJ : fromJ[i] # "eack")
+Stalled(alive) == (mute \/ stuck) /\ fromC = <<>> /\ (\A i \in DOMAIN fromJ : fromJ[i] # "eack")
                   /\ (Mutant = "liveness-counts-as-progress" => ~alive)
 \* A's idle bound: its Close gives up (resets the session).
 AIdle ==
@@ -231,22 +258,42 @@ JRecv ==
          [] Head(toJ) = "fin"  -> /\ jfin' = TRUE /\ UNCHANGED <<jq, jfail>>
                                   /\ fromJ' = IF Mutant = "relay-read-ack" THEN Append(fromJ, "eack") ELSE fromJ
          [] Head(toJ) = "rst"  -> jfail' = TRUE /\ UNCHANGED <<jq, jfin, fromJ>>
-    /\ UNCHANGED aVars /\ UNCHANGED <<lost1, gone, d1, d0, cabort, toC>> /\ UNCHANGED cVars
+    /\ jrst' = (jrst \/ Head(toJ) = "rst")
+    /\ UNCHANGED aVars /\ UNCHANGED <<lost1, gone, d1, d0, cabort, toC, jsent, cahead, jcnt>> /\ UNCHANGED cVars
 
 \* J's Mux finds A's connection ended (every frame left was lost).
 JDown ==
     /\ ~gone /\ lost1 /\ toJ = <<>> /\ ~jfail
     /\ jfail' = TRUE
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, d1, d0, cabort, toC>> /\ UNCHANGED cVars
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, d1, d0, cabort, toC>> /\ UNCHANGED jNew /\ UNCHANGED cVars
 
-abortC == IF cabort THEN UNCHANGED <<toC, cabort>> ELSE toC' = Append(toC, "abort") /\ cabort' = TRUE
+\* One reset only: after the one that went ahead J sends C none.
+abortC == IF cabort \/ cahead THEN UNCHANGED <<toC, cabort>> ELSE toC' = Append(toC, "abort") /\ cabort' = TRUE
 
-\* d1: a byte of A onto C; after C's abort the write fails (lost).
+\* A's bytes on the way to C (C's window holds them and those unread).
+DataToC == Len(SelectSeq(toC, LAMBDA f : f = "d"))
+
+\* d1: a byte of A onto C, on C's credit; after C's abort the write fails
+\* (lost). A reset that went ahead does not stop it.
 D1Copy ==
     /\ ~gone /\ d1 = "run" /\ jq > 0
     /\ jq' = jq - 1
-    /\ IF cabort THEN d1' = "done" /\ UNCHANGED toC ELSE toC' = Append(toC, "d") /\ UNCHANGED d1
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jfin, jfail, d0, cabort>> /\ UNCHANGED cVars
+    /\ IF cabort THEN d1' = "done" /\ UNCHANGED <<toC, jsent>>
+       ELSE /\ cq + DataToC < W
+            /\ toC' = Append(toC, "d") /\ jsent' = jsent + 1 /\ UNCHANGED d1
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jfin, jfail, d0, cabort, jrst, cahead, jcnt>> /\ UNCHANGED cVars
+
+\* J read A's reset (no FIN before it: a reset after the end passes the
+\* tail, the FIN, then the failure, D1End): its reset goes to C at once,
+\* ahead of the bytes not yet passed on, counting every byte C gets.
+JAhead ==
+    /\ ~gone /\ jrst /\ ~jfin /\ ~cahead /\ ~cabort /\ d1 = "run"
+    /\ Mutant # "stuck-reader-blocks-reset"
+    /\ cahead' = TRUE /\ toC' = Append(toC, "rstat")
+    /\ IF Mutant = "relay-drops-prefix"
+       THEN jcnt' = jsent /\ jq' = 0
+       ELSE jcnt' = jsent + jq /\ UNCHANGED jq
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jfin, jfail, d1, d0, cabort, jrst, jsent>> /\ UNCHANGED cVars
 
 \* d1's end: A's reads ended. A clean end passes the FIN on and, with A
 \* still there, awaits C's endack (the onward CloseWriteSync); with A's
@@ -264,7 +311,7 @@ D1End ==
             ELSE /\ toC' = Append(toC, "fin") /\ UNCHANGED cabort /\ d1' = "sync"
        ELSE d1' = "done" /\ abortC
     /\ d0' = IF d0 = "held" /\ d1' = "done" THEN "done" ELSE d0
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, jfail>> /\ UNCHANGED cVars
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, jfail>> /\ UNCHANGED jNew /\ UNCHANGED cVars
 
 \* What J's close of A's session (C closed whole first) sends A: its clean
 \* whole close, or, once both halves of A's session passed (C's end went
@@ -298,8 +345,8 @@ JAck ==
             /\ IF jfail \/ d0 = "held" THEN abortC ELSE UNCHANGED <<toC, cabort>>
             /\ d0' = IF d0 = "held" THEN "done" ELSE d0
        ELSE UNCHANGED <<d1, d0, fromJ, toC, cabort>>
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, lost1, gone, jq, jfin, jfail>>
-    /\ UNCHANGED <<cw, cq, cfin, cfail, crd, cend, ccut, mute, cclosed>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, lost1, gone, jq, jfin, jfail>> /\ UNCHANGED jNew
+    /\ UNCHANGED <<cw, cq, cfin, cfail, crd, cend, ccut, mute, cclosed, ccnt, stuck>>
 
 \* J's idle bound: its onward wait gives up; J aborts A's session.
 JIdle ==
@@ -308,19 +355,19 @@ JIdle ==
     /\ fromJ' = IF lost1 THEN fromJ ELSE Append(fromJ, "abort")
     /\ abortC
     /\ d0' = IF d0 = "held" THEN "done" ELSE d0
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, lost1, gone, jq, jfin, jfail>> /\ UNCHANGED cVars
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, lost1, gone, jq, jfin, jfail>> /\ UNCHANGED jNew /\ UNCHANGED cVars
 \* C's connection ended: the onward wait fails (link: the session's end).
 JSyncFail ==
     /\ ~gone /\ d1 = "sync" /\ ccut /\ fromC = <<>> /\ Mutant # "sync-hang"
     /\ d1' = "done"
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, jfail, d0, cabort, toC>> /\ UNCHANGED cVars
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, jfail, d0, cabort, toC>> /\ UNCHANGED jNew /\ UNCHANGED cVars
 
 \* d0 reads C's failure (its connection's end) and aborts A's session.
 D0CFail ==
     /\ ~gone /\ ccut /\ d0 \in {"run", "held"}
     /\ d0' = "done"
     /\ fromJ' = IF lost1 THEN fromJ ELSE Append(fromJ, "abort")
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, lost1, gone, jq, jfin, jfail, d1, cabort, toC>> /\ UNCHANGED cVars
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, lost1, gone, jq, jfin, jfail, d1, cabort, toC>> /\ UNCHANGED jNew /\ UNCHANGED cVars
 
 \* d0: C's byte onto A's failed session fails; C's abort waits for d1
 \* while d1 still copies (run). Once d1 passed the FIN on (sync), the abort
@@ -332,14 +379,14 @@ D0Fail ==
     /\ IF d1 = "run" /\ Mutant # "abort-at-write-fail"
        THEN d0' = "held" /\ UNCHANGED <<toC, cabort, d1>>
        ELSE d0' = "done" /\ abortC /\ d1' = IF d1 = "sync" THEN "done" ELSE d1
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, jfail>> /\ UNCHANGED cVars
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, jfail>> /\ UNCHANGED jNew /\ UNCHANGED cVars
 
 \* The relay crashes: both its connections end.
 RelayGone ==
     /\ ~gone
     /\ gone' = TRUE /\ lost1' = TRUE /\ toJ' = <<>> /\ fromJ' = <<>> /\ toC' = <<>> /\ cfail' = TRUE
     /\ fromC' = <<>> /\ ccut' = TRUE
-    /\ UNCHANGED aVars /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, crd, cend, mute, cclosed>>
+    /\ UNCHANGED aVars /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, crd, cend, mute, cclosed, ccnt, stuck>>
 
 \* ---- C ----
 
@@ -347,34 +394,42 @@ CWrite ==
     /\ ~cw /\ cend = "" /\ ~ccut
     /\ cw' = TRUE
     /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars
-    /\ UNCHANGED <<cq, cfin, cfail, crd, cend, fromC, ccut, mute, cclosed>>
+    /\ UNCHANGED <<cq, cfin, cfail, crd, cend, fromC, ccut, mute, cclosed, ccnt, stuck>>
+
+\* A count C cannot hold to: more bytes came than a reset counts.
+Proto == \/ Head(toC) = "d" /\ ccnt >= 0 /\ cq + crd + 1 > ccnt
+         \/ Head(toC) = "rstat" /\ cq + crd > jcnt
 
 CRecv ==
     /\ toC # <<>>
     /\ toC' = Tail(toC)
-    /\ cend \notin {"closed", "reset"}
+    /\ cend \notin {"closed", "reset", "proto"}
     /\ CASE Head(toC) = "d"     -> cq' = cq + 1 /\ UNCHANGED <<cfin, cfail>>
          [] Head(toC) = "fin"   -> cfin' = TRUE /\ UNCHANGED <<cq, cfail>>
-         [] Head(toC) = "abort" -> cfail' = TRUE /\ UNCHANGED <<cq, cfin>>
+         [] Head(toC) \in {"abort", "rstat"} -> cfail' = TRUE /\ UNCHANGED <<cq, cfin>>
          [] Head(toC) = "close" -> UNCHANGED <<cq, cfin, cfail>>
+    /\ ccnt' = IF Head(toC) = "rstat" THEN jcnt ELSE ccnt
+    /\ cend' = IF Proto THEN "proto" ELSE cend
     \* with the mutant the far end's Mux acknowledges the FIN on receipt
     \* (in order: it holds every byte before it), unless mute or failed
     /\ fromC' = IF Mutant = "ack-on-receipt" /\ Head(toC) = "fin" /\ ~cfail /\ ~mute THEN Append(fromC, "eack") ELSE fromC
     /\ cclosed' = (cclosed \/ Head(toC) = "close")
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, crd, cend, ccut, mute>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, crd, ccut, mute, stuck>>
 
 CRead ==
-    /\ cq > 0 /\ cend = ""
+    /\ cq > 0 /\ cend = "" /\ ~stuck
     /\ cq' = cq - 1 /\ crd' = crd + 1
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cfin, cfail, cend, fromC, ccut, mute, cclosed>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cfin, cfail, cend, fromC, ccut, mute, cclosed, ccnt, stuck>>
 
 \* C's reads end: at io.EOF C's application took the end, which C
 \* acknowledges now (Session.end, readEnd), unless mute or failed.
 CEnd ==
-    /\ cend = "" /\ cq = 0 /\ (cfin \/ cfail)
+    /\ cend = "" /\ cq = 0 /\ (cfin \/ cfail) /\ ~stuck
+    \* a reset that went ahead: its counted bytes first (or the connection's end)
+    /\ ccnt < 0 \/ crd = ccnt \/ ccut \/ gone \/ Mutant = "reset-overtakes-data"
     /\ cend' = IF ReadsEof(cfin, cfail) THEN "eof" ELSE "err"
     /\ fromC' = IF ReadsEof(cfin, cfail) /\ ~cfail /\ ~mute /\ Mutant # "ack-on-receipt" THEN Append(fromC, "eack") ELSE fromC
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute, cclosed>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute, cclosed, ccnt, stuck>>
 \* C closes the session whole before A's FIN reached it (an app that ends
 \* the session early): J reads its close; C's Mux drops what comes after.
 \* After every byte and the FIN (C's reader knows the stream's length:
@@ -383,14 +438,14 @@ CClose ==
     /\ cend = "" /\ ~cfail /\ ~ccut /\ ~gone
     /\ cend' = "closed"
     /\ fromC' = IF cfin /\ cq = 0 /\ ~mute /\ Mutant # "ack-on-receipt" THEN fromC \o <<"eack", "close">> ELSE Append(fromC, "close")
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute, cclosed>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute, cclosed, ccnt, stuck>>
 \* C's application fails before its reads ended (it took bytes, maybe the
 \* whole stream, and stops: pipe's dialler whose stdout broke) and resets
 \* the session.
 CReset ==
     /\ cend = "" /\ ~cfail /\ ~ccut /\ ~gone
     /\ cend' = "reset" /\ fromC' = Append(fromC, "abort")
-    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute, cclosed>>
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars /\ UNCHANGED <<cw, cq, cfin, cfail, crd, ccut, mute, cclosed, ccnt, stuck>>
 \* What comes for C's session after its close is dropped.
 CDrop ==
     /\ toC # <<>> /\ cend \in {"closed", "reset"}
@@ -402,7 +457,15 @@ CMute ==
     /\ ~mute
     /\ mute' = TRUE
     /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars
-    /\ UNCHANGED <<cw, cq, cfin, cfail, crd, cend, fromC, ccut, cclosed>>
+    /\ UNCHANGED <<cw, cq, cfin, cfail, crd, cend, fromC, ccut, cclosed, ccnt, stuck>>
+
+\* C's reader stops for good (a far end that never reads): its window
+\* fills; nothing it does not read can hold a reset back.
+CStuck ==
+    /\ ~stuck /\ cend = ""
+    /\ stuck' = TRUE
+    /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, toC>> /\ UNCHANGED jVars
+    /\ UNCHANGED <<cw, cq, cfin, cfail, crd, cend, fromC, ccut, mute, cclosed, ccnt>>
 
 \* The network cuts C's connection: its unread frames are lost both ways,
 \* C's session fails, J's writes onto it fail.
@@ -410,20 +473,20 @@ CCut ==
     /\ ~ccut /\ ~gone
     /\ ccut' = TRUE /\ toC' = <<>> /\ fromC' = <<>> /\ cfail' = TRUE /\ cabort' = TRUE
     /\ UNCHANGED aVars /\ UNCHANGED <<toJ, fromJ, lost1, gone, jq, jfin, jfail, d1, d0>>
-    /\ UNCHANGED <<cw, cq, cfin, crd, cend, mute, cclosed>>
+    /\ UNCHANGED <<cw, cq, cfin, crd, cend, mute, cclosed, ccnt, stuck>> /\ UNCHANGED jNew
 
 Next ==
     \/ AWrite \/ AClose \/ ARecv \/ ADown \/ AIdle \/ AReset \/ AResetWaiting \/ AResetFirst \/ Exit \/ Cut
-    \/ JRecv \/ JDown \/ D1Copy \/ D1End \/ JAck \/ JIdle \/ JSyncFail \/ D0CFail \/ D0Fail \/ RelayGone
-    \/ CWrite \/ CRecv \/ CRead \/ CEnd \/ CCut \/ CMute \/ CClose \/ CReset \/ CDrop
+    \/ JRecv \/ JDown \/ D1Copy \/ JAhead \/ D1End \/ JAck \/ JIdle \/ JSyncFail \/ D0CFail \/ D0Fail \/ RelayGone
+    \/ CWrite \/ CRecv \/ CRead \/ CEnd \/ CCut \/ CMute \/ CStuck \/ CClose \/ CReset \/ CDrop
 
 \* A, J and C take their own steps; the program's exit, its stop's reset,
 \* A's reset before or while its Close, the network's cuts, the relay's
-\* crash, C's write, C's whole close and C turning mute are the environment's (no
+\* crash, C's write, C's whole close, C turning mute and C's reader stopping are the environment's (no
 \* fairness); the idle timers are A's and J's.
 Fairness ==
     /\ WF_vars(AWrite) /\ WF_vars(AClose) /\ WF_vars(ARecv) /\ WF_vars(ADown)
-    /\ WF_vars(JRecv) /\ WF_vars(JDown) /\ WF_vars(D1Copy) /\ WF_vars(D1End) /\ WF_vars(D0Fail)
+    /\ WF_vars(JRecv) /\ WF_vars(JDown) /\ WF_vars(D1Copy) /\ WF_vars(JAhead) /\ WF_vars(D1End) /\ WF_vars(D0Fail)
     /\ WF_vars(JAck) /\ WF_vars(JSyncFail) /\ WF_vars(D0CFail) /\ WF_vars(AIdle) /\ WF_vars(JIdle)
     /\ WF_vars(CRecv) /\ WF_vars(CRead) /\ WF_vars(CEnd) /\ WF_vars(CDrop)
 
@@ -432,7 +495,8 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 TypeOK ==
     /\ aw \in 0..K /\ ret \in {"no", "wait", "clean", "err"} /\ aclosed \in BOOLEAN
     /\ d1 \in {"run", "sync", "done"} /\ d0 \in {"run", "held", "done"}
-    /\ cend \in {"", "eof", "err", "closed", "reset"} /\ crd \in 0..K /\ jq \in 0..K /\ cq \in 0..K /\ mute \in BOOLEAN /\ cclosed \in BOOLEAN
+    /\ cend \in {"", "eof", "err", "closed", "reset", "proto"} /\ crd \in 0..K /\ jq \in 0..K /\ cq \in 0..K /\ mute \in BOOLEAN /\ cclosed \in BOOLEAN
+    /\ jrst \in BOOLEAN /\ jsent \in 0..K /\ cahead \in BOOLEAN /\ jcnt \in 0..K /\ ccnt \in -1..K /\ stuck \in BOOLEAN
 
 \* C reads io.EOF only after every byte A wrote.
 NoSilentLoss == cend = "eof" => crd = K
@@ -448,7 +512,7 @@ ReadTruth == ret = "clean" => ((cfin /\ crd = K /\ cend \in {"eof", "closed"}) \
 
 \* J's clean close fails no Close of an empty stream: an error there only
 \* from A's reset, a cut, the idle bound or the relay's crash.
-NoFalseReset == (ret = "err" /\ cend = "closed" /\ aw = 0) => (rst \/ lost1 \/ mute \/ ccut \/ gone)
+NoFalseReset == (ret = "err" /\ cend = "closed" /\ aw = 0) => (rst \/ lost1 \/ mute \/ stuck \/ ccut \/ gone)
 
 \* A's session's failure reaches C as an abort, never as J's clean whole
 \* close, also after A's FIN (a reset after the end, a cut): C's writes
@@ -464,7 +528,19 @@ WitnessEmptyClosed == ~(ret = "clean" /\ cend = "closed")
 \* Once J read A's FIN, C reads every byte and io.EOF whatever A does
 \* next (exit, a cut, a reset), unless C's connection or the relay ended
 \* or C closed the session first.
-TailDelivered == jfin ~> ((cend = "eof" /\ crd = K) \/ gone \/ ccut \/ cend \in {"closed", "reset"})
+TailDelivered == jfin ~> ((cend = "eof" /\ crd = K) \/ gone \/ ccut \/ stuck \/ cend \in {"closed", "reset"})
+
+\* A reset delivers exactly its prefix (ResetDeliversPrefix): A reset
+\* before its FIN, with its connection, C's and the relay up, C's reads
+\* end with the failure only after every byte A wrote, never earlier.
+ResetDeliversPrefix == (cend = "err" /\ rst /\ ~jfin /\ ~lost1 /\ ~ccut /\ ~gone) => crd = aw
+
+\* No count C reads is a lie: never more bytes than a reset counts.
+CountHolds == cend # "proto"
+
+\* A reader that never reads cannot hold a reset back: C's session
+\* fails (its Done, its Err) while J still holds bytes for it.
+ResetTakesEffect == (rst /\ ret = "no" /\ ~lost1) ~> (cfail \/ cend # "" \/ ccut \/ gone \/ lost1)
 
 \* A Close ends: never a wait past its connection's or the far end's end,
 \* nor past the idle bound when the far end is mute.
@@ -498,4 +574,8 @@ WitnessReadThenClose == ~(ret = "clean" /\ cend = "closed" /\ aw > 0)
 \* ResetIsAbort's case: A reset after J read its FIN; C read the FIN, then
 \* the abort, on live connections.
 WitnessResetAfterFin == ~(jfin /\ rst /\ cfin /\ cfail /\ ~lost1 /\ ~ccut /\ ~gone)
+\* J's reset went ahead of bytes; C read them all, then the failure.
+WitnessAhead == ~(cahead /\ cend = "err" /\ crd = K /\ K > 0 /\ ~ccut /\ ~gone)
+\* A stuck reader's session failed while J held A's bytes for it.
+WitnessStuckReset == ~(stuck /\ cfail /\ rst /\ jq + DataToC > 0 /\ ~ccut /\ ~gone)
 =============================================================================

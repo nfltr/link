@@ -163,6 +163,9 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Session.rmu` | field | `SessionRead.tla`: lock |
 | `link.Session.rt` | field | none: trace hook |
 | `link.Session.shut` | field | `EndAckLeg.tla`: SClose |
+| `link.Session.aheadOut` | field | `RelayedClose.tla`: cahead |
+| `link.Session.onReset` | field | `RelayedClose.tla`: JAhead |
+| `link.Session.readN` | field | none: a joint's count base (the bytes a Read took before the join), not protocol state |
 | `link.Session.wd` | field | `SessionWrite.tla`: past |
 | `link.Session.wdCh` | field | `SessionWrite.tla`: ch |
 | `link.Session.wdGen` | field | `SessionWrite.tla`: Set |
@@ -179,6 +182,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.closeHalf` | state | `Link.tla`: Half |
 | `link.closeReset` | state | `Link.tla`: RST |
 | `link.featureGrow` | state | `CreditGrow.tla`: SendCap |
+| `link.featureResetAt` | state | `RelayedClose.tla`: jcnt |
 | `link.featureReset` | state | `Link.tla`: RST |
 | `link.finRecv` | state | `Link.tla`: RecvClose |
 | `link.finSent` | state | `Link.tla`: CloseWriteSend |
@@ -206,6 +210,11 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.sessionCredit.epoch` | field | `CreditGrow.tla`: epoch |
 | `link.sessionCredit.fins` | field | `Link.tla`: ss |
 | `link.sessionCredit.granted` | field | `EndAckLeg.tla`: Stalled |
+| `link.sessionCredit.tx` | field | `RelayedClose.tla`: jsent |
+| `link.sessionCredit.rstIn` | field | `RelayedClose.tla`: ccnt |
+| `link.sessionCredit.rstAt` | field | `RelayedClose.tla`: ccnt |
+| `link.sessionCredit.outAt` | field | `RelayedClose.tla`: cahead |
+| `link.sessionCredit.rstOut` | field | `RelayedClose.tla`: jcnt |
 | `link.sessionCredit.gs` | field | none: trace hook |
 | `link.sessionCredit.held` | field | `CreditGrow.tla`: held |
 | `link.sessionCredit.n` | field | `Link.tla`: cr |

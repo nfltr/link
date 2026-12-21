@@ -104,6 +104,15 @@ type sessionCredit struct {
 	wtr      creditTrace   // linktrace builds only (trace_write_on.go); zero size otherwise
 	gs       growSess      // linktrace builds only (trace_grow_on.go); zero size otherwise
 	granted  uint64        // bytes the peer acknowledged, in all (Grant): an ENDACK wait's progress
+	tx       uint64        // bytes this side buffered, in all: a reset's count (WIRE.md section 5)
+	// The peer's reset came ahead of bytes it counts (rstIn): the credit
+	// lives until rcvd reaches rstAt, and this side sends no more.
+	rstIn bool
+	rstAt uint64
+	// This side's reset went ahead of bytes it counts (outAt, sendAbortAt):
+	// the credit lives until tx reaches rstOut, and no byte goes past it.
+	outAt  bool
+	rstOut uint64
 }
 
 const (
@@ -250,8 +259,9 @@ func (c *Credit) halfClosed(sid string, fin uint8, e traceEvent) {
 }
 
 // forget is Forget; code, when this side ends the session (a CLOSE or
-// ABORT it is about to buffer: 0, 2, 3, 4 for a refusal), goes to the trace.
-func (c *Credit) forget(sid string, code int) {
+// ABORT it is about to buffer: 0, 2, 3, 4 for a refusal), goes to the
+// trace. It returns the session's credit, nil when it had none.
+func (c *Credit) forget(sid string, code int) *sessionCredit {
 	c.mu.Lock()
 	if traceOn && code >= 0 {
 		traceEv(c.tr, traceEvent{ev: "Forget", sid: sid, n: code})
@@ -259,6 +269,91 @@ func (c *Credit) forget(sid string, code int) {
 	s := c.dropLocked(sid)
 	c.mu.Unlock()
 	c.dropped(s)
+	return s
+}
+
+// txCount is a reset's count: the bytes buffered on s (nil: none).
+func (s *sessionCredit) txCount() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.tx
+}
+
+// resetAt applies the peer's reset of sid counting count bytes: more
+// received is a protocol error (ErrFrame); exactly those ends the credit
+// (Forget); fewer leaves it until the rest arrived (ahead: the last data
+// frame ends it, receivedSID's last). A second reset ahead is ErrFrame.
+func (c *Credit) resetAt(sid string, count uint64) (ahead bool, err error) {
+	c.mu.Lock()
+	s := c.sessions[sid]
+	switch {
+	case s == nil:
+		c.mu.Unlock()
+		return false, nil
+	case uint64(s.rcvd) > count || s.rstIn: // #nosec G115 -- rcvd >= 0
+		c.mu.Unlock()
+		return false, ErrFrame
+	case uint64(s.rcvd) == count: // #nosec G115 -- rcvd >= 0
+		c.dropLocked(sid)
+		c.mu.Unlock()
+		c.dropped(s)
+		return false, nil
+	}
+	s.rstIn, s.rstAt = true, count
+	s.wakeAll() // a writer waiting for credit gives up: the peer takes no more
+	c.mu.Unlock()
+	return true, nil
+}
+
+// resetOut marks sid's credit for a reset this side sends ahead of bytes
+// it counts (sendAbortAt): count, at least what was buffered, is the
+// frame's count; done once every counted byte was buffered (the credit
+// ended here) or sid has none.
+func (c *Credit) resetOut(sid string, count uint64) (done bool, n uint64) {
+	c.mu.Lock()
+	s := c.sessions[sid]
+	if s == nil {
+		c.mu.Unlock()
+		return true, count
+	}
+	count = max(count, s.tx)
+	s.outAt, s.rstOut = true, count
+	if s.tx < count {
+		c.mu.Unlock()
+		return false, count
+	}
+	if traceOn {
+		traceEv(c.tr, traceEvent{ev: "Forget", sid: sid, n: 3})
+	}
+	c.dropLocked(sid)
+	c.mu.Unlock()
+	c.dropped(s)
+	return true, count
+}
+
+// sentRaw counts n bytes buffered on sid by a caller driving the Conn
+// itself (sendDataFrame), for a reset's count.
+func (c *Credit) sentRaw(sid string, n int) {
+	c.mu.Lock()
+	if s := c.sessions[sid]; s != nil {
+		s.tx += uint64(n) // #nosec G115 -- n > 0
+	}
+	c.mu.Unlock()
+}
+
+// alive reports whether sid has credit here.
+func (c *Credit) alive(sid string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sessions[sid] != nil
+}
+
+// txOf is the bytes buffered on sid, in all (0: none).
+func (c *Credit) txOf(sid string) uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sessions[sid].txCount()
 }
 
 // dropLocked ends sid's credit, under c.mu; nil when it had none.
@@ -318,7 +413,7 @@ func (c *Credit) acquire(sid string, n int, flush func() error, stop <-chan stru
 	for {
 		c.mu.Lock()
 		s := c.sessions[sid]
-		if s == nil {
+		if s == nil || s.rstIn {
 			c.mu.Unlock()
 			return false, false
 		}
@@ -492,8 +587,13 @@ func (c *Credit) queueLimit() int {
 // is not charged.
 func (c *Credit) Received(sid string, n int) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.chargeLocked(c.sessions[sid], n, false)
+	s := c.sessions[sid]
+	last, err := c.chargeLocked(sid, s, n, false)
+	c.mu.Unlock()
+	if last {
+		c.dropped(s)
+	}
+	return err
 }
 
 // sendable reports whether sid's data may go out: its credit lives and a session the peer opened was answered
@@ -502,14 +602,31 @@ func (c *Credit) Received(sid string, n int) error {
 // frame of n bytes is buffered, and the trace's SendData is logged with it.
 func (c *Credit) sendable(sid string, n int) bool {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	ok, last := c.sendableLocked(sid, n)
+	c.mu.Unlock()
+	if last != nil {
+		c.dropped(last)
+	}
+	return ok
+}
+
+// sendableLocked is sendable under c.mu; last is sid's credit when this
+// frame is the last a reset sent ahead counts (its credit ended).
+func (c *Credit) sendableLocked(sid string, n int) (ok bool, last *sessionCredit) {
 	s := c.sessions[sid]
-	ok := s != nil && (s.by != byPeer || s.answered)
-	if traceOn && ok && n > 0 { // the frame of n bytes is buffered next, under wmu (finding C12)
+	ok = s != nil && (s.by != byPeer || s.answered) && !s.rstIn && (!s.outAt || s.tx+uint64(n) <= s.rstOut) // #nosec G115 -- n >= 0
+	if traceOn && ok && n > 0 {                                                                             // the frame of n bytes is buffered next, under wmu (finding C12)
 		traceEv(c.tr, traceEvent{ev: "SendData", sid: sid, n: n})
 		c.traceGrowSend(sid, s, n)
 	}
-	return ok
+	if ok && n > 0 {
+		s.tx += uint64(n)                // #nosec G115 -- n > 0
+		if s.outAt && s.tx == s.rstOut { // the last byte a reset sent ahead counts: its credit ends (resetOut)
+			c.dropLocked(sid)
+			last = s
+		}
+	}
+	return ok, last
 }
 
 // inUse reports whether sid is a session the link opened (an OPEN sent or
@@ -526,11 +643,16 @@ func (c *Credit) inUse(sid string) bool {
 // data on a session this side opened is ErrFrame before the peer's
 // answer. known is false for a session this side
 // keeps no credit for (the data is not charged).
-func (c *Credit) receivedSID(sid []byte, n int) (known bool, err error) {
+func (c *Credit) receivedSID(sid []byte, n int) (known, last bool, err error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	s := c.sessions[string(sid)]
-	err = c.chargeLocked(s, n, true)
+	defer func() {
+		c.mu.Unlock()
+		if last {
+			c.dropped(s)
+		}
+	}()
+	last, err = c.chargeLocked(string(sid), s, n, true)
 	if traceOn && err == nil {
 		e := traceEvent{ev: "Recv", t: "data", sid: string(sid), n: n, credit: -1}
 		if s != nil {
@@ -539,25 +661,33 @@ func (c *Credit) receivedSID(sid []byte, n int) (known bool, err error) {
 		traceEv(c.tr, e)
 		c.traceGrowData(string(sid), s, n)
 	}
-	return s != nil, err
+	return s != nil, last, err
 }
 
 // chargeLocked charges n bytes of data to s (nil: a session this side
-// does not know).
-func (c *Credit) chargeLocked(s *sessionCredit, n int, answers bool) error {
+// does not know). last: they are the last a reset that came ahead counts
+// (resetAt): sid's credit ended; more than it counts is ErrFrame.
+func (c *Credit) chargeLocked(sid string, s *sessionCredit, n int, answers bool) (last bool, err error) {
 	if s == nil {
-		return nil
+		return false, nil
 	}
 	if answers && s.by == byUs && !s.answered {
-		return ErrFrame
+		return false, ErrFrame
 	}
 	if n > s.win-s.held {
-		return ErrCredit
+		return false, ErrCredit
+	}
+	if s.rstIn && uint64(s.rcvd+n) > s.rstAt { // #nosec G115 -- rcvd, n >= 0
+		return false, ErrFrame
 	}
 	s.held += n
 	s.rcvd += n
 	c.queued += n
-	return nil
+	if s.rstIn && uint64(s.rcvd) == s.rstAt { // #nosec G115 -- rcvd >= 0
+		c.dropLocked(sid)
+		return true, nil
+	}
+	return false, nil
 }
 
 // answered records the peer's answer (ACCEPT, or ABORT refuse) to sid:

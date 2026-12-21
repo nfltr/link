@@ -76,6 +76,11 @@ type vecFrame struct {
 	Kind      string   `json:"kind,omitempty"`     // abort: refuse or reset
 	AbortCode uint32   `json:"abort_code,omitempty"`
 	Msg       string   `json:"msg,omitempty"` // abort
+	// Count: a reset's (close code 2, abort) bytes of the session its
+	// sender buffered before it; Ahead: the decoder received fewer (the
+	// reset came ahead of them: the session's credit lives on).
+	Count uint64 `json:"count,omitempty"`
+	Ahead bool   `json:"ahead,omitempty"`
 }
 
 type wireVector struct {
@@ -118,6 +123,17 @@ func chainConn(c *Conn) *Conn {
 	return c
 }
 
+// vecSent records n bytes buffered on sid before a reset, its count.
+func vecSent(c *Conn, sid string, n uint64) {
+	if n == 0 {
+		return
+	}
+	if !c.credit.alive(sid) {
+		c.credit.Open(sid)
+	}
+	c.credit.sentRaw(sid, int(n))
+}
+
 // featureConn adds v's FeatureGrow and FeatureEndAck to both sides of c.
 func (v wireVector) featureConn(c *Conn) *Conn {
 	if v.Grow {
@@ -143,6 +159,7 @@ func h2(f func(*vecHello)) *vecHello {
 func wireVectors() []wireVector {
 	be := func(n uint32) []byte { return []byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)} }
 	cat := func(bs ...[]byte) hexBytes { return hexBytes(bytes.Join(bs, nil)) }
+	be64 := func(n uint64) []byte { return binary.BigEndian.AppendUint64(nil, n) }
 	hello := func(h *vecHello) hexBytes { return hexBytes(appendHelloV2(nil, h.toHello())) }
 	return []wireVector{
 		{Name: "hello", Kind: "hello", Hello: h2(nil)},
@@ -194,6 +211,11 @@ func wireVectors() []wireVector {
 		{Name: "close", Kind: "frame", Frame: &vecFrame{Type: "close", SID: vecSID, Code: closeFull}},
 		{Name: "close-half", Kind: "frame", Frame: &vecFrame{Type: "close", SID: vecSID, Code: closeHalf}},
 		{Name: "close-reset", Kind: "frame", Frame: &vecFrame{Type: "close", SID: vecSID, Code: closeReset}},
+		{Name: "close-reset-count", Kind: "frame", Unread: 3, Read: 2, Frame: &vecFrame{Type: "close", SID: vecSID, Code: closeReset, Count: 5}},
+		{Name: "close-reset-ahead", Kind: "frame", Unread: 2, Frame: &vecFrame{Type: "close", SID: vecSID, Code: closeReset, Count: 5, Ahead: true}},
+		{Name: "close-reset-count-below-received", Kind: "frame", Unread: 5, Invalid: "ErrFrame", Hex: cat(be(11), []byte{typeClose, 1, 1, closeReset}, be64(3))},
+		{Name: "close-reset-without-count", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(3), []byte{typeClose, 1, 1, closeReset})},
+		{Name: "close-full-with-count", Kind: "frame", Invalid: "ErrFrame", Hex: cat(be(11), []byte{typeClose, 1, 1, closeFull}, be64(0))},
 		{Name: "ping", Kind: "frame", Frame: &vecFrame{Type: "ping", Ping: hexBytes{1, 2, 3, 4, 5, 6, 7, 8}}},
 		{Name: "pong", Kind: "frame", Frame: &vecFrame{Type: "pong", Ping: hexBytes{1, 2, 3, 4, 5, 6, 7, 8}}},
 		{Name: "goaway", Kind: "frame", Frame: &vecFrame{Type: "goaway", DrainMS: 5000, Reason: "restart"}},
@@ -231,6 +253,8 @@ func wireVectors() []wireVector {
 		{Name: "accept", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "accept", SID: vecSID, Hops: 2}},
 		{Name: "abort-refuse", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "abort", SID: vecSID, Kind: "refuse", AbortCode: CodeHopLimit, Hops: 1, Msg: "hop limit"}},
 		{Name: "abort-reset", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "abort", SID: vecSID, Kind: "reset", AbortCode: CodeApp + 7}},
+		{Name: "abort-reset-ahead", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "abort", SID: vecSID, Kind: "reset", AbortCode: CodeConnLost, Hops: 1, Count: 9, Ahead: true}},
+		{Name: "abort-without-count", Kind: "frame", Chain: true, Invalid: "ErrFrame", Hex: cat(be(10), []byte{typeAbort, 1, 1, 1}, be(0), []byte{0, 0, 0})},
 		{Name: "chain-open", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "chain-open", SID: hexBytes("\x02"), Hops: 3, Trace: hexBytes(traceVec[:]), Header: hexBytes("agent\x00localhost:22")}},
 		{Name: "chain-open-no-header", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "chain-open", SID: hexBytes("\x04"), Trace: hexBytes(traceVec[:])}},
 		{Name: "chain-open-hops-max", Kind: "frame", Chain: true, Frame: &vecFrame{Type: "chain-open", SID: hexBytes("\x06"), Hops: 255, Trace: hexBytes(traceVec[:])}},
@@ -308,6 +332,7 @@ func (v wireVector) encode(t *testing.T) hexBytes {
 	case "accept":
 		err = c.sendAccept(sid, f.Hops)
 	case "abort":
+		vecSent(c, sid, f.Count)
 		err = c.sendAbort(sid, &Abort{Refused: f.Kind == "refuse", Code: f.AbortCode, Hops: f.Hops, Msg: f.Msg})
 	case "chain-open":
 		err = c.sendOpen(sid, f.Header, Chain{Hops: f.Hops, Trace: Trace(f.Trace)})
@@ -331,6 +356,7 @@ func (v wireVector) encode(t *testing.T) hexBytes {
 			err = c.sendCloseFrame(sid, f.Code == closeHalf)
 		default:
 			c.peerFeatures = featureReset
+			vecSent(c, sid, f.Count)
 			err = c.sendResetFrame(sid)
 		}
 	case "ping", "pong":
@@ -416,7 +442,7 @@ func decodeFrame(t *testing.T, v wireVector, inc uint32) (*vecFrame, error) {
 		t.Fatalf("%s: acquire", name)
 	}
 	if n := int(v.Unread + v.Read); n > 0 {
-		if _, err := c.credit.receivedSID(vecSID, n); err != nil {
+		if _, _, err := c.credit.receivedSID(vecSID, n); err != nil {
 			t.Fatalf("%s: receive %d: %v", name, n, err)
 		}
 		c.credit.Consumed(string(vecSID), int(v.Read))
@@ -436,7 +462,7 @@ func decodeFrame(t *testing.T, v wireVector, inc uint32) (*vecFrame, error) {
 		if f.Abort.Refused {
 			kind = "refuse"
 		}
-		got = &vecFrame{Type: "abort", SID: hexBytes(f.SID), Kind: kind, AbortCode: f.Abort.Code, Hops: f.Abort.Hops, Msg: f.Abort.Msg}
+		got = &vecFrame{Type: "abort", SID: hexBytes(f.SID), Kind: kind, AbortCode: f.Abort.Code, Hops: f.Abort.Hops, Msg: f.Abort.Msg, Count: f.count, Ahead: f.ahead}
 	case err == nil && f.Open:
 		got = &vecFrame{Type: "chain-open", SID: hexBytes(f.SID), Hops: f.Chain.Hops, Trace: f.Chain.Trace[:], Header: f.Header}
 	case err == nil && f.Close:
@@ -446,7 +472,7 @@ func decodeFrame(t *testing.T, v wireVector, inc uint32) (*vecFrame, error) {
 		} else if f.Reset {
 			code = closeReset
 		}
-		got = &vecFrame{Type: "close", SID: hexBytes(f.SID), Code: code}
+		got = &vecFrame{Type: "close", SID: hexBytes(f.SID), Code: code, Count: f.count, Ahead: f.ahead}
 	case err == nil && f.Msg != nil:
 		got = &vecFrame{Type: "message", Payload: f.Msg}
 	case err == nil:

@@ -300,7 +300,27 @@ func (j *joint) dir(i int) {
 	if traceOn {
 		w.traceJoinW(j, i)
 	}
+	// A reset of s[i] goes on to s[1-i] at once, ahead of the bytes the
+	// pump still copies: it counts every byte s[1-i] gets, those written
+	// before (base: less what a Read took of s[i]) and each of s[i]'s
+	// (spec/RelayedClose.tla JAhead).
+	src, dst := j.s[i], j.s[1-i]
+	base := int64(dst.m.c.credit.txOf(dst.id)) - src.readN.Load()    // #nosec G115 -- a session's bytes fit
+	ahead := func(n uint64) { go j.ahead(i, uint64(base+int64(n))) } // #nosec G115 -- as base
+	src.onReset.Store(&ahead)
 	j.s[i].startPump(w, func(n int64, err error) { j.ended(i, n, err, w.err) })
+}
+
+// ahead passes direction i's source's reset on to its destination ahead
+// of the bytes still to copy (count in all): recorded as the joint's end.
+func (j *joint) ahead(i int, count uint64) {
+	src, dst := j.s[i], j.s[1-i]
+	a := abortFor(src.Err())
+	if traceOn { // spec/TraceRelayedClose.tla
+		traceRC(src.m, src.id, "Jin", "JAhead")
+	}
+	j.fail(a)
+	dst.abortAhead(a, count)
 }
 
 // answered ends the wait for the onward answer: accepted, direction 1

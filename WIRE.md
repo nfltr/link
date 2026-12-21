@@ -99,12 +99,12 @@ ends the connection (`ErrFrame`, `ErrCredit` or `ErrFull`).
 | 1 | message | opaque bytes | never empty; reserved since v0.13.0: link sends none and a receiver drops it (link v0.12 and older sent it for callers that drove a `Conn` themselves) |
 | 2 | window | sid, increment(4) | body exactly 5 + sid_len |
 | 3 | open | | retired: a protocol error (chain-open replaces it, section 12) |
-| 4 | close | sid, code(1) | body exactly 2 + sid_len; code 0, 1 or 2 (section 5) |
+| 4 | close | sid, code(1), count(8) for code 2 | body exactly 2 + sid_len for code 0 or 1, 10 + sid_len for code 2 (section 5) |
 | 5 | ping | 8 opaque bytes | body exactly 8 |
 | 6 | pong | the ping's 8 bytes | body exactly 8 |
 | 7 | goaway | drain_ms(4), reason | reason at most 1024; body at least 4; reason `0xFF code(1) text` or (link v0.14 and older) UTF-8 text (section 9) |
 | 8 | accept | sid, hops(1) | section 12 |
-| 9 | abort | sid, kind(1), code(4), hops(1), msg_len(2), msg | `FeatureChain` only (section 12) |
+| 9 | abort | sid, kind(1), code(4), hops(1), msg_len(2), msg, count(8) | `FeatureChain` only (section 12) |
 | 10 | chain-open | sid, hops(1), trace(16), header | header at most 65536 (section 12) |
 | 11 | endack | sid | body exactly 1 + sid_len (section 13) |
 | 12-255 | | | unknown: a protocol error |
@@ -142,6 +142,20 @@ A session is a pair of byte streams identified by its sid.
   - `2` (reset): as 0, and the session failed: the receiver's reads
     return an error, never a clean end of stream. Sent only to a peer
     that announced `FeatureReset`; to another, a reset is sent as code 0.
+- **A reset's count** (close code 2 and abort, `FeatureResetAt`). The
+  frame ends with `count`: the bytes of the session its sender put in
+  data frames before it, in all (QUIC's RESET_STREAM_AT, RFC 9000
+  extension draft-ietf-quic-reliable-stream-reset). The receiver's reads
+  return exactly those bytes, then the error. Received more than `count`
+  is a protocol error (`ErrFrame`), so is data past it. Received exactly
+  `count`, the session's credit ends as with code 0. Received fewer (a
+  hop's reset sent on ahead of bytes it still passes on, section 12),
+  the session has failed at once (its writes fail; it sends no more),
+  and its credit lives until the last counted byte arrived: those data
+  frames are charged and acknowledged as before; a second reset of it
+  is a protocol error. A receiver that gives up early (closes or resets
+  the session meanwhile) sends its own close as usual, which ends the
+  sender's credit, and it stops.
 - **Ids in a Mux.** A `Mux` picks ids as unsigned varints (LEB128,
   `encoding/binary.AppendUvarint`), odd on the dialer and even on the
   listener, so the two sides never pick the same; a `Mux` refuses an open
@@ -161,10 +175,11 @@ announced it.
 | 1 | `FeatureChain` | v0.10.0 | the side reads accept, abort and chain-open frames, answers every open, and opens with chain-open (section 12) |
 | 2 | `FeatureEndAck` | v0.13.0 | the side reads endack frames and acknowledges the peer's half close once its reader took it (section 13) |
 | 3 | `FeatureGrow` | v0.14.0 | the side reads a window frame of increment 0 as BLOCKED, may grow its sessions' windows past its hello window, and takes window frames up to `MaxWindow` (section 7) |
+| 4 | `FeatureResetAt` | unreleased | close code 2 and abort carry a reset's count, and the side reads them so (section 5) |
 
-Bits 1, 2 and 3 are required: a side refuses a peer whose hello or reply
-lacks any of them (a link before v0.14.0) with a handshake error; a
-listener closes without a reply. Bits 4-31 are reserved. A connection
+Bits 1, 2, 3 and 4 are required: a side refuses a peer whose hello or reply
+lacks any of them (a link before v0.14.0, or before counted resets) with
+a handshake error; a listener closes without a reply. Bits 5-31 are reserved. A connection
 where either side lacks bit 0 is byte for byte a connection without it.
 
 ## 7. Credit (per-session flow control)
@@ -343,7 +358,8 @@ report the far end's answer, and why and where a path broke.
   accept from the side that opened, or data from the accepter before
   its accept is a protocol error (`ErrFrame`). Accept for an unknown sid
   is ignored.
-- **Abort (9)**: body exactly 9 + sid_len + msg_len. `kind` 0 is a
+- **Abort (9)**: body exactly 17 + sid_len + msg_len, the last 8 bytes
+  the reset's count (section 5). `kind` 0 is a
   refusal: the accepter's answer instead of an accept (once; after an
   accept it is a protocol error); kind 1 a reset, from either side at
   any time. `code`: 0 unspecified, 1 refused (no accept function, no
@@ -352,6 +368,12 @@ report the far end's answer, and why and where a path broke.
   application's. `hops`: the joins the abort crossed, 0 when the sender
   is its origin. `msg` UTF-8, at most 1024. An abort ends the session
   as close code 2 does; for an unknown sid it is ignored.
+  A hop that reads a reset (close code 2 or abort) of one side of a join
+  whose peer sent no FIN first sends its abort to the other side at once,
+  ahead of the bytes it has not passed on yet, with the count of every
+  byte that side gets; it then passes those on as that side's credit
+  allows. A reader that reads slowly or never learns of the reset at
+  once and still reads the whole prefix.
 
 Data before the answer is allowed from the opener (no round trip per
 hop) and uses its credit; toward a refused session it is discarded.

@@ -58,6 +58,7 @@ func chainRecord(t *testing.T) map[string][]byte {
 	out.Reset()
 	h := v2Conn(bufConn{w: &out})
 	h.features, h.peerFeatures = features, features
+	h.credit.open("\x01", byPeer) // the hop took the origin's open: its abort counts the bytes it sent
 	for _, err := range []error{
 		h.sendAccept("\x01", 1),
 		h.sendDataFrame("\x01", []byte("hello back")),
@@ -128,7 +129,7 @@ func TestChainGolden(t *testing.T) {
 		{SID: "\x01", Accept: true, Chain: Chain{Hops: 1}},
 		{SID: "\x01", Data: []byte("hello back")},
 		{SID: "\x03", Close: true, Reset: true, Abort: &Abort{Refused: true, Code: CodeHopLimit, Hops: 1, Msg: "the path crossed 8 hops"}},
-		{SID: "\x01", Close: true, Reset: true, Abort: &Abort{Code: CodeConnLost, Hops: 1, Msg: "dead peer"}},
+		{SID: "\x01", Close: true, Reset: true, Abort: &Abort{Code: CodeConnLost, Hops: 1, Msg: "dead peer"}, count: 10}, // after "hello back"
 	}; !reflect.DeepEqual(fs, want) {
 		t.Fatalf("hop's frames %+v\nwant %+v", fs, want)
 	}
