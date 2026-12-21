@@ -55,6 +55,15 @@ type Config struct {
 
 	muteEndAck bool          // tests: announce FeatureEndAck, never acknowledge (a mute far end)
 	endAckIdle time.Duration // tests: CloseWriteSync's idle bound; 0: 30 s
+	noResetAt  bool          // tests: announce no featureResetAt (a link before counted resets)
+}
+
+// announced is the features this side's hello or reply announces.
+func (c Config) announced() uint32 {
+	if c.noResetAt {
+		return features &^ featureResetAt
+	}
+	return features
 }
 
 // MaxVersion is the highest wire version this package speaks.

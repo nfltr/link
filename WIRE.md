@@ -179,9 +179,13 @@ announced it.
 | 3 | `FeatureGrow` | v0.14.0 | the side reads a window frame of increment 0 as BLOCKED, may grow its sessions' windows past its hello window, and takes window frames up to `MaxWindow` (section 7) |
 | 4 | `FeatureResetAt` | unreleased | close code 2 and abort carry a reset's count, and the side reads them so (section 5) |
 
-Bits 1, 2, 3 and 4 are required: a side refuses a peer whose hello or reply
-lacks any of them (a link before v0.14.0, or before counted resets) with
-a handshake error; a listener closes without a reply. Bits 5-31 are reserved. A connection
+Bits 1, 2 and 3 are required: a side refuses a peer whose hello or reply
+lacks any of them (a link before v0.14.0) with a handshake error; a
+listener closes without a reply. Bit 4 is not: on a connection where
+either side lacks it, close code 2 and abort carry no count, and a reset
+is read as before it (the receiver's count is what arrived: its reads end
+there, and a hop passes the reset on after its copy ends), so a link
+released before counted resets still connects. Bits 5-31 are reserved. A connection
 where either side lacks bit 0 is byte for byte a connection without it.
 
 ## 7. Credit (per-session flow control)

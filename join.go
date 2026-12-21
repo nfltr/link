@@ -307,7 +307,11 @@ func (j *joint) dir(i int) {
 	src, dst := j.s[i], j.s[1-i]
 	base := int64(dst.m.c.credit.txOf(dst.id)) - src.readN.Load()    // #nosec G115 -- a session's bytes fit
 	ahead := func(n uint64) { go j.ahead(i, uint64(base+int64(n))) } // #nosec G115 -- as base
-	src.onReset.Store(&ahead)
+	// To a peer without counted resets, the reset goes on as before them:
+	// after the copy ends.
+	if dst.m.c.countsResets() {
+		src.onReset.Store(&ahead)
+	}
 	j.s[i].startPump(w, func(n int64, err error) { j.ended(i, n, err, w.err) })
 }
 

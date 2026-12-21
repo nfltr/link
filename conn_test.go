@@ -35,8 +35,12 @@ func (c bufConn) Write(b []byte) (int, error) { return c.w.Write(b) }
 
 // newTestConn is a bound Conn over nc without a hello: window is this
 // side's window, peerWindow the peer's.
+// Both sides count resets (featureResetAt), the rest of the features
+// unset.
 func newTestConn(nc net.Conn, window, peerWindow int) *Conn {
-	return newConnV2(nc, Config{Window: window, MaxSessions: DefaultMaxSessions}, peerWindow, DefaultMaxSessions, false)
+	c := newConnV2(nc, Config{Window: window, MaxSessions: DefaultMaxSessions}, peerWindow, DefaultMaxSessions, false)
+	c.features, c.peerFeatures = featureResetAt, featureResetAt
+	return c
 }
 
 func pair(t *testing.T) (*Conn, *Conn) {

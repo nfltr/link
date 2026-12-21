@@ -1246,5 +1246,5 @@ new 	dst.abortAhead(a, dst.m.c.credit.txOf(dst.id))
 mutant reset-counts-nothing TraceRelayedClose.tla:CRecv
 run ^(TestResetDeliversPrefix|TestResetCount)$
 file conn.go
-old 			body = binary.BigEndian.AppendUint64(body, s.txCount())
-new 			body = binary.BigEndian.AppendUint64(body, s.txCount()*0)
+old 			body = c.appendCount(body, s.txCount())
+new 			body = c.appendCount(body, s.txCount()*0)

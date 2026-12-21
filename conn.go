@@ -68,6 +68,30 @@ const (
 // sender buffered before it (close code 2, abort; featureResetAt).
 const countLen = 8
 
+// countsResets reports whether both sides announced featureResetAt: a
+// reset's frame carries its count only then (WIRE.md section 6).
+func (c *Conn) countsResets() bool {
+	return c.features&c.peerFeatures&featureResetAt != 0
+}
+
+// appendCount appends a reset's count to b when the frame carries one
+// (countsResets).
+func (c *Conn) appendCount(b []byte, count uint64) []byte {
+	if !c.countsResets() {
+		return b
+	}
+	return binary.BigEndian.AppendUint64(b, count)
+}
+
+// countLen is the size of the count a reset's frame carries: none from a
+// peer without featureResetAt.
+func (c *Conn) countLen() int {
+	if !c.countsResets() {
+		return 0
+	}
+	return countLen
+}
+
 // Feature bits a side announces in its hello or reply.
 const (
 	// featureReset: the side reads CLOSE code 2 (a reset). A side sends
@@ -88,8 +112,10 @@ const (
 
 	features = featureReset | featureChain | featureEndAck | featureGrow | featureResetAt // what this package announces
 	// required: a peer that does not announce these is refused at the
-	// handshake (a link before v0.14.0, or without counted resets; WIRE.md section 6).
-	required = featureChain | featureEndAck | featureGrow | featureResetAt
+	// handshake (a link before v0.14.0; WIRE.md section 6). A peer without
+	// featureResetAt is served as before it: its resets carry no count and
+	// drop what was not yet delivered (Conn.countsResets).
+	required = featureChain | featureEndAck | featureGrow
 )
 
 // traceLen is a CHAIN-OPEN's trace.
@@ -533,7 +559,7 @@ func (c *Conn) sendAbort(sid string, a *Abort) error {
 	if h := testHookAbortForgot.Load(); h != nil {
 		(*h)()
 	}
-	err := c.frameLocked(typeAbort, sid, binary.BigEndian.AppendUint64(appendAbort(nil, a), count), nil)
+	err := c.frameLocked(typeAbort, sid, c.appendCount(appendAbort(nil, a), count), nil)
 	if traceOn && err == nil {
 		traceEv(c.credit.tr, traceEvent{ev: "Close", sid: sid, n: code})
 	}
@@ -556,7 +582,7 @@ func (c *Conn) sendAbortAt(sid string, a *Abort, count uint64) (done bool, err e
 	}
 	c.wmu.Lock()
 	done, count = c.credit.resetOut(sid, count)
-	err = c.frameLocked(typeAbort, sid, binary.BigEndian.AppendUint64(appendAbort(nil, a), count), nil)
+	err = c.frameLocked(typeAbort, sid, c.appendCount(appendAbort(nil, a), count), nil)
 	if traceOn && err == nil {
 		traceEv(c.credit.tr, traceEvent{ev: "Close", sid: sid, n: 3})
 	}
@@ -577,7 +603,7 @@ func (c *Conn) sendAbortCut(sid string, a *Abort) error {
 	if !ok {
 		return nil
 	}
-	err := c.frameLocked(typeAbort, sid, binary.BigEndian.AppendUint64(appendAbort(nil, a), count), nil)
+	err := c.frameLocked(typeAbort, sid, c.appendCount(appendAbort(nil, a), count), nil)
 	if traceOn && err == nil {
 		traceEv(c.credit.tr, traceEvent{ev: "Close", sid: sid, n: 3})
 	}
@@ -699,7 +725,7 @@ func (c *Conn) sendCloseLocked(sid string, code byte) error {
 	if code != closeHalf {
 		s := c.credit.forget(sid, int(code))
 		if code == closeReset { // every byte buffered before it: the peer reads them first
-			body = binary.BigEndian.AppendUint64(body, s.txCount())
+			body = c.appendCount(body, s.txCount())
 		}
 	}
 	err := c.frameLocked(typeClose, sid, body, nil)
@@ -1383,15 +1409,15 @@ func (c *Conn) recv() (rframe, bool, error) {
 		return rframe{rxFrame: rxFrame{SID: sid, Accept: true, Chain: Chain{Hops: b[n-1]}}}, true, nil
 	case typeAbort:
 		l := int(c.rhdr[5])
-		if n < 9+l+countLen || n > 9+l+countLen+MaxAbortMsg {
+		cl := c.countLen()
+		if n < 9+l+cl || n > 9+l+cl+MaxAbortMsg {
 			return rframe{}, false, ErrFrame
 		}
 		b := make([]byte, n-1)
 		if err := c.readFull(b); err != nil {
 			return rframe{}, false, err
 		}
-		count := binary.BigEndian.Uint64(b[len(b)-countLen:])
-		a, err := parseAbort(b[l : len(b)-countLen])
+		a, err := parseAbort(b[l : len(b)-cl])
 		if err != nil {
 			return rframe{}, false, err
 		}
@@ -1403,6 +1429,10 @@ func (c *Conn) recv() (rframe, bool, error) {
 				}
 				return rframe{}, false, err
 			}
+		}
+		count := c.credit.rcvdOf(sid) // no count (countsResets): what arrived
+		if cl > 0 {
+			count = binary.BigEndian.Uint64(b[len(b)-cl:])
 		}
 		ahead, err := c.credit.resetAt(sid, count)
 		if err != nil {
@@ -1428,7 +1458,7 @@ func (c *Conn) recv() (rframe, bool, error) {
 		}
 		want := 2 // sid_len, sid, code; a reset's count after it
 		if code == closeReset {
-			want += countLen
+			want += c.countLen()
 		}
 		if l != n-want || code > closeReset {
 			return rframe{}, false, ErrFrame
@@ -1441,7 +1471,10 @@ func (c *Conn) recv() (rframe, bool, error) {
 		case half:
 			c.credit.halfClosed(sid, finRecv, e)
 		case code == closeReset:
-			count = binary.BigEndian.Uint64(b[l+2:])
+			count = c.credit.rcvdOf(sid) // no count (countsResets): what arrived
+			if c.countsResets() {
+				count = binary.BigEndian.Uint64(b[l+2:])
+			}
 			if ahead, err = c.credit.resetAt(sid, count); err != nil {
 				return rframe{}, false, err
 			}

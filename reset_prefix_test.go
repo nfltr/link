@@ -12,6 +12,7 @@ import (
 	"io"
 	"math/rand/v2" // nosemgrep: math-random-used -- a seeded schedule a test replays, not a secret
 	"net"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -34,9 +35,12 @@ type prefixPath struct {
 	relay []*Mux   // each hop's Mux toward C
 	stop  func()   // ends the driver
 	nets  []*simnet.Net
+	cs    chan *Session // C's sessions as they open
 }
 
-func newPrefixPath(t *testing.T, seed uint64, hops int) *prefixPath {
+// old names the connections whose dialer announces no featureResetAt
+// (a link before counted resets).
+func newPrefixPath(t *testing.T, seed uint64, hops int, old ...int) *prefixPath {
 	t.Helper()
 	rng := rand.New(rand.NewPCG(seed, 0x7265736574))
 	cfg := Config{Window: prefixWindow, WindowMax: prefixWindow}
@@ -53,8 +57,11 @@ func newPrefixPath(t *testing.T, seed uint64, hops int) *prefixPath {
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			var err error
-			if cc, err = Client(context.Background(), x, cfg); err != nil {
+			ccfg := cfg
+			ccfg.noResetAt = slices.Contains(old, i)
+			if cc, err = Client(context.Background(), x, ccfg); err != nil {
 				t.Error(err)
+				_ = x.Close() // the listener's read ends
 			}
 		})
 		wg.Go(func() {
@@ -63,6 +70,7 @@ func newPrefixPath(t *testing.T, seed uint64, hops int) *prefixPath {
 			var err error
 			if sc, _, err = Server(context.Background(), y, lcfg); err != nil {
 				t.Error(err)
+				_ = y.Close() // the dialer's read of the reply ends
 			}
 		})
 		done := make(chan struct{})
@@ -88,6 +96,7 @@ func newPrefixPath(t *testing.T, seed uint64, hops int) *prefixPath {
 		}
 	}()
 	cs := make(chan *Session, 1)
+	p.cs = cs
 	// Node i+1 serves connection i; node 0 is A, node hops+1 is C.
 	for i := 0; i <= hops; i++ {
 		srv := NewMux(ends[i][1])
@@ -208,6 +217,82 @@ func resetPrefixRun(t *testing.T, seed uint64, hops int) error {
 			len(got.got), len(data), bytes.Equal(got.got, data), got.err)
 	}
 	return nil
+}
+
+// A link without counted resets (before featureResetAt) still connects
+// and reads a reset as one, as before them: on a connection where either
+// side lacks the feature the frames carry no count, the reader reads a
+// prefix of what was written (all of it is not promised), then ErrReset,
+// never a clean end or a protocol error, and the connection carries the
+// next session. WIRE.md section 6.
+func TestResetToALinkWithoutCounts(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ hops, old int }{{0, 0}, {1, 0}, {1, 1}} {
+		t.Run(fmt.Sprintf("hops=%d/old=%d", c.hops, c.old), func(t *testing.T) {
+			t.Parallel()
+			for seed := range uint64(8) {
+				synctest.Test(t, func(t *testing.T) {
+					rng := rand.New(rand.NewPCG(seed, 0x6f6c64))
+					p := newPrefixPath(t, seed, c.hops, c.old)
+					defer p.stop()
+					w, r := p.a, p.c
+					if rng.IntN(2) == 0 {
+						w, r = p.c, p.a
+					}
+					data := bytes.Repeat([]byte("old"), 1+rng.IntN(prefixWindow))
+					rc := make(chan error, 1)
+					var got []byte
+					go func() {
+						var err error
+						got, err = readPrefix(r, rand.New(rand.NewPCG(seed, 1)))
+						rc <- err
+					}()
+					if _, err := w.Write(data); err != nil {
+						t.Fatal(err)
+					}
+					if err := w.Reset(); err != nil {
+						t.Fatal(err)
+					}
+					var err error
+					select {
+					case err = <-rc:
+					case <-time.After(time.Minute):
+						t.Fatal("the reader never ended")
+					}
+					if !bytes.HasPrefix(data, got) || !errors.Is(err, ErrReset) {
+						t.Fatalf("seed %d: read %d of %d bytes (a prefix %v), then %v: want a prefix, then ErrReset",
+							seed, len(got), len(data), bytes.HasPrefix(data, got), err)
+					}
+					q := newPrefixPathNext(t, p)
+					if _, err := q.Write([]byte("next")); err != nil {
+						t.Fatalf("seed %d: the next session: %v", seed, err)
+					}
+				})
+			}
+		})
+	}
+}
+
+// newPrefixPathNext opens a second session over p's connections and
+// returns C's end once A's open was answered: the connections outlived
+// the first session's reset.
+func newPrefixPathNext(t *testing.T, p *prefixPath) *Session {
+	t.Helper()
+	s, err := p.a.m.Open(context.Background(), []byte("c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Write(nil); err != nil {
+		t.Fatal(err)
+	}
+	c := <-p.cs
+	if err := c.Accept(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Answered(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 // A far end that never reads cannot hold a reset back: A writes more

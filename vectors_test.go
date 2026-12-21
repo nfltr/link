@@ -355,7 +355,7 @@ func (v wireVector) encode(t *testing.T) hexBytes {
 		case closeFull, closeHalf:
 			err = c.sendCloseFrame(sid, f.Code == closeHalf)
 		default:
-			c.peerFeatures = featureReset
+			c.peerFeatures = featureReset | featureResetAt
 			vecSent(c, sid, f.Count)
 			err = c.sendResetFrame(sid)
 		}

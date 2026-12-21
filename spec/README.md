@@ -71,9 +71,9 @@ constants differ from its file (`scripts/spec-bounds.sh check`).
 | `QuicWatchPTO.cfg` | Iv = 8, To = 16, KA = 12, Rtt = 6, Late = 1, B = 96, Sleeps = 0, MinSleep = 0, MaxSleep = 0, Horizon = 52 |
 | `QuicWatchStarve.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 30, Sleeps = 1, MinSleep = 6, MaxSleep = 12, Horizon = 44 |
 | `QuicWatchStops.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 2, MinSleep = 0, MaxSleep = 5, Horizon = 28 |
-| `RelayedClose.cfg` | K = 2, W = 2 |
-| `RelayedCloseEmpty.cfg` | K = 0, W = 1 |
-| `RelayedCloseReset.cfg` | K = 2, W = 1 |
+| `RelayedClose.cfg` | K = 2, W = 2, Chained = FALSE |
+| `RelayedCloseEmpty.cfg` | K = 0, W = 1, Chained = FALSE |
+| `RelayedCloseReset.cfg` | K = 2, W = 1, Chained = TRUE |
 | `SessionRead.cfg` | Readers = {1, 2}, Slices = 2, Copier = 0, WCopier = 0, Pumps = FALSE |
 | `SessionReadPump.cfg` | Readers = {1, 2}, Slices = 2, Copier = 2, WCopier = 0, Pumps = TRUE |
 | `SessionReadPumpWriteTo.cfg` | Readers = {1, 2, 3}, Slices = 2, Copier = 2, WCopier = 3, Pumps = TRUE |

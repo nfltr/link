@@ -377,6 +377,17 @@ func (c *Credit) txOf(sid string) uint64 {
 	return c.sessions[sid].txCount()
 }
 
+// rcvdOf is the bytes received on sid, in all (0: none): the count of a
+// reset whose frame carries none (Conn.countsResets).
+func (c *Credit) rcvdOf(sid string) uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s := c.sessions[sid]; s != nil {
+		return uint64(s.rcvd) // #nosec G115 -- rcvd >= 0
+	}
+	return 0
+}
+
 // dropLocked ends sid's credit, under c.mu; nil when it had none.
 func (c *Credit) dropLocked(sid string) *sessionCredit {
 	s := c.sessions[sid]

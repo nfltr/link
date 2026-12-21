@@ -64,7 +64,7 @@ func v2Record(t *testing.T) map[string][]byte {
 		c.sendCloseFrame(v2Session, true),
 		c.sendCloseFrame("\x02", false),
 		c.sendResetFrame("\x03"), // a peer without FeatureReset: code 0
-		func() error { c.peerFeatures = featureReset; return c.sendResetFrame("\x04") }(),
+		func() error { c.peerFeatures = featureReset | featureResetAt; return c.sendResetFrame("\x04") }(),
 	} {
 		if err != nil {
 			t.Fatal(err)
