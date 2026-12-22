@@ -81,7 +81,8 @@ var chainCases = []struct {
 	{"ChainRefuse", testChainRefuse},
 	{"ChainAbortFar", testChainAbortFar},
 	{"ChainAbortOrigin", testChainAbortOrigin},
-	{"ChainHalfClose", testChainHalfClose},
+	{"ChainHalfCloseOriginFirst", testChainHalfCloseOriginFirst},
+	{"ChainHalfCloseFarEndFirst", testChainHalfCloseFarEndFirst},
 	{"ChainDrainMiddle", testChainDrainMiddle},
 }
 
@@ -179,45 +180,44 @@ func testChainAbortOrigin(t *testing.T, newPair func(*testing.T) Pair) {
 
 // ChainHalfClose: each direction ends on its own through the hop, either
 // side first.
-func testChainHalfClose(t *testing.T, newPair func(*testing.T) Pair) {
-	t.Run("origin first", func(t *testing.T) {
-		c := newChainPath(t, newPair, link.ForwardConfig{}, func(_ string, _ []byte, s peerlink.Session) {
-			defer s.Close()
-			b, err := io.ReadAll(s)
-			if err == nil {
-				_, _ = s.Write(append([]byte("after "), b...))
-			}
-			_ = s.CloseWrite()
-			_, _ = io.Copy(io.Discard, s)
-		})
-		s := c.open(t, "x")
-		_, _ = s.Write([]byte("close"))
-		closeWrite(t, s)
+func testChainHalfCloseOriginFirst(t *testing.T, newPair func(*testing.T) Pair) {
+	c := newChainPath(t, newPair, link.ForwardConfig{}, func(_ string, _ []byte, s peerlink.Session) {
+		defer s.Close()
 		b, err := io.ReadAll(s)
-		if err != nil || string(b) != "after close" {
-			t.Fatalf("read %q, %v", b, err)
+		if err == nil {
+			_, _ = s.Write(append([]byte("after "), b...))
 		}
+		_ = s.CloseWrite()
+		_, _ = io.Copy(io.Discard, s)
 	})
-	t.Run("far end first", func(t *testing.T) {
-		late := make(chan string, 1)
-		c := newChainPath(t, newPair, link.ForwardConfig{}, func(_ string, _ []byte, s peerlink.Session) {
-			defer s.Close()
-			_, _ = s.Write([]byte("bye"))
-			_ = s.CloseWrite()
-			b, _ := io.ReadAll(s)
-			late <- string(b)
-		})
-		s := c.open(t, "x")
-		b, err := io.ReadAll(s)
-		if err != nil || string(b) != "bye" {
-			t.Fatalf("read %q, %v", b, err)
-		}
-		_, _ = s.Write([]byte("still here"))
-		closeWrite(t, s)
-		if got := recvWithin(t, late, 1, time.Now(), within, "far end's read")[0]; got != "still here" {
-			t.Fatalf("far end read %q after its half close", got)
-		}
+	s := c.open(t, "x")
+	_, _ = s.Write([]byte("close"))
+	closeWrite(t, s)
+	b, err := io.ReadAll(s)
+	if err != nil || string(b) != "after close" {
+		t.Fatalf("read %q, %v", b, err)
+	}
+}
+
+func testChainHalfCloseFarEndFirst(t *testing.T, newPair func(*testing.T) Pair) {
+	late := make(chan string, 1)
+	c := newChainPath(t, newPair, link.ForwardConfig{}, func(_ string, _ []byte, s peerlink.Session) {
+		defer s.Close()
+		_, _ = s.Write([]byte("bye"))
+		_ = s.CloseWrite()
+		b, _ := io.ReadAll(s)
+		late <- string(b)
 	})
+	s := c.open(t, "x")
+	b, err := io.ReadAll(s)
+	if err != nil || string(b) != "bye" {
+		t.Fatalf("read %q, %v", b, err)
+	}
+	_, _ = s.Write([]byte("still here"))
+	closeWrite(t, s)
+	if got := recvWithin(t, late, 1, time.Now(), within, "far end's read")[0]; got != "still here" {
+		t.Fatalf("far end read %q after its half close", got)
+	}
 }
 
 // ChainDrainMiddle: the hop drains its Link toward the far end: the

@@ -557,6 +557,8 @@ func Liveness(t testing.TB) link.Liveness
 
 func Run(t *testing.T, newPair func(t *testing.T) Pair)
 
+func RunIn(t *testing.T, in func(t *testing.T, f func(*testing.T)), newPair func(t *testing.T) Pair)
+
 type Pair struct {
 	A, B peerlink.Link
 

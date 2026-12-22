@@ -95,10 +95,21 @@ func Liveness(t testing.TB) link.Liveness {
 // Pair) and Drain on both (when a case ends: with a done context); newPair
 // must not.
 func Run(t *testing.T, newPair func(t *testing.T) Pair) {
+	RunIn(t, func(t *testing.T, f func(*testing.T)) { f(t) }, newPair)
+}
+
+// RunIn is Run with each case run by in, which calls f once, with t or a
+// T made from it. With testing/synctest's Test as in, each case runs in a
+// bubble of its own: for a newPair whose Links are on an in-memory network,
+// so the suite's waits and bounds are on the bubble's clock, not a loaded
+// host's.
+//
+//	peerlinktest.RunIn(t, synctest.Test, newPair)
+func RunIn(t *testing.T, in func(t *testing.T, f func(*testing.T)), newPair func(t *testing.T) Pair) {
 	for _, c := range append(cases, chainCases...) {
-		t.Run(c.name, func(t *testing.T) { c.run(t, newPair) })
+		t.Run(c.name, func(t *testing.T) { in(t, func(t *testing.T) { c.run(t, newPair) }) })
 	}
-	t.Run("Unreachable", func(t *testing.T) { testUnreachable(t, newPair) })
+	t.Run("Unreachable", func(t *testing.T) { in(t, func(t *testing.T) { testUnreachable(t, newPair) }) })
 }
 
 var cases = []struct {
@@ -118,7 +129,8 @@ var cases = []struct {
 	{"Reset", testReset},
 	{"DrainAccepter", testDrainAccepter},
 	{"DrainOpener", testDrainOpener},
-	{"DrainDeadline", testDrainDeadline},
+	{"DrainDeadlineOpener", func(t *testing.T, newPair func(*testing.T) Pair) { testDrainDeadline(t, newPair, "opener") }},
+	{"DrainDeadlineAccepter", func(t *testing.T, newPair func(*testing.T) Pair) { testDrainDeadline(t, newPair, "accepter") }},
 	{"Reconnect", testReconnect},
 }
 
@@ -834,32 +846,28 @@ func testDrainOpener(t *testing.T, newPair func(*testing.T) Pair) {
 
 // DrainDeadline: a Drain (of either end) whose context ends with a session
 // still open cuts it: both ends read an error, Drain returns ctx's error.
-func testDrainDeadline(t *testing.T, newPair func(*testing.T) Pair) {
-	for _, side := range []string{"opener", "accepter"} {
-		t.Run(side, func(t *testing.T) {
-			errs := make(chan error, 2)
-			accepted := make(chan struct{})
-			p := pair(t, newPair, func(_ string, _ []byte, s peerlink.Session) {
-				defer s.Close()
-				close(accepted)
-				errs <- readErr(s)
-			})
-			s := open(t, p, "x")
-			go func() { errs <- readErr(s) }()
-			<-accepted
-			l := p.A
-			if side == "accepter" {
-				l = p.B
-			}
-			start := time.Now()
-			err := recvWithin(t, drain(l, 300*time.Millisecond), 1, start, within, "Drain returned")[0]
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("Drain: %v, want context.DeadlineExceeded", err)
-			}
-			for _, err := range recvWithin(t, errs, 2, start, within, "sessions cut by the drain") {
-				cutErr(t, "session cut by a drain", err)
-			}
-		})
+func testDrainDeadline(t *testing.T, newPair func(*testing.T) Pair, side string) {
+	errs := make(chan error, 2)
+	accepted := make(chan struct{})
+	p := pair(t, newPair, func(_ string, _ []byte, s peerlink.Session) {
+		defer s.Close()
+		close(accepted)
+		errs <- readErr(s)
+	})
+	s := open(t, p, "x")
+	go func() { errs <- readErr(s) }()
+	<-accepted
+	l := p.A
+	if side == "accepter" {
+		l = p.B
+	}
+	start := time.Now()
+	err := recvWithin(t, drain(l, 300*time.Millisecond), 1, start, within, "Drain returned")[0]
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Drain: %v, want context.DeadlineExceeded", err)
+	}
+	for _, err := range recvWithin(t, errs, 2, start, within, "sessions cut by the drain") {
+		cutErr(t, "session cut by a drain", err)
 	}
 }
 

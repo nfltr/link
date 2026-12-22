@@ -120,40 +120,6 @@ func dialer(name, peer, addr string, protos ...string) func(context.Context, str
 	}
 }
 
-func TestConformance(t *testing.T) {
-	t.Parallel() // waits on timers and peers, not the CPU: overlaps the others
-	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
-		pc := listenUDP(t)
-		px := peerlinktest.NewUDPProxy(t, pc.LocalAddr().String())
-		l := peerlinktest.Liveness(t)
-		b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: l})
-		a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", px.Addr()), Liveness: l})
-		return peerlinktest.Pair{
-			A: a, B: b, AName: "a", BName: "b",
-			DeadAfter: a.DeadAfter(),
-			BlackHole: px.BlackHole, Cut: px.Cut, Throttle: px.Throttle,
-		}
-	})
-}
-
-// TestConformanceReverse: A listens and opens its sessions on the
-// connection B dialled (Config.Connect).
-func TestConformanceReverse(t *testing.T) {
-	t.Parallel() // waits on timers and peers, not the CPU: overlaps the others
-	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
-		pc := listenUDP(t)
-		px := peerlinktest.NewUDPProxy(t, pc.LocalAddr().String())
-		l := peerlinktest.Liveness(t)
-		a := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("a"), Liveness: l})
-		b := mustNew(t, quiclink.Config{Dial: dialer("b", "a", px.Addr()), Connect: []string{"a"}, Liveness: l})
-		return peerlinktest.Pair{
-			A: a, B: b, AName: "a", BName: "b", Reverse: true,
-			DeadAfter: a.DeadAfter(),
-			BlackHole: px.BlackHole, Cut: px.Cut, Throttle: px.Throttle,
-		}
-	})
-}
-
 // TestMigration: the dialer's address changes (the proxy rebinds) three
 // times while a session moves 8 MiB each way, each once the echo moved
 // another quarter: the session goes on intact and the listener sees the

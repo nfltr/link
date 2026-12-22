@@ -238,7 +238,8 @@ type memNet struct {
 	late  time.Duration
 	mu    sync.Mutex
 	down  bool
-	muted memAddr // packets from it are dropped on arrival (sent before the mute too)
+	gone  map[string]bool // addresses cut off for good: packets from and to them are dropped
+	muted memAddr         // packets from it are dropped on arrival (sent before the mute too)
 	inbox map[string]chan memPacket
 }
 
@@ -255,6 +256,23 @@ func (a memAddr) String() string  { return string(a) }
 func (n *memNet) setDown(v bool) {
 	n.mu.Lock()
 	n.down = v
+	n.mu.Unlock()
+}
+
+// cut drops every packet from and to c's address from now on.
+func (n *memNet) cut(c *memPC) {
+	n.mu.Lock()
+	if n.gone == nil {
+		n.gone = map[string]bool{}
+	}
+	n.gone[c.udp.String()] = true
+	n.mu.Unlock()
+}
+
+// setRate makes each sender's link carry bps bytes per second from now on.
+func (n *memNet) setRate(bps float64) {
+	n.mu.Lock()
+	n.rate = bps
 	n.mu.Unlock()
 }
 
@@ -324,7 +342,8 @@ func (c *memPC) WriteTo(b []byte, to net.Addr) (int, error) {
 	default:
 	}
 	c.n.mu.Lock()
-	down, ch := c.n.down, c.n.inbox[to.String()]
+	down, ch, rate := c.n.down, c.n.inbox[to.String()], c.n.rate
+	down = down || c.n.gone[to.String()] || c.n.gone[c.udp.String()]
 	c.n.mu.Unlock()
 	if down || ch == nil {
 		return len(b), nil
@@ -335,11 +354,11 @@ func (c *memPC) WriteTo(b []byte, to net.Addr) (int, error) {
 	}
 	c.mu.Lock()
 	now := time.Now()
-	if c.n.rate > 0 {
+	if rate > 0 {
 		if c.free.Before(now) {
 			c.free = now
 		}
-		c.free = c.free.Add(time.Duration(float64(len(b)) / c.n.rate * float64(time.Second)))
+		c.free = c.free.Add(time.Duration(float64(len(b)) / rate * float64(time.Second)))
 		d += c.free.Sub(now)
 	}
 	c.sent++

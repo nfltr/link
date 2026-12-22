@@ -78,13 +78,14 @@ it in full. In short:
 
 ```go
 func TestConformance(t *testing.T) {
-	t.Parallel() // waits on timers and peers, not the CPU: overlaps the others
+	t.Parallel()
+
 	peerlinktest.Run(t, func(t *testing.T) peerlinktest.Pair {
-		pc := listenUDP(t)
-		px := peerlinktest.NewUDPProxy(t, pc.LocalAddr().String())
-		l := peerlinktest.Liveness(t)
-		b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Liveness: l})
-		a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", px.Addr()), Liveness: l})
+		var px *peerlinktest.Proxy
+		a, b := nodes(t, peerlinktest.Liveness(t), func(ln net.Listener) string {
+			px = peerlinktest.NewProxy(t, ln.Addr().String())
+			return px.Addr()
+		}, nil)
 		return peerlinktest.Pair{
 			A: a, B: b, AName: "a", BName: "b",
 			DeadAfter: a.DeadAfter(),
@@ -94,8 +95,13 @@ func TestConformance(t *testing.T) {
 }
 ```
 
-That is quiclink's (`peerlink/quiclink/quiclink_test.go`); `mustNew` is
-its `New` failing the test on an error. Your implementation needs only to
+That is peerlink's own Node over TCP (`peerlink/node_test.go`); `nodes`
+makes a listening Node b and a Node a that dials it at the address the
+function returns for b's listener. quiclink's run
+(`peerlink/quiclink/conformance_test.go`) is
+`peerlinktest.RunIn(t, caseInBubble, newPair)` with Links on an in-memory
+network: each case runs in a `testing/synctest` bubble, on its clock, so a
+loaded host cannot fail a case on a time limit. Your implementation needs only to
 accept a custom dialer: the suite's
 `Proxy` relays TCP and black-holes (nothing crosses, nothing closes),
 resets, or throttles the path; `UDPProxy` does the same for UDP (a cut
@@ -110,7 +116,8 @@ transport. Cases: `Echo`, `Header`, `HalfCloseOpenerFirst`,
 `HalfCloseAccepterFirst`, `Large` (64 MiB each way, checksummed),
 `Concurrent` (32 sessions), `StuckReader` (8 sessions beside a stuck one),
 `Fairness` (8 sessions on a 4 MiB/s path), `DeadPeer`, `Cut`, `Reset`,
-`DrainAccepter`, `DrainOpener`, `DrainDeadline`, `Reconnect` (opens work
+`DrainAccepter`, `DrainOpener`, `DrainDeadlineOpener`,
+`DrainDeadlineAccepter`, `Reconnect` (opens work
 again within the bound after a cut, the opener retrying), `Unreachable`
 (reverse only: `Open` toward a peer with no connection waits until its
 context ends, then `ErrPeerUnreachable`).

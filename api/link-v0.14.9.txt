@@ -4,3 +4,4 @@ Incompatible changes:
 - ./peerlink.ChainSession.Answers: removed
 Compatible changes:
 - package github.com/nfltr/link/simnet: added
+- ./peerlink/peerlinktest.RunIn: added
