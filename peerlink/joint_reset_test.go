@@ -139,6 +139,10 @@ func newResetPath(t *testing.T, cCfg link.Config, wrap func(endLeg) net.Conn) *r
 	if err := c.Answered(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	// Join answers C before it starts its two directions: a reset that
+	// reached it in between would go on only after the bytes (a reset
+	// before a join began is not these tests').
+	synctest.Wait()
 	return &resetPath{a: a, c: c, stop: func() {
 		_ = a.Close()
 		_ = c.Close()
