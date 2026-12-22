@@ -223,7 +223,7 @@ mutant resume-nxt-not-set TraceDirectPath.tla:Resume
 dir pathswitch
 run ^(TestResumeResendsFromItsCount)$
 file conn.go
-old \t\tc.nxt = f.n\n
+old \tc.nxt = n\n
 new 
 
 mutant recv-count-dropped TraceDirectPath.tla:Recv
@@ -1007,8 +1007,29 @@ mutant dp-refuse-resets TraceDirectPath.tla:TakeAbort
 dir pathswitch
 run ^TestRefusedOpenEndsAtTheFirstStream$
 file conn.go
-old \t_, _ = o.s.Write([]byte{fAbort})\n\t_ = o.s.CloseWrite()\n
-new \t_, _ = o.s.Write([]byte{fAbort})\n\t_ = o.s.Reset()\n
+old \t_, _ = o.s.Write(appendCount(nil, fAbort, o.rcvd))\n\t_ = o.s.CloseWrite()\n
+new \t_, _ = o.s.Write(appendCount(nil, fAbort, o.rcvd))\n\t_ = o.s.Reset()\n
+
+mutant reset-drops-prefix TraceDirectPath.tla:SendAbort
+dir pathswitch
+run ^(TestResetDeliversThePrefixDirect|TestResetDeliversThePrefixAcrossASwitch|TestResetDeliversThePrefixUnderLoss)$
+file conn.go
+old \tif c.nxt < c.hi {\n\t\treturn c.data(ps, b), true\n\t}\n
+new 
+
+mutant abort-sends-before-resume TraceDirectPath.tla:Resume
+dir pathswitch
+run ^(TestResetDeliversThePrefixAcrossASwitch|TestResetDeliversThePrefixUnderLoss)$
+file conn.go
+old \tc.sWait = true // an aborting end too
+new \tc.sWait = c.ab == abNone // an aborting end too
+
+mutant abort-count-unchecked TraceDirectPath.tla:TakeAbort
+dir pathswitch
+run ^TestResetCountChecked$
+file conn.go
+old \t\tif f.n != c.rcvd && !(c.rEnd && f.n == c.rcvd+1) {
+new \t\tif false {
 
 mutant eal-sfin-sends-no-fin TraceEndAckLeg.tla:SFin
 dir peerlink/quiclink

@@ -331,7 +331,7 @@ func TestStaleEpochRefused(t *testing.T) {
 	h.directUp()
 	h.move("direct")
 	cl, sv := memPair()
-	go func() { _, _ = cl.Write(appendOpen(nil, 1, 0, false, token(1))) }()
+	go func() { _, _ = cl.Write(appendOpen(nil, 1, 0, token(1))) }()
 	o, err := ReadOpen(sv)
 	if err != nil {
 		t.Fatal(err)

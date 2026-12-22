@@ -29,9 +29,10 @@ import (
 //	Recv      by, e, per byte delivered; RecvEnd: the END
 //	Ack       by, e, n: the count sent
 //	Open      e, x: the path: the client opened stream e (Move)
-//	Attach    e, n: the client's count in the OPEN, x: "abort" if the OPEN carried the reset
+//	Attach    e, n: the client's count in the OPEN (x: "refused" by a harness that lost the session)
 //	Abort     by: the end resetting the session
-//	TakeAbort by, e: the end taking the peer's ABORT
+//	SendAbort by, e, n: its ABORT after its bytes; n: their count
+//	TakeAbort by, e, n: the end taking the peer's ABORT; n: the bytes it holds
 //
 // The test's paths write the network's steps (traceEnv): Offer (x: the
 // holder), Verify, Refuse, Die (x: the path), Revive.

@@ -8,6 +8,7 @@
 {"ev":"Ack","by":"client","e":1,"n":2,"x":""}
 {"ev":"TakeAck","by":"server","e":1,"n":2,"x":""}
 {"ev":"Abort","by":"server","e":0,"n":0,"x":""}
-{"ev":"TakeAbort","by":"client","e":1,"n":0,"x":""}
+{"ev":"SendAbort","by":"server","e":1,"n":2,"x":""}
+{"ev":"TakeAbort","by":"client","e":1,"n":2,"x":""}
 {"ev":"Read","by":"client","e":0,"n":0,"x":""}
 {"ev":"Read","by":"client","e":0,"n":0,"x":""}

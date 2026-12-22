@@ -5,7 +5,8 @@
 (* and R on "a2c"; the decider is the client. A line of the other          *)
 (* direction's end leaves the state as it is. Accepted when TLC reaches    *)
 (* the trace's end (TraceUnfinished violated) with every invariant held; a *)
-(* line that maps to no action fails.                                      *)
+(* line that maps to no action fails. A reset is counted: S's SendAbort   *)
+(* carries its count (hi), R's TakeAbort the bytes it holds (rcvd).        *)
 EXTENDS TraceLog, DirectPath, FiniteSets, TLC
 
 CONSTANT Dir
@@ -54,22 +55,24 @@ Step ==
       [] E.ev = "ReCheck" -> ReCheck
       [] E.ev = "Expire" -> Expire
       \* the server lost the session (a restarted process, an acceptor that
-      \* knows it no more: pathswitch.Refuse answers its OPENs): its end's
-      \* reset, as AbortBy, whose ABORT dies with its stream
-      [] E.ev = "Lost" -> AbortBy(IF Dir = "c2a" THEN "R" ELSE "S")
+      \* knows it no more: pathswitch.Refuse answers its OPENs): Lose
+      [] E.ev = "Lost" -> Lose(IF Dir = "c2a" THEN "R" ELSE "S")
       [] E.ev = "Open" -> (Fallback(E.x) \/ Move(E.x)) /\ Len(st') = E.e
       [] E.ev = "Abort" -> AbortBy(IF E.by = SEnd THEN "S" ELSE "R") \/ (E.by = REnd /\ RCloseReset)
       [] E.ev = "Write" -> IF E.by = SEnd THEN Write ELSE Skip
       [] E.ev = "Send" -> IF E.by = SEnd THEN Send /\ sEp = E.e /\ nxt < Total ELSE Skip
       [] E.ev = "SendEnd" -> IF E.by = SEnd THEN Send /\ sEp = E.e /\ nxt = Total ELSE Skip
+      \* an end that reset the session sent its bytes: its ABORT, counting
+      \* them (R's: AbortBy put it on its stream already)
+      [] E.ev = "SendAbort" -> IF E.by = SEnd THEN SSendAbort /\ sEp = E.e /\ hi = E.n ELSE Skip
       [] E.ev = "TakeAck" -> IF E.by = SEnd THEN TakeAck /\ sEp = E.e /\ Head(k[sEp]).n = E.n ELSE Skip
       [] E.ev = "Resume" -> IF Dir = "c2a" THEN Resume /\ sEp' = E.e /\ nxt' = E.n ELSE Skip
       [] E.ev = "Recv" -> IF E.by = REnd THEN Recv /\ rEp = E.e /\ Head1(d[rEp]).t = "data" ELSE Skip
       [] E.ev = "RecvEnd" -> IF E.by = REnd THEN Recv /\ rEp = E.e /\ Head1(d[rEp]).t = "end" ELSE Skip
       [] E.ev = "Ack" -> IF E.by = REnd THEN Ack /\ rEp = E.e /\ rAck' = E.n ELSE Skip
       \* the server took the client's OPEN on e: R's TakeOpen on c2a; on
-      \* a2c S's RESUME (the client's count in the OPEN), or its ABORT's
-      \* answer; an OPEN carrying the reset is S's TakeAbort (next line)
+      \* a2c S's RESUME (the client's count in the OPEN), or, refused by a
+      \* server that lost the session, its ABORT (SRefuse)
       \* an end's FIN after its clean end; the client's of the server's
       [] E.ev = "Fin" ->
             IF (E.by = SEnd) THEN SFin /\ sEp = E.e ELSE RFin /\ rEp = E.e
@@ -80,11 +83,11 @@ Step ==
             IF Dir = "c2a" THEN RLeftAnswer /\ rEp' = E.e ELSE SLeftAnswer /\ sEp' = E.e
       [] E.ev = "Attach" /\ E.x # "left" ->
             IF Dir = "c2a" THEN TakeOpen /\ rEp' = E.e
-            ELSE IF E.x = "abort" THEN Skip
-            ELSE ((Resume /\ nxt' = E.n) \/ SAnswerAbort) /\ sEp' = E.e
+            ELSE IF E.x = "refused" THEN SRefuse /\ sEp' = E.e
+            ELSE Resume /\ nxt' = E.n /\ sEp' = E.e
       [] E.ev = "TakeAbort" ->
             IF E.by = SEnd THEN STakeAbort /\ sEp' = E.e
-            ELSE Recv /\ rEp = E.e /\ Head1(d[rEp]).t = "abort"
+            ELSE Recv /\ rEp = E.e /\ Head1(d[rEp]).t = "abort" /\ rcvd = E.n
       \* R's application read a byte (Read), the END (ReadEOF);
       \* closed its end (Close, CloseRead)
       [] E.ev = "Read" -> IF E.by = REnd THEN AppRead ELSE Skip
@@ -118,6 +121,7 @@ PostStep ==
       [] E.ev = "ReadEOF" -> IF E.by = REnd THEN AppEOF ELSE Skip
       [] E.ev = "CloseRead" -> IF E.by = REnd THEN RClose ELSE Skip
       [] E.ev = "TakeAbort" -> E.by = REnd /\ "R" \notin saw /\ Skip
+      [] E.ev = "SendAbort" -> (E.by # SEnd \/ E.n = hi) /\ Skip
       [] E.ev = "Close" -> Skip /\ CloseTells
       [] OTHER -> Print(<<"after the reset", E>>, FALSE)
 

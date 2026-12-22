@@ -101,7 +101,10 @@ func wantSent(t *testing.T, action string, got []string, want ...string) {
 }
 
 // TraceDirectPath.tla:Abort — a second Abort of a session this end
-// already reset sends nothing more: one ABORT (mutant abort-reabort).
+// already reset sends nothing more: one ABORT; nor does an Abort after
+// the peer's ABORT was taken, its answer still being written: the
+// session stays the peer's reset, never this end's too, which would send
+// its bytes and a second ABORT (mutant abort-reabort).
 func TestAbortOnce(t *testing.T) {
 	t.Parallel()
 
@@ -111,6 +114,18 @@ func TestAbortOnce(t *testing.T) {
 		s := Server(p.local, "relay", rawCfg())
 		s.Abort()
 		s.Abort()
+		synctest.Wait()
+		wantSent(t, "TraceDirectPath.tla:Abort", p.sent(), "X")
+	})
+	synctest.Test(t, func(t *testing.T) {
+		p := rawPair(t)
+		defer p.end()
+		s := Server(p.local, "relay", rawCfg())
+		p.local.w.set(func(p *pipe) { p.held = true })
+		p.send(appendCount(nil, fAbort, 0))
+		synctest.Wait() // the answer's Write waits
+		s.Abort()
+		p.local.w.set(func(p *pipe) { p.held = false })
 		synctest.Wait()
 		wantSent(t, "TraceDirectPath.tla:Abort", p.sent(), "X")
 	})

@@ -86,14 +86,15 @@ type Conn struct {
 }
 
 type pstream struct {
-	s     Stream
-	r     *bufio.Reader
-	epoch uint64
-	path  string
-	ctrl  [][]byte // frames this stream sends first: OPEN, RESUME, ABORT
-	dead  bool     // its frames are ignored from now on (spec Kill)
-	ended bool     // released (streamEnded ran)
-	fin   bool     // the peer ended it with FIN after its clean end (the client's: it sends its own after)
+	s      Stream
+	r      *bufio.Reader
+	epoch  uint64
+	path   string
+	ctrl   [][]byte // frames this stream sends first: OPEN, RESUME, ABORT
+	abSent bool     // this end's ABORT went on it, after its bytes (spec SSendAbort)
+	dead   bool     // its frames are ignored from now on (spec Kill)
+	ended  bool     // released (streamEnded ran)
+	fin    bool     // the peer ended it with FIN after its clean end (the client's: it sends its own after)
 }
 
 // Client starts the dialling end of a session on its first stream
@@ -417,7 +418,7 @@ func (c *Conn) Close() (err error) {
 		c.endClean()
 	default:
 		c.abort(ErrReset)
-		c.waitFor(c.cfg.Linger, func() bool { return c.cur.ended || len(c.cur.ctrl) == 0 })
+		c.waitFor(c.cfg.Linger, func() bool { return c.cur.ended || c.cur.abSent && len(c.cur.ctrl) == 0 })
 		c.shutdown(false)
 	}
 	return nil
@@ -490,10 +491,15 @@ func (c *Conn) waitFor(d time.Duration, ok func() bool) {
 	}
 }
 
-// Abort resets the session (spec AbortBy): Read and Write fail with
-// ErrReset at both ends (Read once it returned the bytes taken). This end
-// keeps answering every stream the session opens with ABORT until the
-// peer answered its ABORT or Config.Detach passed. A session clean at this
+// Abort resets the session (spec AbortBy): Write fails with ErrReset at
+// both ends, this end's Read at once (once it returned the bytes taken)
+// and the peer's once it returned every byte written here before Abort:
+// this end still sends them, resent from the peer's count across any
+// switch, then ABORT with their count (spec SSendAbort, ResetCounted;
+// link's counted reset, WIRE.md section 5), so the peer reads them all,
+// then ErrReset, never io.EOF. This end keeps answering every stream the
+// session opens with the rest of its bytes and ABORT until the peer
+// answered its ABORT or Config.Detach passed. A session clean at this
 // end (both directions ended and acknowledged) is not reset: Abort ends
 // it as Close does (spec AbortBy: no reset once Clean; a stop right after
 // a clean Close, relay PIPEMATRIX defect 1, TestAbortAfterCleanKeepsTheTail).
@@ -523,9 +529,6 @@ func (c *Conn) abort(err error) {
 	c.ab = abLocal
 	c.fail(err)
 	c.trace("Abort", c.end(c.client), 0, 0, why)
-	if !c.cur.dead {
-		c.cur.ctrl = append(c.cur.ctrl, []byte{fAbort})
-	}
 	time.AfterFunc(c.cfg.Detach, func() { c.mu.Lock(); c.shutdown(false); c.mu.Unlock() })
 	c.cond.Broadcast()
 }
@@ -616,12 +619,10 @@ func (c *Conn) Move(s Stream, path string, token func(epoch uint64) []byte) (uin
 	}
 	ps := &pstream{s: s, r: bufio.NewReaderSize(s, 32<<10), epoch: e, path: path}
 	n := c.opened()
-	ps.ctrl = [][]byte{appendOpen(nil, e, n, c.ab == abLocal, tok)}
+	ps.ctrl = [][]byte{appendOpen(nil, e, n, tok)}
 	c.ep = e
-	if c.ab == abNone {
-		c.rAck = n
-		c.sWait = true
-	}
+	c.rAck = n
+	c.sWait = true // an aborting end too: the rest of its bytes go from the RESUME
 	if !c.cur.ended {
 		c.old = append(c.old, c.cur)
 	}
@@ -637,7 +638,6 @@ func (c *Conn) Move(s Stream, path string, token func(epoch uint64) []byte) (uin
 type Open struct {
 	Epoch uint64 // the epoch Move opened the stream with (Attach refuses one not newer: ErrStaleEpoch)
 	Token []byte // the Move's token(Epoch), for the caller to find and check its session
-	Abort bool   // the client reset the session
 	rcvd  uint64
 	s     Stream
 	r     *bufio.Reader
@@ -655,16 +655,17 @@ func ReadOpen(s Stream) (Open, error) {
 	if f.t != fOpen {
 		return Open{}, fmt.Errorf("%w: a stream starting with %q", ErrProtocol, f.t)
 	}
-	return Open{Epoch: f.epoch, Token: f.token, Abort: f.abort, rcvd: f.n, s: s, r: r}, nil
+	return Open{Epoch: f.epoch, Token: f.token, rcvd: f.n, s: s, r: r}, nil
 }
 
-// Refuse answers an OPEN for no session the caller knows with ABORT: the
-// client's session is reset (its peer lost it) and an aborting client
-// stops lingering. The ABORT goes with the stream's FIN, not a Reset,
-// which loses what is in flight: the client, seeing only a dead stream,
-// would open another (TestRefusedOpenEndsAtTheFirstStream).
+// Refuse answers an OPEN for no session the caller knows with ABORT,
+// counting what the client holds (the OPEN's count: the rest went with
+// the session): the client's session is reset (its peer lost it) and an
+// aborting client stops lingering. The ABORT goes with the stream's FIN,
+// not a Reset, which loses what is in flight: the client, seeing only a
+// dead stream, would open another (TestRefusedOpenEndsAtTheFirstStream).
 func Refuse(o Open) {
-	_, _ = o.s.Write([]byte{fAbort})
+	_, _ = o.s.Write(appendCount(nil, fAbort, o.rcvd))
 	_ = o.s.CloseWrite()
 }
 
@@ -682,7 +683,7 @@ func (c *Conn) Attach(o Open, path string) error {
 	if o.Epoch <= c.ep {
 		return ErrStaleEpoch
 	}
-	if c.left() && !o.Abort {
+	if c.left() {
 		// this end left after its clean end: its count and FIN, so that a
 		// client whose stream died before them ends cleanly too (spec
 		// RLeftAnswer, SLeftAnswer; guard TestCloseLeftAnswersAReattach)
@@ -695,7 +696,7 @@ func (c *Conn) Attach(o Open, path string) error {
 		Refuse(o)
 		return c.err
 	}
-	if c.ab == abNone && !o.Abort && (o.rcvd < c.acked || o.rcvd > c.sendable()) {
+	if o.rcvd < c.acked || o.rcvd > c.sendable() {
 		c.abort(fmt.Errorf("%w: OPEN resumes at %d, outside [%d, %d]", ErrProtocol, o.rcvd, c.acked, c.sendable()))
 		Refuse(o)
 		return c.err
@@ -707,22 +708,13 @@ func (c *Conn) Attach(o Open, path string) error {
 	c.release(c.cur)
 	c.cur = ps
 	c.stopDetach()
-	ab := 0
-	if o.Abort {
-		ab = 1
-	}
-	c.trace("Attach", "server", o.Epoch, o.rcvd, strAb(ab))
-	switch {
-	case o.Abort:
-		c.takeAbort(ps)
-	case c.ab == abLocal:
-		ps.ctrl = [][]byte{{fAbort}}
-	default:
-		c.rAck = c.opened()
-		ps.ctrl = [][]byte{appendCount(nil, fResume, c.rAck)}
-		c.nxt = o.rcvd
-		c.free(o.rcvd)
-	}
+	c.trace("Attach", "server", o.Epoch, o.rcvd, "")
+	// an aborting end too: its count, then the rest of its bytes from the
+	// client's and its ABORT (spec RAnswer, SSendAbort)
+	c.rAck = c.opened()
+	ps.ctrl = [][]byte{appendCount(nil, fResume, c.rAck)}
+	c.nxt = o.rcvd
+	c.free(o.rcvd)
 	c.run(ps)
 	c.cond.Broadcast()
 	return nil
@@ -739,13 +731,6 @@ func answerLeft(o Open, resume []byte, d time.Duration) {
 		_, _ = io.Copy(io.Discard, o.r)
 	}
 	_ = o.s.Reset()
-}
-
-func strAb(ab int) string {
-	if ab == 1 {
-		return "abort"
-	}
-	return ""
 }
 
 // free drops the positions below n from the send buffer (spec: acked).
@@ -879,8 +864,14 @@ func (c *Conn) readLoop(ps *pstream) {
 // Resume, STakeAbort).
 func (c *Conn) take(ps *pstream, f frame) error {
 	if c.ab == abLocal {
-		if f.t == fAbort { // the peer has the reset
+		switch f.t {
+		case fAbort: // the peer has the reset
 			c.shutdown(false)
+		case fResume: // where the rest of this end's bytes go from
+			if err := c.resume(f.n); err != nil {
+				return err
+			}
+			c.cond.Broadcast()
 		}
 		return nil
 	}
@@ -920,19 +911,16 @@ func (c *Conn) take(ps *pstream, f frame) error {
 			c.growOnAck(time.Now(), c.grow.waiting > 0)
 		}
 	case fResume:
-		if !c.client || !c.sWait || f.n < c.acked || f.n > c.sendable() {
-			return fmt.Errorf("%w: RESUME(%d) outside [%d, %d]", ErrProtocol, f.n, c.acked, c.sendable())
+		if err := c.resume(f.n); err != nil {
+			return err
 		}
-		c.trace("Resume", "client", ps.epoch, f.n, "")
-		c.nxt = f.n
-		c.free(f.n)
-		c.grow.path() // a new path's round trip: the window kept, its timing anew
-		c.sWait = false
-		for _, old := range c.old { // both RESUMEs are in: the old streams go
-			c.release(old)
-		}
-		c.old = nil
 	case fAbort:
+		// counted: every byte the peer wrote before its reset is here (an
+		// END taken too: a refusal counts the OPEN's position). Any other
+		// count lost or invented bytes (spec ResetCounted).
+		if f.n != c.rcvd && !(c.rEnd && f.n == c.rcvd+1) {
+			return fmt.Errorf("%w: ABORT(%d) after %d bytes", ErrProtocol, f.n, c.rcvd)
+		}
 		c.takeAbort(ps)
 	default:
 		return fmt.Errorf("%w: %q on an open stream", ErrProtocol, f.t)
@@ -941,13 +929,31 @@ func (c *Conn) take(ps *pstream, f frame) error {
 	return nil
 }
 
+// resume takes the server's RESUME(n) on the stream the client opened
+// (spec Resume): it sends from n and frees what is below.
+func (c *Conn) resume(n uint64) error {
+	if !c.client || !c.sWait || n < c.acked || n > c.sendable() {
+		return fmt.Errorf("%w: RESUME(%d) outside [%d, %d]", ErrProtocol, n, c.acked, c.sendable())
+	}
+	c.trace("Resume", "client", c.cur.epoch, n, "")
+	c.nxt = n
+	c.free(n)
+	c.grow.path() // a new path's round trip: the window kept, its timing anew
+	c.sWait = false
+	for _, old := range c.old { // both RESUMEs are in: the old streams go
+		c.release(old)
+	}
+	c.old = nil
+	return nil
+}
+
 // takeAbort: the peer reset the session. This end answers ABORT (the
 // aborter stops lingering) and releases the session once it went out.
 func (c *Conn) takeAbort(ps *pstream) {
 	c.ab = abPeer
 	c.fail(ErrReset)
-	c.trace("TakeAbort", c.end(c.client), ps.epoch, 0, "")
-	ps.ctrl = append(ps.ctrl, []byte{fAbort})
+	c.trace("TakeAbort", c.end(c.client), ps.epoch, c.rcvd, "")
+	ps.ctrl = append(ps.ctrl, appendCount(nil, fAbort, c.hi)) // the answer: the aborter only stops lingering
 }
 
 func (c *Conn) ackDue() bool {
@@ -1007,10 +1013,8 @@ func (c *Conn) next(ps *pstream, wbuf []byte) ([]byte, bool) {
 		if ps != c.cur {
 			return nil, false
 		}
-		if c.ab == abNone {
-			if f, ok := c.frame(ps, wbuf[:0]); ok {
-				return f, true
-			}
+		if f, ok := c.frame(ps, wbuf[:0]); ok {
+			return f, true
 		}
 		c.cond.Wait()
 	}
@@ -1032,7 +1036,7 @@ var batches = sync.Pool{New: func() any { b := make([]byte, 0, writeBatch+maxFra
 // what it may in one Write"; guard TestWriterBatchesFrames).
 func (c *Conn) more(ps *pstream, b []byte) []byte {
 	lim := int(min(writeBatch, c.w/4)) // #nosec G115 -- at most writeBatch
-	for len(b) < lim && ps == c.cur && !ps.ended && !ps.dead && len(ps.ctrl) == 0 && !c.gone && c.ab == abNone {
+	for len(b) < lim && ps == c.cur && !ps.ended && !ps.dead && len(ps.ctrl) == 0 && !c.gone && c.ab != abPeer {
 		f, ok := c.frame(ps, b)
 		if !ok {
 			break
@@ -1049,6 +1053,9 @@ func (c *Conn) more(ps *pstream, b []byte) []byte {
 // WaitAcked of its own END returns, and waits for Done before it drops the
 // stream (relay's direct conn).
 func (c *Conn) frame(ps *pstream, b []byte) ([]byte, bool) {
+	if c.ab == abLocal {
+		return c.abortFrame(ps, b)
+	}
 	if !c.sWait && c.closed && c.nxt == c.hi {
 		c.nxt++
 		c.trace("SendEnd", c.end(c.client), ps.epoch, 0, "")
@@ -1067,13 +1074,34 @@ func (c *Conn) frame(ps *pstream, b []byte) ([]byte, bool) {
 		c.trace("SendEnd", c.end(c.client), ps.epoch, 0, "")
 		return appendCount(b, fEnd, c.hi), true
 	}
+	return c.data(ps, b), true
+}
+
+// abortFrame appends to b what an end that reset the session sends on ps
+// now, if anything (spec Send, SSendAbort): the bytes written before its
+// reset (never the END), then once ABORT counting them. Mutant
+// reset-drops-prefix sends the ABORT at once.
+func (c *Conn) abortFrame(ps *pstream, b []byte) ([]byte, bool) {
+	if c.sWait || ps.abSent {
+		return b, false
+	}
+	if c.nxt < c.hi {
+		return c.data(ps, b), true
+	}
+	ps.abSent = true
+	c.trace("SendAbort", c.end(c.client), ps.epoch, c.hi, "")
+	return appendCount(b, fAbort, c.hi), true
+}
+
+// data appends to b a DATA frame of the bytes from nxt (spec Send).
+func (c *Conn) data(ps *pstream, b []byte) []byte {
 	k := min(c.hi-c.nxt, dataMax())
 	off := c.nxt - c.acked
 	p1, p2 := c.buf.peek(int(off), int(k)) // #nosec G115 -- off+k <= hi-acked <= W, an int
 	b = append(appendData(b, p1, len(p1)+len(p2)), p2...)
 	c.nxt += k
 	c.traceN("Send", c.end(c.client), ps.epoch, k)
-	return b, true
+	return b
 }
 
 func (c *Conn) writeLoop(ps *pstream) {

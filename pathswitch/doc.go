@@ -25,8 +25,15 @@
 // Config.Window of them, and resends from the RESUME's count on the new
 // stream; the client resets the streams it left once both counts are in.
 // A direction's end is END after its last byte, kept and resent like a
-// byte; ABORT is the session's reset, which the aborter sends again on
-// every stream the session opens until the peer answered it. A clean end
+// byte; ABORT(n) is the session's reset, counted as link's (WIRE.md
+// section 5 there): the aborter writes no more, sends every byte written
+// before it (resent from a RESUME like any), then ABORT with their count,
+// so the peer reads them all, then the reset; it sends the rest and ABORT
+// again on every stream the session opens until the peer answered it.
+// The end semantics, as relayed sessions':
+// every byte accepted before a non-abort close reaches the peer before
+// the peer sees the end; a reset comes only from a flagged abort or a
+// failure; both ends terminate. A clean end
 // (Close at both ends) ends the current stream with FIN at each end: the
 // server's once it has everything, the client's only after the server's,
 // since the client alone can open another stream for it (a server that

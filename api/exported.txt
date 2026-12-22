@@ -861,7 +861,6 @@ func (c *Conn) Written() uint64
 type Open struct {
 	Epoch uint64
 	Token []byte
-	Abort bool
 	// contains filtered or unexported fields
 }
 
