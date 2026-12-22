@@ -30,6 +30,7 @@ type pipe struct {
 	allow   int
 	cutting bool // the reader takes cut bytes more, then the pipe breaks (FuzzPathswitch: a path cut mid-stream)
 	cut     int
+	held    bool // a write waits until it is let go: the writer blocked on a full transport
 }
 
 func newPipe() *pipe { p := &pipe{}; p.cond = sync.NewCond(&p.mu); return p }
@@ -82,6 +83,9 @@ func (p *pipe) read(b []byte) (int, error) {
 func (p *pipe) write(b []byte) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	for p.held && !p.broken {
+		p.cond.Wait()
+	}
 	if p.broken || p.fin {
 		return 0, errKilled
 	}

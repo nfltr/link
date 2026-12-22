@@ -5,4 +5,6 @@
 {"ev":"Die","by":"","e":0,"n":0,"x":"relay"}
 {"ev":"Open","by":"client","e":2,"n":0,"x":"direct"}
 {"ev":"Attach","by":"server","e":2,"n":0,"x":""}
+{"ev":"Resume","by":"client","e":2,"n":0,"x":""}
+{"ev":"SendAbort","by":"server","e":2,"n":0,"x":""}
 {"ev":"TakeAbort","by":"client","e":2,"n":0,"x":""}

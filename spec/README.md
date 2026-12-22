@@ -3354,10 +3354,11 @@ client-to-agent direction, R on the other.
 | variable | meaning |
 |---|---|
 | `st[e]` | epoch `e`'s stream: its path (`relay`, `direct`), its holder (`peer`, or `rogue`: whoever the relay pointed at), `dead` |
-| `d[e]`, `k[e]` | frames on stream `e`, S to R (`open`, `data`, `end`, `abort`) and R to S (`resume(n)`, `ack(n)`, `abort`) |
+| `d[e]`, `k[e]` | frames on stream `e`, S to R (`open`, `data`, `end`, `abort(n)`) and R to S (`resume(n)`, `ack(n)`, `abort`) |
 | `sEp`, `sWait`, `hi`, `nxt`, `acked` | S's stream; S opened it and waits for R's RESUME; bytes the application handed it; the next it sends; every byte below `acked` freed |
 | `rEp`, `rcvd`, `rEnds`, `rAck`, `out` | R's stream (the only one it reads); bytes delivered; ENDs taken; the count last told S; the bytes delivered |
 | `ab`, `sGone`, `rGone` | who reset the session (`none`, `S`, `R`); each end knows the reset |
+| `lost`, `sAbOn`, `rAbAt` | the end that lost the session (`Lose`: its process restarted); the stream S last sent its ABORT on; the count of the ABORT R took |
 | `relayUp`, `dir` | the relayed path is up; the direct path (`none`, `probing`, `up`, `down`) and its holder |
 
 The protocol: each attach opens a fresh stream (an epoch) on one path. R
@@ -3383,16 +3384,28 @@ organisation certificate and the session's exporter token, relay
 | `EndOnce` | R takes the END once, however often it was sent |
 | `AllDelivered` (liveness) | every byte and the END arrive and S frees them all, or the reset reached both ends (paths die at most `MaxDie` times; TLC with `-deadlock`, so a stuck state violates it) |
 | `ResetReaches` (liveness) | a reset, across any switch, reaches both ends |
+| `ResetCounted` | R takes S's ABORT only holding exactly its count (the END too if taken), and the count of S's own reset is every byte its application wrote before it: none lost, none past it |
 
 A direction's end and a session's reset (gap G1): after
 its `Total` bytes S sends `END`, which takes position `Total`: retained,
 resent from a RESUME and acknowledged like a byte (R's counts include it
 once taken). Either end may reset the session (`AbortBy`, `MaxAbort` 1)
-at any time before the direction ended cleanly: the aborter stops its
-data and keeps answering every stream the session opens with `ABORT`
-(the decider aborting opens one when its stream ended, `Lingers`) until
-the peer took it, so an ABORT sent on a stream the peer left, or lost
-with a path, is sent again on the next.
+at any time before the direction ended cleanly. The reset is counted, as
+link's (WIRE.md section 5, QUIC's RESET_STREAM_AT; 2026-12-22: the
+direct path's reset dropped the bytes not yet sent, so the same reset
+meant different things relayed and direct): the aborter writes no more,
+sends every byte written before it (`SDrain`; resent from a RESUME like
+any, across any switch), then `ABORT(hi)` (`SSendAbort`), and R takes
+an ABORT only holding exactly its count (`ResetCounted`; pathswitch:
+any other count is a protocol error). It keeps answering every stream
+the session opens (R: `RESUME` then `ABORT`, `RAnswer`; S: the rest of
+its bytes and its ABORT) (the decider aborting opens one when its stream
+ended, `Lingers`) until the peer took it, so an ABORT sent on a stream
+the peer left, or lost with a path, is sent again on the next. The end
+that is not the decider may lose the session (`Lose`: its process
+restarted; its streams end): its acceptor refuses every stream the
+session opens with an ABORT counting what the peer holds (`SRefuse`,
+pathswitch `Refuse`), the rest lost with it.
 
 The session's close (after relay's leakcheck found an
 agent's `Close` waiting out the 30 s detach bound after a relayed
@@ -3428,12 +3441,12 @@ two moves, either decider, no reset): 438,679 distinct states, depth 48
 (333,496 and 47 before the close), 3 min with the liveness
 properties, invariants only in `make spec-invariants`. `DirectPathReset.cfg`
 (2 bytes, window 2, each path dies once, one candidate, one move, a
-reset): 221,830 distinct states, depth 38, 1.5 min with the liveness
+reset): 372,626 distinct states, depth 39, 1.7 min with the liveness
 properties (`make spec`). `DirectPathWide.cfg` (`DirectPath.cfg` with two
 candidates, the rogue's then the peer's): 2,896,776 distinct states,
 depth 50, 2 min, invariants, in `make spec` only. `-coverage 1` takes every
 action on `DirectPathReset.cfg` and `DirectPath.cfg` (but `AbortBy`,
-`STakeAbort`, `SAnswerAbort` there: no reset); the three that only a
+`Lose`, `STakeAbort`, `SSendAbort`, `SRefuse` there: no reset); the three that only a
 mutant enables (`SendStale`, `RecvStale`, `SendEndEarly`) take none.
 
 The agent's proof (2026-11-13: sessions opened after their pair was direct reset at the
@@ -3475,6 +3488,7 @@ Mutants (`make spec-mutants`), each caught:
 | `total-bound` | S's Close gives up a fixed time after it began, whatever the progress: a live, slowly acknowledged tail is reset (pathswitch `Conn.Close` before: `waitHeard(Detach)` with no stall bound, every frame heard extending the silence; now `Detach` with no acknowledgement advancing, as `WaitAcked`) | `CloseKeepsLive` |
 | `handover-total-bound` | the end waiting for the decider's next stream (its own died) gives up a fixed time after, whatever the progress: a live, slow handover is reset (pathswitch's detach bound before `Conn.Progress`: the share's direct-to-relay move at 20 % relay loss, the OPEN behind the relay's backlog past 30 s) | `CloseKeepsLive` |
 | `abort-not-resent` (`DirectPathReset.cfg`) | the ABORT goes once, on the aborter's stream: lost with a path or on a stream the peer left | `ResetReaches` |
+| `reset-drops-prefix` (`DirectPathReset.cfg`) | the aborter stops its data at once and sends `ABORT(hi)`: the bytes not yet sent, or lost in flight with a path, never arrive (pathswitch before) | `ResetCounted` |
 | `close-no-wake` (`DirectPathClose.cfg`) | a Close leaves a Read waiting in it (relay `client/agent` `psConn.Close` before: until the peer's end, or 30 s) | `CloseWakes` |
 | `close-waits-gone-peer` (`DirectPathClose.cfg`) | a closed end whose peer vanished waits for it (pathswitch `Close` and `WaitAcked` before: until the detach bound, 30 s) | `CloseBounded` |
 | `reset-drops-taken` (`DirectPathClose.cfg`) | a reset drops the bytes R took but its application had not read (pathswitch `Read` before; relay PIPEMATRIX defect 1: the listener's stop after its clean Close cut the dialler's tail) | `TakenRead` |
@@ -3488,7 +3502,9 @@ delivered relayed), `WitnessEndResent` (the END sent on two streams,
 taken once), `WitnessLeftAnswer` (both ends left, the decider after an
 end that had left answered its new stream); on `DirectPathReset.cfg`: `WitnessResetAcross` (the ABORT
 sent again on a newer stream, known to both), `WitnessResetDirect` (the
-reset reached both ends on the direct path); on `DirectPathClose.cfg`:
+reset reached both ends on the direct path), `WitnessResetPrefix` (R
+took S's reset after every byte, on a stream after the first),
+`WitnessResetRacedSwitch` (the same, the ABORT sent on two streams); on `DirectPathClose.cfg`:
 `WitnessCloseWake` (R's application closed while a Read waited),
 `WitnessLingerOut` (a closed end's peer vanished, the close bound ended
 it), `WitnessResetRead` (R took the reset and its application read every
@@ -3524,7 +3540,7 @@ direction clean keeps that direction readable to its END
 (`TestResetKeepsACleanDirection`, not traced: the trace of the clean
 direction would show the reset the model excludes).
 `DirectPathClose.cfg` (2 bytes, window 2, the relay dies once, no direct
-path, a reset, a vanish): 124,504 distinct states, depth 28 (117,766 with the ACK gate), about 1 min
+path, a reset or a lost session, a vanish): 201,213 distinct states, depth 29 (124,504 before the lost session), about 1 min
 with the liveness properties; `-coverage 1` takes every action but the
 direct path's, the rebind's and the mutant-only ones.
 

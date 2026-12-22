@@ -16,9 +16,7 @@ func encodeFrame(f frame) []byte {
 	case fData:
 		return appendData(nil, f.data, len(f.data))
 	case fOpen:
-		return appendOpen(nil, f.epoch, f.n, f.abort, f.token)
-	case fAbort:
-		return []byte{fAbort}
+		return appendOpen(nil, f.epoch, f.n, f.token)
 	default:
 		return appendCount(nil, f.t, f.n)
 	}
@@ -29,12 +27,12 @@ func encodeFrame(f frame) []byte {
 // same frame.
 func FuzzReadFrame(f *testing.F) {
 	for _, fr := range []frame{{t: fData, data: []byte("x")}, {t: fData, data: make([]byte, maxFrame)},
-		{t: fAck, n: 1 << 40}, {t: fResume, n: 7}, {t: fEnd}, {t: fAbort},
-		{t: fOpen, epoch: 3, n: 9, abort: true, token: make([]byte, maxToken)}, {t: fOpen, epoch: 1}} {
+		{t: fAck, n: 1 << 40}, {t: fResume, n: 7}, {t: fEnd}, {t: fAbort, n: 300},
+		{t: fOpen, epoch: 3, n: 9, token: make([]byte, maxToken)}, {t: fOpen, epoch: 1}} {
 		f.Add(encodeFrame(fr))
 	}
 	f.Add([]byte{fData, 0x81, 0x80, 0x01})                                                // DATA over maxFrame
-	f.Add([]byte{fOpen, 1, 0, 2, 0})                                                      // an unknown flag
+	f.Add([]byte{fOpen, 1, 0, 1, 0})                                                      // a flag (none is defined)
 	f.Add([]byte{fOpen, 1, 0, 0, 0x81, 0x02})                                             // a token over maxToken
 	f.Add([]byte{fAck, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01}) // uvarint overflow
 	f.Fuzz(func(t *testing.T, b []byte) {
@@ -50,7 +48,7 @@ func FuzzReadFrame(f *testing.F) {
 			}
 			var buf2 []byte
 			again, err := readFrame(bufio.NewReader(bytes.NewReader(encodeFrame(fr))), &buf2)
-			if err != nil || again.t != fr.t || again.n != fr.n || again.epoch != fr.epoch || again.abort != fr.abort ||
+			if err != nil || again.t != fr.t || again.n != fr.n || again.epoch != fr.epoch ||
 				!bytes.Equal(again.token, fr.token) || !bytes.Equal(again.data, fr.data) {
 				t.Fatalf("round trip of %+v: %+v %v", fr, again, err)
 			}

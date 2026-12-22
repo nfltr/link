@@ -17,20 +17,18 @@ const (
 	fOpen   = 'O' // O epoch rcvd flags toklen token
 	fResume = 'R' // R n
 	fEnd    = 'E' // E n
-	fAbort  = 'X' // X
+	fAbort  = 'X' // X n: the reset, after the sender's bytes below n
 )
 
 const (
-	maxFrame  = 16 << 10 // the largest DATA payload
-	maxToken  = 256      // the largest OPEN token
-	flagAbort = 1        // OPEN: the session is reset (the client lingers)
+	maxFrame = 16 << 10 // the largest DATA payload
+	maxToken = 256      // the largest OPEN token
 )
 
 type frame struct {
 	t     byte
-	n     uint64 // ACK, RESUME, END: the count; OPEN: the client's rcvd
+	n     uint64 // ACK, RESUME, END, ABORT: the count; OPEN: the client's rcvd
 	epoch uint64 // OPEN
-	abort bool   // OPEN
 	token []byte // OPEN
 	data  []byte // DATA: valid until the next readFrame
 }
@@ -39,14 +37,10 @@ func appendCount(b []byte, t byte, n uint64) []byte {
 	return binary.AppendUvarint(append(b, t), n)
 }
 
-func appendOpen(b []byte, epoch, rcvd uint64, abort bool, token []byte) []byte {
+func appendOpen(b []byte, epoch, rcvd uint64, token []byte) []byte {
 	b = binary.AppendUvarint(append(b, fOpen), epoch)
 	b = binary.AppendUvarint(b, rcvd)
-	var fl byte
-	if abort {
-		fl = flagAbort
-	}
-	b = binary.AppendUvarint(append(b, fl), uint64(len(token)))
+	b = binary.AppendUvarint(append(b, 0), uint64(len(token))) // flags: none defined
 	return append(b, token...)
 }
 
@@ -98,11 +92,10 @@ func readFrame(r *bufio.Reader, buf *[]byte) (frame, error) {
 		if _, err := io.ReadFull(r, f.data); err != nil {
 			return f, err
 		}
-	case fAck, fResume, fEnd:
+	case fAck, fResume, fEnd, fAbort:
 		if f.n, err = uv(); err != nil {
 			return f, err
 		}
-	case fAbort:
 	case fOpen:
 		if f.epoch, err = uv(); err != nil {
 			return f, err
@@ -114,12 +107,11 @@ func readFrame(r *bufio.Reader, buf *[]byte) (frame, error) {
 		if err != nil {
 			return f, err
 		}
-		f.abort = fl&flagAbort != 0
 		tl, err := uv()
 		if err != nil {
 			return f, err
 		}
-		if tl > maxToken || fl&^flagAbort != 0 {
+		if tl > maxToken || fl != 0 {
 			return f, fmt.Errorf("%w: OPEN token %d bytes, flags %#x", ErrProtocol, tl, fl)
 		}
 		f.token = make([]byte, tl)

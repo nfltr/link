@@ -20,7 +20,6 @@ type vector struct {
 	Type    string `json:"type,omitempty"`
 	N       uint64 `json:"n,omitempty"`
 	Epoch   uint64 `json:"epoch,omitempty"`
-	Abort   bool   `json:"abort,omitempty"`
 	Token   string `json:"token,omitempty"`
 	Data    string `json:"data,omitempty"`
 	Invalid string `json:"invalid,omitempty"`
@@ -36,7 +35,7 @@ func (v vector) frame(t *testing.T) frame {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := frame{t: v.Type[0], n: v.N, epoch: v.Epoch, abort: v.Abort, token: tok, data: data}
+	f := frame{t: v.Type[0], n: v.N, epoch: v.Epoch, token: tok, data: data}
 	return f
 }
 
@@ -85,7 +84,7 @@ func TestWireVectors(t *testing.T) {
 		if r.Buffered() != 0 {
 			t.Errorf("%s: %d bytes left over", v.Name, r.Buffered())
 		}
-		if got.t != want.t || got.n != want.n || got.epoch != want.epoch || got.abort != want.abort ||
+		if got.t != want.t || got.n != want.n || got.epoch != want.epoch ||
 			!bytes.Equal(got.token, want.token) || !bytes.Equal(got.data, want.data) {
 			t.Errorf("%s: read %+v, want %+v", v.Name, got, want)
 		}

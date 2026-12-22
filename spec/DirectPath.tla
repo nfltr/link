@@ -25,11 +25,19 @@
 (* A direction's end (gap G1): after its Total bytes S   *)
 (* sends END, which takes position Total of the stream: retained, resent   *)
 (* from a RESUME and acknowledged like a byte (R's counts include it once  *)
-(* it took it). A session's reset (ABORT), by either end, at any time: the *)
-(* aborter stops its data and keeps answering every stream the session     *)
-(* opens with ABORT (the decider aborting opens one when its stream ended) *)
-(* until the peer took it; an ABORT sent on a stream the peer left, or     *)
-(* lost with a path, is sent again on the next.                            *)
+(* it took it). A session's reset (ABORT), by either end, at any time,    *)
+(* counted (link's counted reset, WIRE.md section 5; QUIC's               *)
+(* RESET_STREAM_AT): the aborter writes no more, sends every byte its      *)
+(* application wrote before the reset (resent from a RESUME as before,     *)
+(* across any switch), then ABORT(hi), its count of them; R takes the      *)
+(* ABORT only holding exactly that count (ResetCounted), so its reads      *)
+(* return every byte, then the reset, never a clean end. The aborter       *)
+(* answers every stream the session opens with RESUME, the rest of its     *)
+(* bytes and the ABORT (the decider aborting opens one when its stream     *)
+(* ended) until the peer took it; an ABORT sent on a stream the peer left, *)
+(* or lost with a path, is sent again on the next. An end that lost the    *)
+(* session (Lose: its process restarted) answers a new stream with ABORT   *)
+(* at once, counting what its peer holds: the rest is lost with it.        *)
 (*                                                                         *)
 (* The session's close: the end that is not the decider     *)
 (* (the agent), once its view of the direction is complete (S: the END     *)
@@ -125,7 +133,10 @@ CONSTANTS
               \* a Close counts the END whatever it dropped
               \* (a prototype); "ack-end-unsent": R's ACK counts an END it
               \* took on a stream it left, before S sent it again on this
-              \* one (pathswitch at: "ACK(2797), sent 2796")
+              \* one (pathswitch at: "ACK(2797), sent 2796");
+              \* "reset-drops-prefix": the aborter stops its data at once
+              \* and sends ABORT(hi) (pathswitch before: the bytes not yet
+              \* sent were lost)
 
 Paths == {"relay", "direct"}
 Max(a, b) == IF a > b THEN a ELSE b
@@ -133,7 +144,7 @@ Max(a, b) == IF a > b THEN a ELSE b
 VARIABLES
     decider, \* "S" or "R": the side that opens streams (the client)
     st,      \* st[e]: epoch e's stream: path, holder ("peer", "rogue"), dead
-    d,       \* d[e]: frames S -> R on stream e: open, data(b), end, abort
+    d,       \* d[e]: frames S -> R on stream e: open, data(b), end, abort(n)
     k,       \* k[e]: frames R -> S on stream e: resume(n), ack(n), abort
     sEp,     \* S's stream
     sWait,   \* S opened sEp and waits for R's RESUME on it (decider S)
@@ -150,6 +161,9 @@ VARIABLES
     ab,      \* who reset the session: "none", "S" or "R"
     sGone,   \* S knows the session is reset (it reset it, or took the ABORT)
     rGone,   \* R knows
+    lost,    \* the end that lost the session (Lose): "none", "S", "R"
+    sAbOn,   \* the stream S last sent its ABORT on (0: none)
+    rAbAt,   \* the count of the ABORT R took from S (-1: none)
     relayUp, \* the relayed path (the agent links, both ends) is up
     dir,     \* the direct path: [s |-> "none" | "probing" | "up" | "down", h |-> holder]
     dies,    \* dies[p]: how often p died
@@ -177,13 +191,13 @@ VARIABLES
     vanished  \* the end whose process vanished: "none", "S", "R"
 
 vars == <<decider, st, d, k, sEp, sWait, hi, nxt, acked, w, rEp, rcvd, rEnds, rAck, out, rEndHere,
-          ab, sGone, rGone, relayUp, dir, dies, punches, moves, sends, endSends, abSends,
+          ab, sGone, rGone, lost, sAbOn, rAbAt, relayUp, dir, dies, punches, moves, sends, endSends, abSends,
           sFin, rFin, sGot, rGot, sLeft, rLeft, answers, addr, rebinds, repunched, blocked, tok,
           cnet, noticed, netpunched, checked, lostDir,
           got, rBlocked, rShut, rEOF, vanished>>
 sVars == <<sEp, sWait, hi, nxt, acked, w>>
 rVars == <<rEp, rcvd, rEnds, rAck, out, rEndHere>>
-endVars == <<ab, sGone, rGone, endSends, abSends>>
+endVars == <<ab, sGone, rGone, lost, sAbOn, rAbAt, endSends, abSends>>
 netVars == <<cnet, noticed, netpunched, checked, lostDir>>
 rbVars == <<addr, rebinds, repunched, blocked, tok, netVars>>
 pathVars == <<relayUp, dir, dies, punches, addr, rebinds, repunched, blocked, tok, netVars>>
@@ -198,7 +212,7 @@ Init ==
     /\ d = <<<<>>>> /\ k = <<<<>>>>
     /\ sEp = 1 /\ sWait = FALSE /\ hi = 0 /\ nxt = 0 /\ acked = 0 /\ w = W
     /\ rEp = 1 /\ rcvd = 0 /\ rEnds = 0 /\ rAck = 0 /\ out = <<>> /\ rEndHere = FALSE
-    /\ ab = "none" /\ sGone = FALSE /\ rGone = FALSE
+    /\ ab = "none" /\ sGone = FALSE /\ rGone = FALSE /\ lost = "none" /\ sAbOn = 0 /\ rAbAt = -1
     /\ relayUp = TRUE /\ dir = [s |-> "none", h |-> "peer", a |-> 0]
     /\ dies = [p \in Paths |-> 0] /\ punches = 0 /\ moves = 0 /\ sends = 0
     /\ endSends = 0 /\ abSends = 0
@@ -239,7 +253,17 @@ RUp == vanished # "R"
 SLive == ~sGone /\ ~sLeft /\ SUp
 RLive == ~rGone /\ ~rLeft /\ RUp
 DeciderActs == IF decider = "S" THEN SLive \/ Lingers("S") ELSE RLive \/ Lingers("R")
-Abort == [t |-> "abort"]
+\* S reset the session: it sends the bytes its application wrote, then its
+\* ABORT (SSendAbort). Mutant "reset-drops-prefix": it sends none of them.
+SDrain == ab = "S" /\ lost # "S" /\ SUp /\ ~sLeft /\ Mutant # "reset-drops-prefix"
+\* the positions S may send: once reset, only the bytes written before it
+SSendable == IF sGone THEN hi ELSE Sendable
+Abort == [t |-> "abort"]          \* R's (R -> S carries no count here)
+SAbort == [t |-> "abort", n |-> hi] \* S's: its count
+\* an end that reset the session answers a new stream with its count, its
+\* data and then the ABORT (R: the RESUME and ABORT; its own data is the
+\* other direction's); one that lost the session with the ABORT alone
+RAnswer == IF lost = "R" THEN <<Abort>> ELSE <<[t |-> "resume", n |-> RResume], Abort>>
 
 \* --- the paths -----------------------------------------------------------
 \* The relay offers a candidate (an address from QAD or the peer, carried in
@@ -360,21 +384,22 @@ Expire ==
 
 \* --- the decider opens a stream ----------------------------------------
 \* On p: R opens it with RESUME(its count) and reads only it from now on;
-\* S opens it with OPEN and sends nothing on it until R's RESUME. An
-\* aborter opens it with its ABORT instead (S: after the OPEN).
+\* S opens it with OPEN and sends nothing on it until R's RESUME, an
+\* aborting S too (it sends the rest of its bytes and the ABORT after it).
+\* R aborting answers with RESUME then ABORT (RAnswer).
 Open(p) ==
     LET e == Len(st) + 1 IN
     /\ st' = Append(st, [path |-> p, h |-> IF p = "direct" THEN dir.h ELSE "peer", dead |-> FALSE,
                          c |-> IF p = "direct" THEN tok ELSE 0, a |-> IF p = "direct" THEN dir.a ELSE 0])
     /\ IF decider = "R"
        THEN /\ d' = Append(d, <<>>)
-            /\ k' = Append(k, <<IF rGone THEN Abort ELSE [t |-> "resume", n |-> RResume]>>)
+            /\ k' = Append(k, IF rGone THEN RAnswer ELSE <<[t |-> "resume", n |-> RResume]>>)
             /\ abSends' = abSends + (IF rGone THEN 1 ELSE 0)
             /\ rEp' = e /\ rAck' = RResume /\ rEndHere' = (RResume > rcvd)
             /\ UNCHANGED <<sEp, sWait>>
-       ELSE /\ d' = Append(d, IF sGone THEN <<[t |-> "open"], Abort>> ELSE <<[t |-> "open"]>>)
+       ELSE /\ d' = Append(d, <<[t |-> "open"]>>)
             /\ k' = Append(k, <<>>)
-            /\ abSends' = abSends + (IF sGone THEN 1 ELSE 0)
+            /\ UNCHANGED abSends
             /\ sEp' = e /\ sWait' = TRUE
             /\ UNCHANGED <<rEp, rAck, rEndHere>>
 \* Fallback: the decider's stream ended (its path died); it opens one on a
@@ -383,7 +408,7 @@ Fallback(p) ==
     /\ st[Cur].dead /\ Usable(p) /\ DeciderActs /\ noticed
     /\ (Mutant = "keep-dead-path" => st[Cur].path # "direct")
     /\ Open(p)
-    /\ UNCHANGED <<decider, hi, nxt, acked, w, rcvd, rEnds, out, ab, sGone, rGone, endSends>>
+    /\ UNCHANGED <<decider, hi, nxt, acked, w, rcvd, rEnds, out, ab, sGone, rGone, lost, sAbOn, rAbAt, endSends>>
     /\ UNCHANGED <<pathVars, moves, sends>>
     /\ UNCHANGED closeVars
 \* A move on a live stream: to the direct path once it is verified, or back
@@ -398,22 +423,39 @@ Move(p) ==
     /\ ((decider = "S" /\ Mutant # "move-before-proof") => acked >= Proof)
     /\ IF decider = "S" THEN SLive /\ ~rGone /\ RUp ELSE RLive /\ ~sGone /\ SUp
     /\ Open(p) /\ moves' = moves + 1
-    /\ UNCHANGED <<decider, hi, nxt, acked, w, rcvd, rEnds, out, ab, sGone, rGone, endSends>>
+    /\ UNCHANGED <<decider, hi, nxt, acked, w, rcvd, rEnds, out, ab, sGone, rGone, lost, sAbOn, rAbAt, endSends>>
     /\ UNCHANGED <<pathVars, sends>>
     /\ UNCHANGED closeVars
 
 \* --- either end resets the session --------------------------------------
-\* The ABORT goes on the aborter's stream if it is alive (the peer may have
-\* left it, or its path may die: Lingers sends it again).
+\* R's ABORT goes on its stream if it is alive (the peer may have left it,
+\* or its path may die: Lingers sends it again). S's goes after the bytes
+\* written before it (SSendAbort); mutant "reset-drops-prefix" sends it at
+\* once.
 AbortBy(x) ==
     /\ MaxAbort > 0 /\ ab = "none" /\ ~Clean /\ ~sLeft /\ ~rLeft /\ Proved /\ vanished # x
-    /\ ab' = x /\ abSends' = abSends + 1
+    /\ ab' = x
     /\ IF x = "S"
        THEN /\ sGone' = TRUE /\ UNCHANGED <<rGone, k>>
-            /\ d' = IF st[sEp].dead THEN d ELSE [d EXCEPT ![sEp] = Append(@, Abort)]
-       ELSE /\ rGone' = TRUE /\ UNCHANGED <<sGone, d>>
+            /\ IF Mutant = "reset-drops-prefix" /\ ~st[sEp].dead
+               THEN d' = [d EXCEPT ![sEp] = Append(@, SAbort)] /\ sAbOn' = sEp /\ abSends' = abSends + 1
+               ELSE UNCHANGED <<d, sAbOn, abSends>>
+       ELSE /\ rGone' = TRUE /\ UNCHANGED <<sGone, d, sAbOn>> /\ abSends' = abSends + 1
             /\ k' = IF st[rEp].dead THEN k ELSE [k EXCEPT ![rEp] = Append(@, Abort)]
-    /\ UNCHANGED <<decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
+    /\ UNCHANGED <<decider, st, lost, rAbAt, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
+    /\ UNCHANGED closeVars
+\* The end that is not the decider (the server) loses the session: its
+\* process restarted, its acceptor refuses the session's streams from now
+\* on (pathswitch Refuse). The streams it had end with its process, every
+\* frame on them lost (the paths stay usable: new streams reach the new
+\* process).
+Lose(x) ==
+    /\ MaxAbort > 0 /\ ab = "none" /\ ~Clean /\ ~sLeft /\ ~rLeft /\ Proved /\ vanished = "none" /\ decider # x
+    /\ ab' = x /\ lost' = x
+    /\ IF x = "S" THEN sGone' = TRUE /\ UNCHANGED rGone ELSE rGone' = TRUE /\ UNCHANGED sGone
+    /\ st' = [e \in DOMAIN st |-> [st[e] EXCEPT !.dead = TRUE]]
+    /\ d' = [e \in DOMAIN d |-> <<>>] /\ k' = [e \in DOMAIN k |-> <<>>]
+    /\ UNCHANGED <<decider, sAbOn, rAbAt, endSends, abSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
     /\ UNCHANGED closeVars
 
 \* --- S --------------------------------------------------------------------
@@ -425,14 +467,16 @@ Write ==
 \* S sends position nxt on its stream: byte nxt, or the END after the last.
 \* Mutant "free-on-send": S frees it at once (it trusts the path's transport
 \* ack, not R's). Mutant "send-before-resume": S sends on a stream it opened
-\* before R's RESUME.
+\* before R's RESUME. Once S reset the session it sends only the bytes
+\* written before (SDrain, SSendable).
 Send ==
-    /\ SLive /\ nxt < Sendable /\ ~st[sEp].dead /\ (~sWait \/ Mutant = "send-before-resume")
+    /\ SLive \/ SDrain
+    /\ nxt < SSendable /\ ~st[sEp].dead /\ (~sWait \/ Mutant = "send-before-resume")
     /\ d' = [d EXCEPT ![sEp] = Append(@, IF nxt = Total THEN [t |-> "end"] ELSE [t |-> "data", b |-> nxt])]
     /\ nxt' = nxt + 1 /\ sends' = sends + 1
     /\ endSends' = endSends + (IF nxt = Total THEN 1 ELSE 0)
     /\ acked' = IF Mutant = "free-on-send" THEN nxt + 1 ELSE acked
-    /\ UNCHANGED <<decider, st, k, sEp, sWait, hi, w, ab, sGone, rGone, abSends, moves>> /\ UNCHANGED <<rVars, pathVars>>
+    /\ UNCHANGED <<decider, st, k, sEp, sWait, hi, w, ab, sGone, rGone, lost, sAbOn, rAbAt, abSends, moves>> /\ UNCHANGED <<rVars, pathVars>>
     /\ UNCHANGED closeVars
 \* Mutant "end-early": S ends its direction once the application closed,
 \* before every byte was sent (the END overtakes data).
@@ -440,7 +484,7 @@ SendEndEarly ==
     /\ Mutant = "end-early" /\ SLive /\ hi = Total /\ nxt < Total /\ ~st[sEp].dead /\ ~sWait
     /\ d' = [d EXCEPT ![sEp] = Append(@, [t |-> "end"])]
     /\ nxt' = Total + 1 /\ sends' = sends + 1 /\ endSends' = endSends + 1
-    /\ UNCHANGED <<decider, st, k, sEp, sWait, hi, acked, w, ab, sGone, rGone, abSends, moves>> /\ UNCHANGED <<rVars, pathVars>>
+    /\ UNCHANGED <<decider, st, k, sEp, sWait, hi, acked, w, ab, sGone, rGone, lost, sAbOn, rAbAt, abSends, moves>> /\ UNCHANGED <<rVars, pathVars>>
     /\ UNCHANGED closeVars
 \* Mutant "write-stale": S still sends on a stream it left.
 SendStale ==
@@ -454,9 +498,10 @@ SendStale ==
 \* S takes R's RESUME(n): on the stream it waits on (decider S), or on a
 \* newer one R opened (decider R). It sends from n and frees what is below.
 \* Mutant "resume-from-acked": S resends from what it freed, not from n.
+\* An aborting S takes it too: the rest of its bytes go from n.
 Resume ==
     \E e \in DOMAIN k :
-        /\ SLive
+        /\ SLive \/ SDrain
         /\ (IF decider = "S" THEN e = sEp /\ sWait ELSE e > sEp)
         /\ k[e] # <<>> /\ Head(k[e]).t = "resume"
         /\ LET n == Head(k[e]).n IN
@@ -495,40 +540,51 @@ STakeAbort ==
         /\ (IF decider = "S" THEN e = sEp ELSE e >= sEp)
         /\ k[e] # <<>> /\ Head(k[e]).t = "abort"
         /\ sGone' = TRUE /\ sEp' = e /\ k' = [k EXCEPT ![e] = Tail(@)]
-        /\ UNCHANGED <<decider, st, d, sWait, hi, nxt, acked, w, ab, rGone, endSends, abSends, moves, sends>>
+        /\ UNCHANGED <<decider, st, d, sWait, hi, nxt, acked, w, ab, rGone, lost, sAbOn, rAbAt, endSends, abSends, moves, sends>>
         /\ UNCHANGED <<rVars, pathVars>>
         /\ UNCHANGED closeVars
-\* S reset the session and R (the decider) opened a newer stream: S answers
-\* its RESUME with the ABORT.
-SAnswerAbort ==
+\* S reset the session and sent every byte written before it on its
+\* stream: its ABORT, counting them, once per stream (Lingers: again on a
+\* newer one). Mutant "abort-not-resent": once only.
+SSendAbort ==
+    /\ SDrain /\ ~sWait /\ ~st[sEp].dead /\ nxt >= hi /\ sAbOn # sEp
+    /\ (Mutant = "abort-not-resent" => sAbOn = 0)
+    /\ d' = [d EXCEPT ![sEp] = Append(@, SAbort)] /\ sAbOn' = sEp /\ abSends' = abSends + 1
+    /\ UNCHANGED <<decider, st, k, sVars, rVars, ab, sGone, rGone, lost, rAbAt, endSends, moves, sends>>
+    /\ UNCHANGED pathVars /\ UNCHANGED closeVars
+\* S lost the session and R (the decider) opened a newer stream: S's
+\* acceptor refuses it, ABORT counting what R holds (its RESUME's count,
+\* pathswitch Refuse: the OPEN's).
+SRefuse ==
     \E e \in DOMAIN k :
-        /\ Lingers("S") /\ decider = "R" /\ e > sEp
+        /\ lost = "S" /\ SUp /\ decider = "R" /\ e > sEp
         /\ k[e] # <<>> /\ Head(k[e]).t = "resume"
         /\ k' = [k EXCEPT ![e] = Tail(@)] /\ sEp' = e
-        /\ d' = IF st[e].dead THEN d ELSE [d EXCEPT ![e] = Append(@, Abort)]
+        /\ d' = IF st[e].dead THEN d ELSE [d EXCEPT ![e] = Append(@, [t |-> "abort", n |-> Head(k[e]).n])]
         /\ abSends' = abSends + 1
-        /\ UNCHANGED <<decider, st, sWait, hi, nxt, acked, w, ab, sGone, rGone, endSends, moves, sends>>
+        /\ UNCHANGED <<decider, st, sWait, hi, nxt, acked, w, ab, sGone, rGone, lost, sAbOn, rAbAt, endSends, moves, sends>>
         /\ UNCHANGED <<rVars, pathVars>>
         /\ UNCHANGED closeVars
 
 \* --- R --------------------------------------------------------------------
 \* R takes the OPEN of a newer stream (decider S): it reads only that one
-\* from now on and tells S where to start, or (it reset the session)
-\* answers with the ABORT.
+\* from now on and tells S where to start, then (it reset the session)
+\* the ABORT; one that lost the session answers with the ABORT alone.
 TakeOpen ==
     \E e \in DOMAIN d :
         /\ RLive \/ Lingers("R")
         /\ Proved
         /\ e > rEp /\ d[e] # <<>> /\ Head(d[e]).t = "open"
         /\ d' = [d EXCEPT ![e] = Tail(@)]
-        /\ k' = [k EXCEPT ![e] = Append(@, IF rGone THEN Abort ELSE [t |-> "resume", n |-> RResume])]
+        /\ k' = [k EXCEPT ![e] = @ \o (IF rGone THEN RAnswer ELSE <<[t |-> "resume", n |-> RResume]>>)]
         /\ abSends' = abSends + (IF rGone THEN 1 ELSE 0)
         /\ rEp' = e /\ rAck' = RResume /\ rEndHere' = (RResume > rcvd)
-        /\ UNCHANGED <<decider, st, rcvd, rEnds, out, ab, sGone, rGone, endSends, moves, sends>>
+        /\ UNCHANGED <<decider, st, rcvd, rEnds, out, ab, sGone, rGone, lost, sAbOn, rAbAt, endSends, moves, sends>>
         /\ UNCHANGED <<sVars, pathVars>>
         /\ UNCHANGED closeVars
 \* R takes the next frame of its stream: the stream has no offsets, so a
-\* byte is byte rcvd, an END the end of the direction, an ABORT the reset.
+\* byte is byte rcvd, an END the end of the direction, an ABORT(n) the
+\* reset (R checks n: ResetCounted).
 \* Mutant "read-stale": R reads a stream it left too.
 RecvOn(e) ==
     /\ RLive /\ d[e] # <<>> /\ Head(d[e]).t \in {"data", "end", "abort"}
@@ -538,8 +594,9 @@ RecvOn(e) ==
        /\ rEnds' = rEnds + (IF f.t = "end" /\ rEnds = 0 THEN 1 ELSE 0) \* a resent END R holds: dropped
        /\ rGone' = (f.t = "abort")
        /\ rEndHere' = (rEndHere \/ (f.t = "end" /\ e = rEp))
+       /\ rAbAt' = IF f.t = "abort" THEN f.n ELSE rAbAt
     /\ d' = [d EXCEPT ![e] = Tail(@)]
-    /\ UNCHANGED <<decider, st, k, rEp, rAck, ab, sGone, endSends, abSends, moves, sends>>
+    /\ UNCHANGED <<decider, st, k, rEp, rAck, ab, sGone, lost, sAbOn, endSends, abSends, moves, sends>>
     /\ UNCHANGED <<sVars, pathVars>>
     /\ UNCHANGED closeVars
 Recv == RecvOn(rEp)
@@ -661,7 +718,7 @@ LingerOut(x) ==
     /\ MaxVanish > 0 /\ Mutant # "close-waits-gone-peer" /\ vanished \notin {"none", x}
     /\ IF x = "S" THEN SLive /\ hi = Total /\ sGone' = TRUE /\ UNCHANGED rGone
                   ELSE RLive /\ rShut # "no" /\ rGone' = TRUE /\ UNCHANGED sGone
-    /\ UNCHANGED <<decider, st, d, k, moves, sends, ab, endSends, abSends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
+    /\ UNCHANGED <<decider, st, d, k, moves, sends, ab, lost, sAbOn, rAbAt, endSends, abSends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
     /\ UNCHANGED closeVars
 
 \* R's end closed having dropped bytes (unread at its Close, or arriving
@@ -672,7 +729,7 @@ RCloseReset ==
     /\ AppSteps /\ RLive /\ rShut # "no" /\ rEnds > 0 /\ ~EndRead /\ ab = "none" /\ ~sLeft
     /\ ab' = "R" /\ abSends' = abSends + 1 /\ rGone' = TRUE
     /\ k' = IF st[rEp].dead THEN k ELSE [k EXCEPT ![rEp] = Append(@, Abort)]
-    /\ UNCHANGED <<sGone, d, decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
+    /\ UNCHANGED <<sGone, d, lost, sAbOn, rAbAt, decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
     /\ UNCHANGED closeVars
 
 \* S's Close waits for its direction's acknowledgement with no total bound:
@@ -687,9 +744,8 @@ RCloseReset ==
 CloseGiveUp ==
     /\ Mutant = "total-bound" /\ SLive /\ hi = Total /\ ~SDone /\ vanished = "none"
     /\ ab = "none" /\ ~rLeft /\ Proved
-    /\ ab' = "S" /\ abSends' = abSends + 1 /\ sGone' = TRUE
-    /\ d' = IF st[sEp].dead THEN d ELSE [d EXCEPT ![sEp] = Append(@, Abort)]
-    /\ UNCHANGED <<rGone, k, decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
+    /\ ab' = "S" /\ sGone' = TRUE \* its ABORT after its bytes (SSendAbort)
+    /\ UNCHANGED <<rGone, d, k, lost, sAbOn, rAbAt, abSends, decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
     /\ UNCHANGED closeVars
 
 \* The end that cannot open a stream, its stream dead, waits for the
@@ -709,7 +765,7 @@ HandoverGiveUp ==
             /\ ab' = "R" /\ rGone' = TRUE /\ UNCHANGED sGone
        ELSE /\ SLive /\ st[sEp].dead /\ \E e \in DOMAIN k : e > sEp /\ k[e] # <<>>
             /\ ab' = "S" /\ sGone' = TRUE /\ UNCHANGED rGone
-    /\ UNCHANGED <<d, k, abSends, decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
+    /\ UNCHANGED <<d, k, lost, sAbOn, rAbAt, abSends, decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
     /\ UNCHANGED closeVars
 
 Next ==
@@ -717,8 +773,8 @@ Next ==
     \/ Verify \/ Refuse \/ Revive \/ Rebind \/ RePunch
     \/ NetChange \/ ReCheck \/ ReCheckStorm \/ Expire
     \/ \E p \in Paths : Die(p) \/ Fallback(p) \/ Move(p)
-    \/ \E x \in {"S", "R"} : AbortBy(x)
-    \/ Write \/ Send \/ SendEndEarly \/ SendStale \/ Resume \/ TakeAck \/ STakeAbort \/ SAnswerAbort
+    \/ \E x \in {"S", "R"} : AbortBy(x) \/ Lose(x)
+    \/ Write \/ Send \/ SendEndEarly \/ SendStale \/ Resume \/ TakeAck \/ STakeAbort \/ SSendAbort \/ SRefuse
     \/ TakeOpen \/ Recv \/ RecvStale \/ Ack
     \/ SFin \/ RFin \/ STakeFin \/ RTakeFin \/ RLeftAnswer \/ SLeftAnswer
     \/ AppRead \/ ReadBlock \/ ReadEnd \/ AppEOF \/ RClose \/ RCloseReset
@@ -732,7 +788,7 @@ Next ==
 \* application's).
 Fairness ==
     /\ WF_vars(Write) /\ WF_vars(Send) /\ WF_vars(Resume) /\ WF_vars(TakeAck)
-    /\ WF_vars(STakeAbort) /\ WF_vars(SAnswerAbort)
+    /\ WF_vars(STakeAbort) /\ WF_vars(SSendAbort) /\ WF_vars(SRefuse)
     /\ WF_vars(TakeOpen) /\ WF_vars(Recv) /\ WF_vars(Ack) /\ WF_vars(Revive)
     /\ WF_vars(\E p \in Paths : Fallback(p))
     /\ WF_vars(SFin) /\ WF_vars(RFin) /\ WF_vars(STakeFin) /\ WF_vars(RTakeFin)
@@ -757,6 +813,7 @@ TypeOK ==
     /\ 0 <= acked /\ acked <= Sendable /\ hi <= Total /\ nxt <= Sendable
     /\ rcvd = Len(out) /\ rEnds \in Nat /\ rEndHere \in BOOLEAN
     /\ ab \in {"none", "S", "R"} /\ sGone \in BOOLEAN /\ rGone \in BOOLEAN
+    /\ lost \in {"none", "S", "R"} /\ sAbOn \in 0..Len(st) /\ rAbAt \in -1..(Total + 1)
     /\ {sFin, rFin, sGot, rGot} \subseteq 0..Len(st) /\ sLeft \in BOOLEAN /\ rLeft \in BOOLEAN /\ answers \in Nat
     /\ addr = rebinds + 1 /\ repunched <= rebinds /\ blocked \in BOOLEAN /\ tok \in 0..addr
     /\ cnet \in 0..MaxNetChange /\ noticed \in BOOLEAN /\ netpunched \in Nat /\ checked \in 0..cnet /\ lostDir \in BOOLEAN
@@ -764,6 +821,15 @@ TypeOK ==
 \* R delivers bytes 0, 1, 2, ... once each, in order: none lost, none
 \* twice, none out of place (at a switch or ever).
 InOrder == \A i \in 1..Len(out) : out[i] = i - 1
+\* A reset is counted: R takes S's ABORT only holding exactly its count
+\* (pathswitch take: any other count is the peer's protocol error), the
+\* END too if R took it (a refusal counts the OPEN's position), and the
+\* count of S's own reset is every byte its application wrote before it:
+\* none lost, none past it (link's counted reset; not so for an end that
+\* lost the session, whose bytes went with its process).
+ResetCounted ==
+    rAbAt # -1 => /\ rAbAt - rcvd \in {0, IF rEnds > 0 THEN 1 ELSE 0}
+                  /\ (lost = "S" \/ rAbAt = hi)
 \* S never frees a position R lacks: a switch can always resend what R misses.
 NoLoss == acked <= RPos
 \* An ACK S takes never exceeds what S sent on that stream, the END
@@ -856,6 +922,11 @@ WitnessWithheld == ~(rcvd = Total /\ punches = 0 /\ dies["relay"] > 0)
 WitnessEndResent == ~(Clean /\ endSends > 1)
 \* the reset sent again on a newer stream (across a switch), known to both
 WitnessResetAcross == ~(sGone /\ rGone /\ abSends > 1)
+\* R took S's reset after every byte, on a stream after the first
+WitnessResetPrefix == ~(ab = "S" /\ lost = "none" /\ rAbAt = Total /\ rEp > 1)
+\* R took S's reset after every byte, the ABORT sent on two streams (it
+\* raced a switch)
+WitnessResetRacedSwitch == ~(ab = "S" /\ lost = "none" /\ rAbAt = Total /\ abSends > 1)
 \* the reset reached both ends on the direct path
 WitnessResetDirect == ~(sGone /\ rGone /\ st[rEp].path = "direct" /\ st[sEp].path = "direct")
 \* both ends left, the decider after it opened a stream to the end that

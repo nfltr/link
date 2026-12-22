@@ -274,16 +274,16 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `pathswitch.abLocal` | state | `DirectPath.tla`: ab |
 | `pathswitch.abNone` | state | `DirectPath.tla`: ab |
 | `pathswitch.abPeer` | state | `DirectPath.tla`: ab |
-| `pathswitch.fAbort` | frame | `DirectPath.tla`: Abort |
+| `pathswitch.fAbort` | frame | `DirectPath.tla`: Abort, SAbort |
 | `pathswitch.fAck` | frame | `DirectPath.tla`: Ack |
 | `pathswitch.fData` | frame | `DirectPath.tla`: Send |
 | `pathswitch.fEnd` | frame | `DirectPath.tla`: Send, SendEndEarly |
 | `pathswitch.fOpen` | frame | `DirectPath.tla`: Open |
 | `pathswitch.fResume` | frame | `DirectPath.tla`: Resume |
-| `pathswitch.flagAbort` | state | `DirectPath.tla`: Abort |
 | `pathswitch.growth.a0` | field | `DirectPath.tla`: NewW |
 | `pathswitch.growth.t0` | field | `DirectPath.tla`: NewW |
 | `pathswitch.growth.waiting` | field | `DirectPath.tla`: Limited |
+| `pathswitch.pstream.abSent` | field | `DirectPath.tla`: sAbOn |
 | `pathswitch.pstream.ctrl` | field | `DirectPath.tla`: d, k |
 | `pathswitch.pstream.dead` | field | `DirectPath.tla`: st |
 | `pathswitch.pstream.ended` | field | `DirectPath.tla`: st |

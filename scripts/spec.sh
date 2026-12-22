@@ -866,7 +866,11 @@ mutants)
 	for m in free-on-send send-before-resume write-stale resume-from-acked read-stale no-bind keep-dead-path end-early leave-at-complete total-bound handover-total-bound; do
 		job mutant "$dp2" 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
 	done
-	job mutant DirectPathReset.cfg 'Mutant = "none"' 'Mutant = "abort-not-resent"' DirectPath.tla
+	# A reset whose ABORT goes once only; one that drops the bytes not yet
+	# sent (counted resets: ResetCounted).
+	for m in abort-not-resent reset-drops-prefix; do
+		job mutant DirectPathReset.cfg 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
+	done
 	# A move before the agent acknowledged the client's
 	# handshake (the token's key) stalls the session.
 	job mutant DirectPathProof.cfg 'Mutant = "none"' 'Mutant = "move-before-proof"' DirectPath.tla
@@ -904,7 +908,7 @@ mutants)
 	done
 	for w in WitnessGrown WitnessGated; do job witness DirectPathGrow.cfg $w DirectPath.tla; done
 	for w in WitnessDirect WitnessFallback WitnessResent WitnessRogue WitnessFull WitnessWithheld WitnessEndResent WitnessLeftAnswer; do job witness "$dp2" $w DirectPath.tla; done
-	for w in WitnessResetAcross WitnessResetDirect; do job witness DirectPathReset.cfg $w DirectPath.tla; done
+	for w in WitnessResetAcross WitnessResetDirect WitnessResetPrefix WitnessResetRacedSwitch; do job witness DirectPathReset.cfg $w DirectPath.tla; done
 	job witness DirectPathProof.cfg WitnessDirect DirectPath.tla
 	for m in recv-idle-only rearm-timeout deadline-from-rx reader-writes never-dead; do
 		job mutant Liveness.cfg 'Mutant = "none"' "Mutant = \"$m\"" Liveness.tla
@@ -1257,7 +1261,7 @@ traces)
 	# The path layer (pathswitch): each session's trace,
 	# both directions, against DirectPath.tla (TraceDirectPath.tla).
 	mkdir -p "$work/dtraces"
-	(cd pathswitch && LINKTRACE=$work/dtraces GOWORK=off go test -tags linktrace -count=1 -run "${TRACE_PATHSWITCH_TESTS:-^(TestInOrderRelayed|TestInOrderAcrossMoves|TestNoLossDirectDies|TestDirectAgainAfterRebind|TestNetChangeReCheck|TestNetChangeTimers|TestAllDeliveredRelayRestart|TestEndOnceResentAcrossSwitch|TestResetReachesFromClient|TestResetReachesFromServer|TestStaleEpochRefused|TestCleanClose|TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN|TestCloseLeftAnswersAReattach|TestWaitAckedThenMove|TestCleanCloseThenStreamDiesEndsTheWriter|TestAbortAfterCleanKeepsTheTail|TestCloseReadDropsAndResets|TestEndAckedOnlyOnceRead|TestEndReadAfterMove|TestWindowGrowsTraced|TestTraceEndsAtOnce)\$}" .) >"$work/test.out" 2>&1 || {
+	(cd pathswitch && LINKTRACE=$work/dtraces GOWORK=off go test -tags linktrace -count=1 -run "${TRACE_PATHSWITCH_TESTS:-^(TestInOrderRelayed|TestInOrderAcrossMoves|TestNoLossDirectDies|TestDirectAgainAfterRebind|TestNetChangeReCheck|TestNetChangeTimers|TestAllDeliveredRelayRestart|TestEndOnceResentAcrossSwitch|TestResetReachesFromClient|TestResetReachesFromServer|TestResetDeliversThePrefixDirect|TestResetDeliversThePrefixAcrossASwitch|TestResetDeliversThePrefixUnderLoss|TestStaleEpochRefused|TestCleanClose|TestCloseAfterReattachEndsBeforeTheBound|TestCloseAfterReattachPathDiesBeforeTheFIN|TestCloseLeftAnswersAReattach|TestWaitAckedThenMove|TestCleanCloseThenStreamDiesEndsTheWriter|TestAbortAfterCleanKeepsTheTail|TestCloseReadDropsAndResets|TestEndAckedOnlyOnceRead|TestEndReadAfterMove|TestWindowGrowsTraced|TestTraceEndsAtOnce)\$}" .) >"$work/test.out" 2>&1 || {
 		cat "$work/test.out"
 		exit 1
 	}
