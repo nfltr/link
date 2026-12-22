@@ -68,7 +68,7 @@ func TestMaxWindowOnALongPath(t *testing.T) {
 		t.Skip("moves data over a delayed path")
 	}
 	pc := listenUDP(t)
-	addr := reorderingPath(t, pc.LocalAddr().String(), 5*time.Millisecond, 0, 0, 0)
+	addr := reorderingPath(t, pc.LocalAddr().String(), 5*time.Millisecond, 0, 0)
 	cfg := func(c quiclink.Config) quiclink.Config { c.Window, c.MaxWindow = 128<<10, 1<<20; return c }
 	b := mustNew(t, cfg(quiclink.Config{PacketConn: pc, TLS: serverTLS("b")}))
 	a := mustNew(t, cfg(quiclink.Config{Dial: dialer("a", "b", addr), Connect: []string{"b"}}))

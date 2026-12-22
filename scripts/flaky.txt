@@ -5,4 +5,3 @@
 # more than 7 days out, or a test its package does not define. A round or tag
 # refuses a non-empty list. Fixed: remove the line in the fix's commit.
 # <package dir> <TestName> <owner> <expiry YYYY-MM-DD> [why...]
-peerlink/quiclink TestThroughputAfterBurstTheOtherWay lead 2026-12-28 real-clock 30 s budget for an 8 MiB burst; loaded VMs measure 0.2-0.9 MB/s (20/20 main and branch)

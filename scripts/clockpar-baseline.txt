@@ -319,7 +319,6 @@ serial peerlink/quiclink/speedknobs_test.go TestJumboPackets
 serial peerlink/quiclink/speedknobs_test.go TestSocketBuffersReported
 serial peerlink/quiclink/starve_test.go TestStarvedProcessKeepsALivePeer
 serial peerlink/quiclink/stats_test.go TestNodeStats
-serial peerlink/quiclink/throughput_test.go TestThroughputAfterBurstTheOtherWay
 serial peerlink/quiclink/throughput_test.go TestThroughputReorderedPath
 serial peerlink/quiclink/window_test.go TestMaxWindowOnALongPath
 serial peerlink/serve_accept_test.go TestServeRetriesAcceptErrors

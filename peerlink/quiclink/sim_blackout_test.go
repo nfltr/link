@@ -225,8 +225,13 @@ func simBlackout(t *testing.T, seed uint64, wall time.Time) error {
 }
 
 // memNet is an in-memory UDP network for a synctest bubble: each packet
-// arrives 5 ms after it was sent, unless the network is down (dropped).
+// arrives delay (0: 5 ms) after it was sent, unless the network is down
+// (dropped). A rate (bytes per second, 0: none) makes each sender's link
+// a bottleneck with an unbounded queue: a packet leaves once the ones
+// before it have.
 type memNet struct {
+	delay time.Duration
+	rate  float64
 	mu    sync.Mutex
 	down  bool
 	muted memAddr // packets from it are dropped on arrival (sent before the mute too)
@@ -273,6 +278,7 @@ type memPC struct {
 	mu       sync.Mutex
 	deadline time.Time
 	moved    chan struct{} // closed when the deadline moves
+	free     time.Time     // when the sender's bottleneck has sent what it holds (memNet.rate)
 }
 
 func (c *memPC) ReadFrom(b []byte) (int, net.Addr, error) {
@@ -313,8 +319,22 @@ func (c *memPC) WriteTo(b []byte, to net.Addr) (int, error) {
 	if down || ch == nil {
 		return len(b), nil
 	}
+	d := c.n.delay
+	if d == 0 {
+		d = 5 * time.Millisecond
+	}
+	if c.n.rate > 0 {
+		c.mu.Lock()
+		now := time.Now()
+		if c.free.Before(now) {
+			c.free = now
+		}
+		c.free = c.free.Add(time.Duration(float64(len(b)) / c.n.rate * float64(time.Second)))
+		d += c.free.Sub(now)
+		c.mu.Unlock()
+	}
 	p := memPacket{b: append([]byte(nil), b...), from: c.addr}
-	time.AfterFunc(5*time.Millisecond, func() {
+	time.AfterFunc(d, func() {
 		c.n.mu.Lock()
 		muted := c.n.muted == c.addr
 		c.n.mu.Unlock()

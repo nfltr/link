@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nfltr/link/peerlink"
@@ -39,8 +40,8 @@ func TestThroughputReorderedPath(t *testing.T) {
 	// one packet per 200 ms (CI, 2026-10-15). The reordering bug cuts the
 	// window at any RTT.
 	gate := make(chan struct{})
-	clean := startPath(t, gate, 10*time.Millisecond, 0, 0, 0)
-	reordered := startPath(t, gate, 10*time.Millisecond, 100, 2*time.Millisecond, 0)
+	clean := startPath(t, gate, 10*time.Millisecond, 0, 0)
+	reordered := startPath(t, gate, 10*time.Millisecond, 100, 2*time.Millisecond)
 	close(gate)
 	warm, d := 2*time.Second, 4*time.Second // slow start: a few round trips, more on a loaded CI runner
 	if quiclink.TraceOnForTest {
@@ -58,14 +59,14 @@ func TestThroughputReorderedPath(t *testing.T) {
 
 // startPath opens a session that b opens on the connection a dialled and
 // sends on once gate closes, as a relay does toward its agent, over a
-// reorderingPath (delay each way, every nth datagram late, rate); it
+// reorderingPath (delay each way, every nth datagram late); it
 // returns the bytes a has read so far. Sessions whose rates a test
 // compares share a gate, so none starts its slow start before another.
 // It runs until the test ends.
-func startPath(t *testing.T, gate <-chan struct{}, delay time.Duration, nth int, late time.Duration, rate float64) *atomic.Int64 {
+func startPath(t *testing.T, gate <-chan struct{}, delay time.Duration, nth int, late time.Duration) *atomic.Int64 {
 	t.Helper()
 	pc := listenUDP(t)
-	addr := reorderingPath(t, pc.LocalAddr().String(), delay, nth, late, rate)
+	addr := reorderingPath(t, pc.LocalAddr().String(), delay, nth, late)
 	const window = 16 << 20
 	b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Window: window})
 	a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", addr), Connect: []string{"b"}, Window: window})
@@ -147,117 +148,140 @@ func rates(warm, d time.Duration, counters ...*atomic.Int64) []float64 {
 // bandwidth leaves startup at their rate: an 8 KB window, 0.13 MB/s
 // against 19.6 on a fresh path.
 //
-// The test judges a's congestion window after the burst, not a's rate
-// against a fresh path's: on a starved host the rates are the CPU each
-// flow got. Two identical fresh paths at the same time fell below half of
-// each other in 3 of 10 runs under test-under-load on the Mac and 2 of 20
-// on the box, whose loaded rates (0.2-0.9 MB/s) overlap the mutant's
-// (measured one after the other, 4 of 20). The window is what the burst's acks did, which a stall
-// delays but does not change. The window after sending is logged only:
-// on the loaded box it was 104 KB at 0.3 MB/s, the mutant's 48 KB at
-// 0.2. The HyStart bug left the window as it was; Nodes use BBR
-// (TestNodeUsesBBR), which has no HyStart.
+// It runs in a synctest bubble over an in-memory network (memNet, 50 ms
+// each way, 20 MB/s each way with an unbounded queue), so its times and
+// rates are the path's, not the CPU a loaded host gave each flow: on real
+// UDP with a 30 s budget, loaded runners moved 0.2-0.9 MB/s and the 8 MiB
+// burst once missed it. Every byte of the burst arrives, a's window after
+// it is at least a fresh connection's, and a then moves at least half the
+// bottleneck's rate after a second of slow start (ten round trips).
 func TestThroughputAfterBurstTheOtherWay(t *testing.T) {
-	if testing.Short() {
-		t.Skip("moves data for seconds")
-	}
-	pc := listenUDP(t)
-	const rate = 20e6 // bytes per second each way
-	addr := reorderingPath(t, pc.LocalAddr().String(), 50*time.Millisecond, 0, 0, rate)
-	const window = 16 << 20
-	var qc atomic.Pointer[quic.Conn] // the one connection a dials (Conns 0: one)
-	dial := dialer("a", "b", addr)
-	b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Window: window})
-	a := mustNew(t, quiclink.Config{Dial: func(ctx context.Context, addr string, c *quic.Config) (*quic.Conn, error) {
-		q, err := dial(ctx, addr, c)
-		if err == nil {
-			qc.Store(q)
-		}
-		return q, err
-	}, Connect: []string{"b"}, Window: window})
-	var got atomic.Int64
-	burst := make(chan error, 1)
-	go func() {
-		_ = a.Serve(func(_ string, _ []byte, s peerlink.Session) {
-			_, err := io.Copy(io.Discard, s)
-			burst <- err
-		})
-	}()
-	go func() {
-		_ = b.Serve(func(_ string, _ []byte, s peerlink.Session) {
-			buf := make([]byte, 64<<10)
-			for {
-				n, err := s.Read(buf)
-				got.Add(int64(n))
-				if err != nil {
-					return
-				}
+	t.Parallel()
+	wall := simWall()
+	synctest.Test(t, func(t *testing.T) {
+		const rate = 20e6 // bytes per second each way
+		nw := &memNet{inbox: map[string]chan memPacket{}, delay: 50 * time.Millisecond, rate: rate}
+		pa, pb := nw.listen("a"), nw.listen("b")
+		tr := &quic.Transport{Conn: pa}
+		const window = 16 << 20
+		var qc atomic.Pointer[quic.Conn] // the one connection a dials (Conns 0: one)
+		b := mustNew(t, quiclink.Config{PacketConn: pb, TLS: simTLS(serverTLS("b"), wall), Window: window})
+		a := mustNew(t, quiclink.Config{Dial: func(ctx context.Context, _ string, c *quic.Config) (*quic.Conn, error) {
+			q, err := tr.Dial(ctx, pb.LocalAddr(), simTLS(clientTLS("a", "b"), wall), c)
+			if err == nil {
+				qc.Store(q)
 			}
-		})
-	}()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		_ = a.Drain(ctx)
-		_ = b.Drain(ctx)
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	s, err := b.Open(ctx, "a", []byte("burst"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	initial := qc.Load().ConnectionStats().CongestionWindow // a has sent nothing yet
-	const burstBytes = 8 << 20
-	start := time.Now()
-	if _, err := s.Write(make([]byte, burstBytes)); err != nil {
-		t.Fatal(err)
-	}
-	_ = s.Close()
-	select {
-	case err := <-burst:
+			return q, err
+		}, Connect: []string{"b"}, Window: window})
+		var got atomic.Int64
+		type result struct {
+			n   int64
+			err error
+		}
+		burst := make(chan result, 1)
+		go func() {
+			_ = a.Serve(func(_ string, _ []byte, s peerlink.Session) {
+				n, err := io.Copy(io.Discard, s)
+				_ = s.Close()
+				burst <- result{n, err}
+			})
+		}()
+		go func() {
+			_ = b.Serve(func(_ string, _ []byte, s peerlink.Session) {
+				_, _ = io.Copy(io.Discard, readCounter{s, &got})
+				_ = s.Close()
+			})
+		}()
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = a.Drain(ctx)
+			_ = b.Drain(ctx)
+			_ = tr.Close()
+			_ = pa.Close()
+			_ = pb.Close()
+			time.Sleep(time.Minute) // quic-go's timers end
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		s, err := b.Open(ctx, "a", []byte("burst"))
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-ctx.Done():
-		t.Fatal("burst not received")
-	}
-	burstRate := burstBytes / time.Since(start).Seconds() / 1e6
-	after := qc.Load().ConnectionStats().CongestionWindow
-
-	up, err := a.Open(ctx, "b", []byte("up"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop := make(chan struct{})
-	go func() {
-		buf := make([]byte, 32<<10)
-		for {
-			select {
-			case <-stop:
-				_ = up.Close()
-				return
-			default:
-			}
-			if _, err := up.Write(buf); err != nil {
-				return
-			}
+		initial := qc.Load().ConnectionStats().CongestionWindow // a has sent nothing yet
+		const burstBytes = 8 << 20
+		start := time.Now()
+		if _, err := s.Write(make([]byte, burstBytes)); err != nil {
+			t.Fatal(err)
 		}
-	}()
-	defer close(stop)
-	r := rates(time.Second, 3*time.Second, &got) // slow start: ten round trips
-	grown := qc.Load().ConnectionStats().CongestionWindow
-	t.Logf("a's window %d B fresh, %d after b's burst (%.1f MB/s), %d after sending %.1f MB/s a to b; 100 ms RTT, bottleneck %.0f MB/s", initial, after, burstRate, grown, r[0], rate/1e6)
-	if after < initial {
-		t.Fatalf("a's window %d B after b's burst, want at least a fresh connection's %d", after, initial)
-	}
+		_ = s.Close()
+		var r result
+		select {
+		case r = <-burst:
+		case <-ctx.Done():
+			t.Fatal("burst not received in 30 s of the path's time")
+		}
+		if r.err != nil || r.n != burstBytes {
+			t.Fatalf("a read %d bytes of b's %d-byte burst, %v", r.n, burstBytes, r.err)
+		}
+		burstRate := burstBytes / time.Since(start).Seconds() / 1e6
+		after := qc.Load().ConnectionStats().CongestionWindow
+
+		up, err := a.Open(ctx, "b", []byte("up"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop := make(chan struct{})
+		sent := make(chan struct{})
+		go func() {
+			defer close(sent)
+			buf := make([]byte, 32<<10)
+			for {
+				select {
+				case <-stop:
+					_ = up.Close()
+					return
+				default:
+				}
+				if _, err := up.Write(buf); err != nil {
+					return
+				}
+			}
+		}()
+		const warm, d = time.Second, time.Second
+		time.Sleep(warm)
+		from := got.Load()
+		time.Sleep(d)
+		upRate := float64(got.Load()-from) / d.Seconds() / 1e6
+		close(stop)
+		<-sent
+		grown := qc.Load().ConnectionStats().CongestionWindow
+		t.Logf("a's window %d B fresh, %d after b's burst (%.1f MB/s), %d after sending %.1f MB/s a to b; 100 ms RTT, bottleneck %.0f MB/s", initial, after, burstRate, grown, upRate, rate/1e6)
+		if after < initial {
+			t.Fatalf("a's window %d B after b's burst, want at least a fresh connection's %d", after, initial)
+		}
+		if upRate < rate/2/1e6 {
+			t.Fatalf("a moved %.2f MB/s toward b after b's burst, want at least half the bottleneck's %.0f", upRate, rate/1e6)
+		}
+	})
+}
+
+// readCounter adds each Read's bytes to n.
+type readCounter struct {
+	r io.Reader
+	n *atomic.Int64
+}
+
+func (c readCounter) Read(b []byte) (int, error) {
+	k, err := c.r.Read(b)
+	c.n.Add(int64(k))
+	return k, err
 }
 
 // reorderingPath relays datagrams to target and back, each after delay;
 // every nth datagram each way (none: 0) waits late longer, so the next ones
-// overtake it. A rate (bytes per second each way, none: 0) makes the path a
-// bottleneck with an unbounded queue. Its listener closes with the test.
-func reorderingPath(t *testing.T, target string, delay time.Duration, nth int, late time.Duration, rate float64) string {
+// overtake it. Its listener closes with the test.
+func reorderingPath(t *testing.T, target string, delay time.Duration, nth int, late time.Duration) string {
 	t.Helper()
 	ta, err := net.ResolveUDPAddr("udp", target)
 	if err != nil {
@@ -277,8 +301,8 @@ func reorderingPath(t *testing.T, target string, delay time.Duration, nth int, l
 		_ = c.SetWriteBuffer(8 << 20)
 	}
 	var src atomic.Pointer[net.UDPAddr] // the one flow
-	toTarget := newDelayLine(delay, nth, late, rate, func(b []byte) { _, _ = up.Write(b) })
-	back := newDelayLine(delay, nth, late, rate, func(b []byte) {
+	toTarget := newDelayLine(delay, nth, late, func(b []byte) { _, _ = up.Write(b) })
+	back := newDelayLine(delay, nth, late, func(b []byte) {
 		if a := src.Load(); a != nil {
 			_, _ = pc.WriteToUDP(b, a)
 		}
@@ -313,8 +337,6 @@ func reorderingPath(t *testing.T, target string, delay time.Duration, nth int, l
 type delayLine struct {
 	delay, late time.Duration
 	nth, n      int
-	rate        float64   // bytes per second; 0: no limit
-	free        time.Time // when the bottleneck has sent what it holds
 	send        func([]byte)
 
 	mu     sync.Mutex
@@ -323,8 +345,8 @@ type delayLine struct {
 	closed bool
 }
 
-func newDelayLine(delay time.Duration, nth int, late time.Duration, rate float64, send func([]byte)) *delayLine {
-	l := &delayLine{delay: delay, late: late, nth: nth, rate: rate, send: send, wake: make(chan struct{}, 1)}
+func newDelayLine(delay time.Duration, nth int, late time.Duration, send func([]byte)) *delayLine {
+	l := &delayLine{delay: delay, late: late, nth: nth, send: send, wake: make(chan struct{}, 1)}
 	go l.run()
 	return l
 }
@@ -332,15 +354,7 @@ func newDelayLine(delay time.Duration, nth int, late time.Duration, rate float64
 func (l *delayLine) add(b []byte) {
 	l.mu.Lock()
 	l.n++
-	now := time.Now()
-	if l.rate > 0 {
-		if l.free.Before(now) {
-			l.free = now
-		}
-		l.free = l.free.Add(time.Duration(float64(len(b)) / l.rate * float64(time.Second)))
-		now = l.free
-	}
-	due := now.Add(l.delay)
+	due := time.Now().Add(l.delay)
 	if l.nth > 0 && l.n%l.nth == 0 {
 		due = due.Add(l.late)
 	}

@@ -112,7 +112,7 @@ func TestAckFrequencyOnReorderingPath(t *testing.T) {
 		t.Skip("moves data for seconds")
 	}
 	pc := listenUDP(t)
-	addr := reorderingPath(t, pc.LocalAddr().String(), 10*time.Millisecond, 20, 2*time.Millisecond, 0)
+	addr := reorderingPath(t, pc.LocalAddr().String(), 10*time.Millisecond, 20, 2*time.Millisecond)
 	b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b")})
 	a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", addr), Connect: []string{"b"}})
 	const size = 4 << 20
