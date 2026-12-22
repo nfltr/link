@@ -312,6 +312,20 @@ file conn.go
 old t = max(t, at+1)
 new _ = at
 
+mutant goaway-at-zero Trace.tla:GoAway
+dir .
+run ^TestDrainOnAClockThatHasNotMoved$
+file conn.go
+old max(int64(time.Since(c.t0)), c.lastPing, 1)
+new max(int64(time.Since(c.t0)), c.lastPing)
+
+mutant goaway-before-ping-time Trace.tla:GoAway
+dir .
+run ^TestGoAwayIsTimedAtOrPastEveryPingBeforeIt$
+file conn.go
+old max(int64(time.Since(c.t0)), c.lastPing, 1)
+new max(int64(time.Since(c.t0)), 1)
+
 mutant pong-coalesce-any Trace.tla:Pong
 dir .
 run ^TestPongCoalescesOnlyAsTheLastFrame$

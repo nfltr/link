@@ -2761,6 +2761,15 @@ clock's resolution, decides. Test: `TestPingBeforeGoAwayIsNotTheBarrier`
 puts a ping and the GOAWAY on the wire with the same clock reading
 (`goAwayAt` set to the ping's time) and checks that its pong does not
 close `Drained`, and that the next ping's does.
+On a clock that has not moved since the connection began (a test
+bubble's) the GOAWAY's reading is 0, the field's "not yet sent", and the
+pings before it carry times ahead of the clock: `Conn.goAway` stores at
+least 1 and at least the last ping's time, so the model's `GoAway` (a
+GOAWAY sent is sent, whatever the clock) holds there too. Before, every
+drain in a bubble waited its whole deadline for a pong that had already
+come. Tests: `TestDrainOnAClockThatHasNotMoved`,
+`TestGoAwayIsTimedAtOrPastEveryPingBeforeIt`; code mutants
+`goaway-at-zero`, `goaway-before-ping-time`.
 
 ## Findings
 

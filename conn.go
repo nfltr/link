@@ -267,7 +267,8 @@ type Conn struct {
 	// sentGA, peerGA: the GOAWAY this side sent (its first), the peer's
 	// (its first), each stored before goingAway.
 	sentGA, peerGA atomic.Pointer[GoAwayError]
-	// goAwayAt is time.Since(t0) when this side sent GOAWAY (0: not yet);
+	// goAwayAt is time.Since(t0) when this side sent GOAWAY (0: not yet;
+	// never 0 nor before lastPing once sent, Conn.goAway);
 	// drained is closed once a pong answered a ping sent after it:
 	// the peer read the GOAWAY, and every OPEN it sent before has arrived.
 	goAwayAt    atomic.Int64
@@ -756,7 +757,10 @@ func (c *Conn) goAway(drain time.Duration, why GoAwayReason, text string) error 
 	if traceOn {
 		traceEv(c.credit.tr, traceEvent{ev: "GoAway", n: int(ga.Reason)})
 	}
-	c.goAwayAt.CompareAndSwap(0, int64(time.Since(c.t0)))
+	// At least 1 (0 is "not yet": a clock that has not moved since t0, a
+	// test bubble's, would leave Drained open for ever) and at or past
+	// every ping buffered before (pingTime runs ahead of such a clock).
+	c.goAwayAt.CompareAndSwap(0, max(int64(time.Since(c.t0)), c.lastPing, 1))
 	c.flushLocked()
 	return c.werr
 }

@@ -71,7 +71,6 @@ func TestPingAfterGoAwayIsTimedPastIt(t *testing.T) {
 		c := newTestConn(a, testWindow, testWindow)
 		defer func() { _ = c.Close(); _ = b.Close() }()
 		frames := readRawFrames(b)
-		time.Sleep(time.Millisecond) // goAwayAt is 0 at t0: not yet sent
 		if err := c.goAway(0, GoAwayDrain, ""); err != nil {
 			t.Fatal(err)
 		}
@@ -92,6 +91,58 @@ func TestPingAfterGoAwayIsTimedPastIt(t *testing.T) {
 		case <-c.drained:
 			t.Fatal("Drained closed before any pong")
 		default:
+		}
+	})
+}
+
+// TestDrainOnAClockThatHasNotMoved: Trace.tla:GoAway — a GOAWAY sent on a
+// clock that has not moved since the connection began (a synctest
+// bubble's) still has a time, so its ping's pong closes Drained and Drain
+// returns after one round trip, not at its deadline (a time of 0 read as
+// no GOAWAY sent: every bubbled drain waited its whole bound; mutant
+// goaway-at-zero).
+func TestDrainOnAClockThatHasNotMoved(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dm, lm, _, _ := bubbleMuxes(t, nil)
+		defer func() { _ = dm.Close(); _ = lm.Close() }()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		start := time.Now()
+		if err := dm.Drain(ctx); err != nil {
+			t.Fatalf("Trace.tla:GoAway: Drain: %v, want nil", err)
+		}
+		if d := time.Since(start); d != 0 {
+			t.Fatalf("Trace.tla:GoAway: Drain of an idle connection took %v of the bubble's clock, want 0 (the GOAWAY's pong ends it)", d)
+		}
+	})
+}
+
+// TestGoAwayIsTimedAtOrPastEveryPingBeforeIt: Trace.tla:GoAway — on a
+// clock that has not moved, pings buffered before the GOAWAY carry times
+// ahead of the clock; the GOAWAY's time is at or past the last of them,
+// so none of their pongs closes Drained (mutant goaway-before-ping-time).
+func TestGoAwayIsTimedAtOrPastEveryPingBeforeIt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		a, b := net.Pipe()
+		c := newTestConn(a, testWindow, testWindow)
+		defer func() { _ = c.Close(); _ = b.Close() }()
+		frames := readRawFrames(b)
+		var last int64
+		for range 3 {
+			c.ping()
+			f := nextRawFrame(t, frames, "Trace.tla:Ping")
+			if f.typ != typePing {
+				t.Fatalf("Trace.tla:Ping: frame type %d written, want a ping", f.typ)
+			}
+			last = int64(binary.BigEndian.Uint64(f.body)) // #nosec G115 -- our own time
+		}
+		if err := c.goAway(0, GoAwayDrain, ""); err != nil {
+			t.Fatal(err)
+		}
+		if at := c.goAwayAt.Load(); at < last {
+			t.Fatalf("Trace.tla:GoAway: the GOAWAY is timed %d, before the ping buffered ahead of it (%d): that ping's pong would close Drained", at, last)
 		}
 	})
 }
