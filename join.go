@@ -310,7 +310,7 @@ func (j *joint) dir(i int) {
 	// To a peer without counted resets, the reset goes on as before them:
 	// after the copy ends.
 	if dst.m.c.countsResets() {
-		src.onReset.Store(&ahead)
+		src.onPeerReset(ahead)
 	}
 	j.s[i].startPump(w, func(n int64, err error) { j.ended(i, n, err, w.err) })
 }
@@ -330,7 +330,7 @@ func resetAhead(src, dst *Session, failed func(error)) {
 			dst.abortAhead(a, uint64(base+int64(n))) // #nosec G115 -- as base
 		}()
 	}
-	src.onReset.Store(&pass)
+	src.onPeerReset(pass)
 }
 
 // ahead passes direction i's source's reset on to its destination ahead

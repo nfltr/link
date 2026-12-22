@@ -1304,8 +1304,20 @@ new 	c.dropLocked(sid)\n\tc.mu.Unlock()\n\treturn false, nil
 mutant hop-reset-not-ahead TraceRelayedClose.tla:JAhead
 run ^(TestResetReachesAStuckReader|TestResetAheadEndsAtTheFarEndsClose)$
 file join.go
-old 	src.onReset.Store(&ahead)
+old 	src.onPeerReset(ahead)
 new 	_ = ahead
+
+mutant hop-early-reset-missed RelayedClose.tla:JStart
+run ^TestResetBeforeTheJoinReachesAStuckReader$
+file mux.go
+old 	s.onReset.Store(&h)\n\ts.passReset()
+new 	s.onReset.Store(&h)
+
+mutant early-reset-count-unkept RelayedClose.tla:JStart
+run ^TestResetBeforeTheJoinReachesAStuckReader$
+file mux.go
+old 				s.resetN.Store(&n)
+new 				_ = n
 
 mutant hop-ahead-drops-prefix TraceRelayedClose.tla:JAhead
 run ^(TestResetReachesAStuckReader|TestResetDeliversPrefix)$

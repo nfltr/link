@@ -165,6 +165,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Session.shut` | field | `EndAckLeg.tla`: SClose |
 | `link.Session.aheadOut` | field | `RelayedClose.tla`: cahead |
 | `link.Session.onReset` | field | `RelayedClose.tla`: JAhead |
+| `link.Session.resetN` | field | `RelayedClose.tla`: jtold |
 | `link.Session.readN` | field | none: a joint's count base (the bytes a Read took before the join), not protocol state |
 | `link.Session.wd` | field | `SessionWrite.tla`: past |
 | `link.Session.wdCh` | field | `SessionWrite.tla`: ch |

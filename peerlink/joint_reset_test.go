@@ -110,6 +110,16 @@ type resetPath struct {
 
 func newResetPath(t *testing.T, cCfg link.Config, wrap func(endLeg) net.Conn) *resetPath {
 	t.Helper()
+	p, join := newUnjoinedResetPath(t, cCfg, wrap)
+	join()
+	return p
+}
+
+// newUnjoinedResetPath is newResetPath before the relay joined its two
+// sessions: join starts the joint and returns once C's open was
+// answered (the joint may not have started its two directions yet).
+func newUnjoinedResetPath(t *testing.T, cCfg link.Config, wrap func(endLeg) net.Conn) (*resetPath, func()) {
+	t.Helper()
 	rm, aAcc, stopA := memConn(t, link.Config{}) // relay -> A
 	cm, rAcc, stopC := memConn(t, cCfg)          // C -> relay
 	c, err := cm.Open(context.Background(), []byte("c"))
@@ -135,21 +145,20 @@ func newResetPath(t *testing.T, cCfg link.Config, wrap func(endLeg) net.Conn) *r
 		t.Fatal(err)
 	}
 	joined := make(chan struct{})
-	go func() { _ = peerlink.Join(rc, wrap(ra)); close(joined) }()
-	if err := c.Answered(context.Background()); err != nil {
-		t.Fatal(err)
+	join := func() {
+		t.Helper()
+		go func() { _ = peerlink.Join(rc, wrap(ra)); close(joined) }()
+		if err := c.Answered(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// Join answers C before it starts its two directions: a reset that
-	// reached it in between would go on only after the bytes (a reset
-	// before a join began is not these tests').
-	synctest.Wait()
 	return &resetPath{a: a, c: c, stop: func() {
 		_ = a.Close()
 		_ = c.Close()
 		<-joined
 		stopA()
 		stopC()
-	}}
+	}}, join
 }
 
 // The joint's direction from C fails onto A's reset session (C's byte
@@ -266,4 +275,50 @@ func TestRelayedResetReachesAStuckReader(t *testing.T) {
 			t.Fatalf("C read %d of %d bytes, then %v: want every byte, then the reset", len(got), len(data), err)
 		}
 	})
+}
+
+// A reset that reached the relay's session before its joint started (Join
+// answers a session, then starts its two directions; here A resets before
+// the relay joins at all) still goes on at once: A writes more than C's
+// window and resets, then the relay joins. C, which never reads, learns
+// of the reset, and still reads every byte, then the reset, between two
+// link sessions (link's own join) and with A's behind a wrapper with
+// Unwrap. Before, a joint took only a reset its session read after the
+// direction started: this one went on after the bytes still to copy,
+// which waited for C's window for ever (spec/RelayedClose.tla JStart,
+// ResetTakesEffect, mutant join-misses-early-reset).
+func TestRelayedResetBeforeTheJoinReachesAStuckReader(t *testing.T) {
+	t.Parallel()
+	for name, wrap := range map[string]func(endLeg) net.Conn{
+		"link":   func(s endLeg) net.Conn { return s.(net.Conn) },
+		"unwrap": func(s endLeg) net.Conn { return unwrapLeg{endLeg: s} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				cfg := link.Config{Window: link.MinWindow, WindowMax: link.MinWindow}
+				p, join := newUnjoinedResetPath(t, cfg, wrap)
+				defer p.stop()
+				data := bytes.Repeat([]byte("early"), (link.MinWindow+link.MinWindow/2)/5)
+				if _, err := p.a.Write(data); err != nil { // the relay's window holds them all
+					t.Fatal(err)
+				}
+				_ = p.a.Reset()
+				synctest.Wait() // the relay's session read the reset: no joint yet
+				join()
+				select {
+				case <-p.c.Done():
+				case <-time.After(30 * time.Second):
+					t.Fatal("C, which never reads, never learned of the reset that came before the join (its session still runs)")
+				}
+				if !errors.Is(p.c.Err(), link.ErrReset) {
+					t.Fatalf("C's Err %v: want the reset", p.c.Err())
+				}
+				got, err := io.ReadAll(p.c)
+				if !bytes.Equal(got, data) || !errors.Is(err, link.ErrReset) {
+					t.Fatalf("C read %d of %d bytes, then %v: want every byte, then the reset", len(got), len(data), err)
+				}
+			})
+		})
+	}
 }

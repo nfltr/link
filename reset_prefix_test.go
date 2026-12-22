@@ -341,6 +341,59 @@ func TestResetReachesAStuckReader(t *testing.T) {
 	}
 }
 
+// A reset the hop's session read before the hop joined it (Join answers
+// a session, then starts its two directions: here A resets before the
+// hop joins at all) still goes on at once: A writes more than C's
+// window and resets, then the hop joins. C, which never reads, learns of
+// the reset and still reads every byte, then ErrReset. Before, a joint
+// took only a reset read after its direction started: this one went on
+// after the bytes still to copy, which waited for C's window for ever
+// (spec/RelayedClose.tla JStart, ResetTakesEffect, mutant
+// join-misses-early-reset).
+func TestResetBeforeTheJoinReachesAStuckReader(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		wide := Config{Window: 4 * prefixWindow, WindowMax: 4 * prefixWindow, Auth: testToken}
+		narrow := Config{Window: prefixWindow, WindowMax: prefixWindow, Auth: testToken}
+		inAcc, cAcc := make(chan *Session, 1), make(chan *Session, 1)
+		am, _ := pipeMuxes(t, wide, wide, nil, acceptTo(inAcc))
+		toC, _ := pipeMuxes(t, narrow, narrow, nil, acceptTo(cAcc))
+		a, err := am.Open(context.Background(), []byte("a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := bytes.Repeat([]byte("early"), (prefixWindow+prefixWindow/2)/5)
+		if _, err := a.Write(data); err != nil { // the hop's window holds them all
+			t.Fatal(err)
+		}
+		in := within(t, inAcc, "the hop never accepted A's session")
+		out, err := toC.Open(context.Background(), []byte("c"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = a.Reset()
+		synctest.Wait() // the hop's session read the reset: no joint yet
+		go func() { _ = join(in, out) }()
+		c := within(t, cAcc, "C never accepted the hop's session")
+		select {
+		case <-c.Done():
+		case <-time.After(30 * time.Second):
+			t.Fatal("C, which never reads, never learned of the reset that came before the join (its session still runs)")
+		}
+		if !errors.Is(c.Err(), ErrReset) {
+			t.Fatalf("C's Err %v: want the reset", c.Err())
+		}
+		got, err := readAll(t, c, "C's reads never ended")
+		if !bytes.Equal(got, data) || !errors.Is(err, ErrReset) {
+			t.Fatalf("C read %d of %d bytes, then %v: want every byte, then ErrReset", len(got), len(data), err)
+		}
+		time.Sleep(time.Second)
+		if n := toC.Sessions(); n != 0 {
+			t.Fatalf("the hop holds %d sessions after C read the prefix: want none", n)
+		}
+	})
+}
+
 // A far end that never reads and then closes ends the hop's copy: its
 // close tells the hop to stop sending the prefix (the hop holds nothing
 // for it after).

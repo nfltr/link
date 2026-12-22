@@ -4,7 +4,8 @@
 (* relayed path recorded (-tags linktrace, LINKTRACE_RELAYED;              *)
 (* trace_relayed_on.go) must be steps of RelayedClose.tla, in order. The   *)
 (* bytes are not logged (A's writes, J's and C's receipt of data, J's      *)
-(* copies, C's reads and writes): TLC takes any of them between two logged *)
+(* copies, C's reads and writes), nor the joint's start (a test marks the   *)
+(* path's sessions once it runs): TLC takes any of them between two logged *)
 (* steps, with K = 1. ARet is an observation, no step: what A's wait for   *)
 (* its ENDACK returned must be the model's ret (CloseTruth on the code's   *)
 (* own result). The trace is accepted when TLC reaches its end:            *)
@@ -17,7 +18,7 @@ traceVars == <<vars, l>>
 E == Log[l]
 
 Env == AWrite \/ (JRecv /\ Head(toJ) = "d") \/ D1Copy \/ (CRecv /\ Head(toC) = "d")
-       \/ (CDrop /\ Head(toC) = "d") \/ CRead \/ CEnd \/ CWrite
+       \/ (CDrop /\ Head(toC) = "d") \/ CRead \/ CEnd \/ CWrite \/ JStart
 
 \* A frame J received: the code's abort (a RESET, an ABORT) is the model's rst.
 JFrame(t) == IF t = "abort" THEN "rst" ELSE t

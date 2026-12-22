@@ -390,8 +390,12 @@ func (m *Mux) serve(f rxFrame, accept func([]byte, *Session)) {
 			case f.Reset:
 				s.fail(ErrReset)
 			}
-			if h := s.onReset.Load(); h != nil && f.Reset && !s.peerHalf.Load() {
-				(*h)(f.count) // a joint sends its reset on at once (a FIN first: the tail, the FIN, then it)
+			if f.Reset && !s.peerHalf.Load() {
+				// a joint sends its reset on at once (a FIN first: the
+				// tail, the FIN, then it); one that starts later asks for it
+				n := f.count
+				s.resetN.Store(&n)
+				s.passReset()
 			}
 			if f.ahead {
 				// The reset came ahead of bytes it counts (WIRE.md section
@@ -738,8 +742,11 @@ type Session struct {
 	readN      atomic.Int64 // bytes Read took (a joint's count base: Join forwards the rest)
 	aheadOut   atomic.Bool  // this side's reset went ahead of bytes it still sends (abortAhead)
 	// onReset, set by a joint, gets the count of the peer's reset of
-	// the session (its receive loop: it must not block).
+	// the session (its receive loop: it must not block), once: at the
+	// reset's receipt, or when the joint set it after (passReset).
+	// resetN is that count, once the reset came (no FIN before it).
 	onReset atomic.Pointer[func(count uint64)]
+	resetN  atomic.Pointer[uint64]
 
 	err     atomic.Pointer[error] // why the session was cut; nil: it ends with io.EOF
 	finRead atomic.Bool           // the peer's FIN was read before the cut: reads still end with io.EOF
@@ -1549,6 +1556,26 @@ func (s *Session) Reset() error {
 		}
 	})
 	return nil
+}
+
+// onPeerReset sets a joint's hook (onReset): h gets the count of the
+// peer's reset when it comes, or now when it came before the joint
+// started this direction (spec/RelayedClose.tla JStart, mutant
+// join-misses-early-reset).
+func (s *Session) onPeerReset(h func(count uint64)) {
+	s.onReset.Store(&h)
+	s.passReset()
+}
+
+// passReset gives the joint's hook the count of the peer's reset, once:
+// the receive loop calls it when the reset comes, the joint once it set
+// its hook.
+func (s *Session) passReset() {
+	if n := s.resetN.Load(); n != nil {
+		if h := s.onReset.Swap(nil); h != nil {
+			(*h)(*n)
+		}
+	}
 }
 
 // abortAhead resets the session with a (a joint passing on its other

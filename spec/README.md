@@ -668,6 +668,24 @@ ended); `RelayedCloseReset.cfg` sets `Chained`. Mutant `ahead-never-cut`
 (the old one-reset rule) fails `PrefixEnds`; witness `WitnessCutAhead`
 is reached. Test: `TestResetAheadCutShortEndsThePrefix` (failed before).
 
+A reset before the joint runs (2026-12-23): `Join` answers a session,
+then starts its two directions, and a hop may join a session its peer
+already reset. The joint's hook took only a reset the session read
+after the direction started; an earlier one went on after the last byte
+still to copy, so a far end that never reads never learned of it.
+`RelayedClose.tla` gains the joint's start (`JStart`: before it J's Mux
+reads A's frames and no direction runs) and `jtold` (how the joint
+learned of the reset: at its receipt, or at its start). The fix: the
+session keeps its peer's reset's count (`Session.resetN`) and a joint
+setting its hook is given it at once (`Session.onPeerReset`), each
+reset once. Mutant `join-misses-early-reset` (the code before) fails
+`ResetTakesEffect`: A writes two bytes and resets, J's Mux reads all
+three frames, the joint starts, copies the one byte C's window takes,
+and C, which stopped reading, never fails. Witness `WitnessEarlyReset`
+is reached. Tests: `TestResetBeforeTheJoinReachesAStuckReader`,
+peerlink `TestRelayedResetBeforeTheJoinReachesAStuckReader` (both
+failed before).
+
 ## A joint's side closed whole (JoinClose.tla, 2026-11-12)
 
 nfltr's connect conformance `TestE2EE/exit_10` flaked on Linux: a client

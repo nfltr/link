@@ -987,11 +987,13 @@ mutants)
 	# count); no reset ahead, so a far end that never reads never learns
 	# of it; a hop dropping the bytes it had not passed on; a hop whose
 	# copy ended short of its reset's count (A's connection died with the
-	# rest) sending nothing more.
-	for m in reset-overtakes-data stuck-reader-blocks-reset relay-drops-prefix ahead-never-cut; do
+	# rest) sending nothing more; a joint never told of a reset its
+	# session read before it started its two directions (the code before:
+	# Join answers a session, then starts them).
+	for m in reset-overtakes-data stuck-reader-blocks-reset relay-drops-prefix ahead-never-cut join-misses-early-reset; do
 		job mutant RelayedCloseReset.cfg 'Mutant = "none"' "Mutant = \"$m\"" RelayedClose.tla
 	done
-	for w in WitnessAhead WitnessStuckReset WitnessCutAhead; do job witness RelayedCloseReset.cfg $w RelayedClose.tla; done
+	for w in WitnessAhead WitnessStuckReset WitnessCutAhead WitnessEarlyReset; do job witness RelayedCloseReset.cfg $w RelayedClose.tla; done
 	# Two joints' holds (HopHold.tla): a hold that ends at
 	# the ENDACK (the code since RELAYCLOSE: crossing half closes wait for
 	# each other until the idle bound resets both), no hold, an end
