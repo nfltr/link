@@ -1,2 +1,4 @@
+Incompatible changes:
+- Open.Abort: removed
 Compatible changes:
 - (*Conn).Progress: added
