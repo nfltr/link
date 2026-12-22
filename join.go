@@ -315,6 +315,24 @@ func (j *joint) dir(i int) {
 	j.s[i].startPump(w, func(n int64, err error) { j.ended(i, n, err, w.err) })
 }
 
+// resetAhead is a peerlink joint's dir share of the above: every byte
+// read from src from now on is written to dst, so src's peer's reset
+// (its count n) goes on to dst at once with the count base+n.
+func resetAhead(src, dst *Session, failed func(error)) {
+	if !dst.m.c.countsResets() {
+		return
+	}
+	base := int64(dst.m.c.credit.txOf(dst.id)) - src.readN.Load() // #nosec G115 -- a session's bytes fit
+	pass := func(n uint64) {
+		go func() {
+			a := abortFor(src.Err())
+			failed(a)
+			dst.abortAhead(a, uint64(base+int64(n))) // #nosec G115 -- as base
+		}()
+	}
+	src.onReset.Store(&pass)
+}
+
 // ahead passes direction i's source's reset on to its destination ahead
 // of the bytes still to copy (count in all): recorded as the joint's end.
 func (j *joint) ahead(i int, count uint64) {

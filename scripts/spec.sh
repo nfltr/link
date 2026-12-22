@@ -963,7 +963,9 @@ mutants)
 	# its connection's end; the joint's onward wait past the far end's
 	# connection's end; a failure after the FIN read as the reads' end
 	# (the code before: every byte, then a reset); the joint's failed
-	# write aborting the client before the tail (the code before); an
+	# write aborting the client before the tail (the code before), or its
+	# sync of the client's end onto the failed session doing so (peerlink's
+	# joint.sync before); an
 	# idle bound that pings restart, so a mute far end holds a Close for
 	# ever (relay psConn.Close before: V1READY's 600 s hang); a reset
 	# here that keeps the session's ENDACK wait (v0.12.19's Reset), and a
@@ -972,7 +974,7 @@ mutants)
 	# (closeAckErr before).
 	# The far end's Mux acknowledging the FIN it received,
 	# before its program read it (its program may still fail).
-	for m in close-before-ack relay-read-ack ack-lost-hang sync-hang fail-drops-fin abort-at-write-fail liveness-counts-as-progress reset-keeps-endack-wait close-after-reset-waits close-acks ack-on-receipt reset-after-fin-closes; do
+	for m in close-before-ack relay-read-ack ack-lost-hang sync-hang fail-drops-fin abort-at-write-fail abort-at-sync-fail liveness-counts-as-progress reset-keeps-endack-wait close-after-reset-waits close-acks ack-on-receipt reset-after-fin-closes; do
 		job mutant "$rc1" 'Mutant = "none"' "Mutant = \"$m\"" RelayedClose.tla
 	done
 	for w in WitnessExitThenEof WitnessFinThenAbort WitnessHeld WitnessCloseErr WitnessIdle WitnessResetWaiting WitnessResetFirst WitnessCClose WitnessResetAfterArrival WitnessReadThenClose WitnessResetAfterFin; do job witness "$rc1" $w RelayedClose.tla; done

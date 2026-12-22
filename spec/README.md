@@ -480,7 +480,9 @@ Mutants: `close-before-ack` (the SDK's code before) and
 `relay-read-ack` (the first fix) (`CloseTruth`), `ack-lost-hang`
 (`CloseEnds`), `sync-hang` (`SyncEnds`), `fail-drops-fin` (link's code
 before) and `abort-at-write-fail` (the joint's code before)
-(`TailDelivered`), `liveness-counts-as-progress` (`CloseEnds`,
+(`TailDelivered`), `abort-at-sync-fail` (peerlink's joint before: C's
+end (`CFin`), synced onto A's failed session, aborted C at once, before
+the tail; `ResetDeliversPrefix`), `liveness-counts-as-progress` (`CloseEnds`,
 `SyncEnds`), `reset-keeps-endack-wait` (link v0.12.19: `Session.Reset`
 kept the ENDACK wait, so a `CloseWriteSync` after it waited the 30 s idle
 bound; nfltr connect's `Pump`, a local EOF then a local failure) and
@@ -575,7 +577,21 @@ takes the code's rule (`D0Fail`: held only while d1 runs; d1 done when
 it synced; mutant `abort-at-write-fail` still violates `TailDelivered`),
 and the recorder logs `JSyncFail`, `D0CFail` only once C's connection
 ended. Not recorded: peerlink's joint (`peerlink/join_close_test.go`;
-its holds are `TraceHopHold.tla`'s). A link `Join` hop
+its holds are `TraceHopHold.tla`'s). J is any joint: link's `join`, or
+peerlink's copy joint (`peerlink/chain.go`), whose sides may be link
+sessions behind wrappers (followed through `Unwrap` or not), quiclink
+sessions or plain conns. Each takes the rules its sides allow: d0's
+hold (`D0Fail` held: `cutLater`, `takeCut`) for any side whose reads
+end once it was cut (a link session, or a session with `Done`), on a
+failed write and on a failed sync of C's end alike; the reset ahead
+(`JAhead`: `linkhook.ResetAhead`) only between two link sessions it
+reaches (a plain conn, a quiclink session or a wrapper without `Unwrap`
+takes the reset after the bytes, the only order those allow). Every
+byte accepted before a non-abort close reaches the peer before the peer
+sees the end; a reset arrives after exactly the bytes written before
+it; a reset comes only from a flagged abort or a failure; both ends
+terminate (`peerlink/joint_reset_test.go`; pipe TestStreamVersionByte
+relayed lost the version byte about once in 1,200 runs before). A link `Join` hop
 whose onward peer lacks the bit acknowledges at the onward pong (the
 next hop read it).
 

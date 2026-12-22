@@ -968,6 +968,41 @@ file chain.go
 old \tj.syncing = false\n
 new \t// (dropped) syncing = false\n
 
+mutant joint-write-fail-aborts-now RelayedClose.tla:D0Fail
+dir peerlink
+run ^TestRelayedResetAfterTheFailedDirection$
+file chain.go
+old 		case readsEnd(dst) && j.cutLater(i, abortOf(werr)):
+new 		case false && readsEnd(dst) && j.cutLater(i, abortOf(werr)):
+
+mutant joint-sync-fail-aborts-now RelayedClose.tla:D0Fail
+dir peerlink
+run ^TestRelayedResetAfterTheFailedDirection$
+file chain.go
+old 			if !readsEnd(dst) || !j.cutLater(i, abortOf(err)) { // spec/RelayedClose.tla D0Fail held, mutant abort-at-sync-fail
+new 			if true || !readsEnd(dst) || !j.cutLater(i, abortOf(err)) { // spec/RelayedClose.tla D0Fail held, mutant abort-at-sync-fail
+
+mutant joint-end-sync-fail-aborts-now RelayedClose.tla:D0Fail
+dir peerlink
+run ^TestRelayedResetAfterTheFailedDirection$
+file chain.go
+old 						if !readsEnd(dst) || !j.cutLater(i, abortOf(err)) { // as sync's
+new 						if true || !readsEnd(dst) || !j.cutLater(i, abortOf(err)) { // as sync's
+
+mutant joint-cut-never-taken RelayedClose.tla:D1End
+dir peerlink
+run ^TestRelayedResetAfterTheFailedDirection$
+file chain.go
+old 	if a := j.takeCut(); a != nil && err == nil && werr == nil {
+new 	if a := j.takeCut(); false && a != nil && err == nil && werr == nil {
+
+mutant joint-reset-not-ahead RelayedClose.tla:JAhead
+dir peerlink
+run ^TestRelayedResetReachesAStuckReader$
+file chain.go
+old 		linkhook.ResetAhead(s, ds, func(err error) { j.fail(abortOf(err)) })
+new 		_, _ = s, ds
+
 mutant eal-cut-drops-end-recheck TraceEndAckLeg.tla:Cut
 dir peerlink/quiclink
 run ^TestEndAckAnswerBeforeCutWins$

@@ -26,6 +26,11 @@ var (
 	GoingAway func(c any) bool
 	// Flush is (*link.Conn).flush.
 	Flush func(c any) error
+	// ResetAhead makes a joint pass src's peer's reset on to dst at once,
+	// ahead of the bytes it still copies from src to dst, counting every
+	// byte dst gets (link's join does so for its own); failed gets the
+	// reset as it goes. Nothing goes ahead to a peer without counted resets.
+	ResetAhead func(src, dst any, failed func(error))
 
 	// TraceHopHold and TraceHopRead are peerlink's two-joint trace
 	// recorder (spec/TraceHopHold.tla) for the tests of a module that

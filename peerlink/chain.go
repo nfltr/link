@@ -54,7 +54,12 @@ var (
 // when a *link.Session's peer closed it whole); an error on one side
 // aborts the other: AbortWith on a ChainSession (an *link.Abort received
 // goes on with Hops+1, a local cause with Hops 0), Reset on a Session,
-// an RST on a *net.TCPConn (SetLinger(0)), else Close.
+// an RST on a *net.TCPConn (SetLinger(0)), else Close. A reset reaches
+// the other side after exactly the bytes written before it: a write (or
+// an end's sync) that failed onto a cut session leaves the abort to the
+// direction still reading that session's last bytes, and between two
+// link sessions a reset goes on at once, counting the bytes still to
+// copy (link's join's rule).
 //
 // A clean end passed onto a *link.Session (SyncsEnd) ends its direction
 // once the session's peer read it (link.Session.CloseWriteSync); a source conn
@@ -387,7 +392,8 @@ type joint struct {
 	// Sync; the other direction's clean end waits meanwhile (fin).
 	syncing bool
 	fin     func()
-	tr      traceState // linktrace builds only (trace_on.go)
+	cut     *link.Abort // the abort of a conn left to the direction writing it (cutLater)
+	tr      traceState  // linktrace builds only (trace_on.go)
 }
 
 // movedBytes is link.HopEvent.Moved.
@@ -475,6 +481,13 @@ func (j *joint) dir(i int) {
 		w.jc = j
 	}
 	end := func(n int64, err error) { j.ended(i, n, err, w.err) }
+	if s, ds := linkOf(src), linkOf(w.c); s != nil && ds != nil {
+		// src's peer's reset goes on to dst at once, ahead of the bytes
+		// still to copy, counting every byte dst gets, as link's own join
+		// does: a far end that never reads learns of it (spec/RelayedClose.tla
+		// JAhead, ResetTakesEffect, mutant stuck-reader-blocks-reset)
+		linkhook.ResetAhead(s, ds, func(err error) { j.fail(abortOf(err)) })
+	}
 	if s := native(src); s != nil {
 		linkhook.Pump(s, w, end)
 		return
@@ -567,6 +580,16 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 	j.over[i] = true
 	j.mu.Unlock()
 	src, dst := j.c[i], j.c[1-i]
+	if a := j.takeCut(); a != nil && err == nil && werr == nil {
+		// the other direction's write or end onto src failed (src was
+		// cut) and left dst's abort to this one: src's bytes went on,
+		// then its end, then the failure (spec/RelayedClose.tla D1End
+		// with d0 held)
+		j.closeWrite(dst)
+		j.abort(dst, a)
+		j.finish()
+		return
+	}
 	switch {
 	case werr != nil:
 		switch {
@@ -589,11 +612,12 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 			a := &link.Abort{Code: link.CodeTimeout, Msg: "write deadline"}
 			j.abort(src, a)
 			j.abort(dst, a)
-		case linkOf(dst) != nil && !j.otherOver(i):
+		case readsEnd(dst) && j.cutLater(i, abortOf(werr)):
 			// the session dst was cut while the direction from it still
-			// runs (its Pump ends): that one ends src after the bytes dst
-			// read (spec/RelayedClose.tla TailDelivered, mutant
-			// abort-at-write-fail)
+			// runs (its reads end): that one ends src after the bytes dst
+			// read (spec/RelayedClose.tla TailDelivered, D0Fail held,
+			// mutant abort-at-write-fail), also behind a wrapper without
+			// Unwrap (a relay's budgeted leg) and on a quiclink session
 		default:
 			j.abort(src, abortOf(werr))
 		}
@@ -622,7 +646,9 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 			end := func() {
 				if ds != nil {
 					if err := ds.CloseWriteSync(); err != nil {
-						j.abort(src, abortOf(err))
+						if !readsEnd(dst) || !j.cutLater(i, abortOf(err)) { // as sync's
+							j.abort(src, abortOf(err))
+						}
 					} else {
 						ackEnd(src)
 					}
@@ -662,7 +688,7 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 			}
 			end()
 		} else if ds != nil {
-			j.sync(src, dst, ds)
+			j.sync(i, src, dst, ds)
 			return
 		} else if j.hold(func() { j.closeWrite(dst); ackEnd(src) }, false) {
 			return
@@ -672,6 +698,37 @@ func (j *joint) ended(i int, n int64, err, werr error) {
 		}
 	}
 	j.finish()
+}
+
+// readsEnd reports whether c's reads end once it was cut: a link session
+// (followed through Unwrap) or a session with Done (a quiclink one, a
+// wrapper passing Done on); a plain conn's may wait for ever. Such a
+// session's CloseWriteSync fails only once it was reset or its
+// connection ended (its Done may close a moment later).
+func readsEnd(c net.Conn) bool { return linkOf(c) != nil || doneOf(c) != nil }
+
+// cutLater reports whether direction i, whose write or end onto its
+// destination failed because that was cut, leaves the abort of its
+// source (a) to the other direction, which still runs: that one aborts
+// it after the bytes it reads from the cut destination, never before
+// (spec/RelayedClose.tla D0Fail held; link's joint.cutLater).
+func (j *joint) cutLater(i int, a *link.Abort) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.over[1-i] {
+		return false
+	}
+	j.cut = a
+	return true
+}
+
+// takeCut is the abort cutLater left, nil when none.
+func (j *joint) takeCut() *link.Abort {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	a := j.cut
+	j.cut = nil
+	return a
 }
 
 // otherOver reports whether the direction other than i ended.
@@ -711,8 +768,10 @@ func (j *joint) closeWrite(dst net.Conn) {
 // CloseWrite reached the peer (Session.CloseWriteSync): a clean end at src only
 // then; a connection that ends first aborts src (spec/Join.tla, relay-core finding 23). The other
 // direction's clean end waits (hold) until the next hop's receipt, so src reads no EOF while
-// its own tail may still be lost.
-func (j *joint) sync(src, dst net.Conn, ds endSyncer) {
+// its own tail may still be lost. A sync that fails because dst was cut
+// while the direction from dst still runs leaves src's abort to that one
+// (cutLater), after the bytes it reads.
+func (j *joint) sync(i int, src, dst net.Conn, ds endSyncer) {
 	j.mu.Lock()
 	j.syncing = true // before the CloseWrite: the peer's FIN after it is held
 	if traceOn {
@@ -736,7 +795,9 @@ func (j *joint) sync(src, dst net.Conn, ds endSyncer) {
 			err = ds.CloseWriteSync()
 		}
 		if err != nil {
-			j.abort(src, abortOf(err))
+			if !readsEnd(dst) || !j.cutLater(i, abortOf(err)) { // spec/RelayedClose.tla D0Fail held, mutant abort-at-sync-fail
+				j.abort(src, abortOf(err))
+			}
 		} else {
 			if traceOn {
 				traceJoin(j, "Acked", 0) // spec/TraceHopHold.tla: the far end's ENDACK

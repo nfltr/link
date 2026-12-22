@@ -294,6 +294,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `pathswitch.pstream.s` | field | `DirectPath.tla`: st |
 | `peerlink.joint.c` | field | none: conn plumbing |
 | `peerlink.joint.chain` | field | none: chain metadata |
+| `peerlink.joint.cut` | field | `RelayedClose.tla`: d0 |
 | `peerlink.joint.done` | field | none: completion callback |
 | `peerlink.joint.err` | field | none: error report |
 | `peerlink.joint.fin` | field | `Join.tla`: d1 |

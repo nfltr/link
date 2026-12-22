@@ -16,4 +16,5 @@ func init() {
 	linkhook.WriteBuffers = func(s any, bufs [][]byte) (int64, error) { return s.(*Session).writeBuffers(bufs) }
 	linkhook.GoingAway = func(c any) bool { return c.(*Conn).isGoingAway() }
 	linkhook.Flush = func(c any) error { return c.(*Conn).flush() }
+	linkhook.ResetAhead = func(src, dst any, failed func(error)) { resetAhead(src.(*Session), dst.(*Session), failed) }
 }
