@@ -4,6 +4,7 @@
 package quiclink_test
 
 import (
+	"container/heap"
 	"context"
 	"crypto/tls"
 	"fmt"
@@ -225,13 +226,16 @@ func simBlackout(t *testing.T, seed uint64, wall time.Time) error {
 }
 
 // memNet is an in-memory UDP network for a synctest bubble: each packet
-// arrives delay (0: 5 ms) after it was sent, unless the network is down
-// (dropped). A rate (bytes per second, 0: none) makes each sender's link
-// a bottleneck with an unbounded queue: a packet leaves once the ones
-// before it have.
+// arrives delay (0: 5 ms) after it was sent, in the order sent, unless
+// the network is down (dropped). A rate (bytes per second, 0: none) makes
+// each sender's link a bottleneck with an unbounded queue: a packet
+// leaves once the ones before it have. Every nth packet a sender sends
+// (0: none) arrives late later, so the next ones overtake it.
 type memNet struct {
 	delay time.Duration
 	rate  float64
+	nth   int
+	late  time.Duration
 	mu    sync.Mutex
 	down  bool
 	muted memAddr // packets from it are dropped on arrival (sent before the mute too)
@@ -263,15 +267,19 @@ func (n *memNet) mute(a memAddr) {
 func (n *memNet) listen(name string) *memPC {
 	ch := make(chan memPacket, 1024)
 	n.mu.Lock()
-	n.inbox[name] = ch
+	// A UDP address with a port of its own: the trace recorders tell a
+	// connection's two ends apart by their ports.
+	udp := &net.UDPAddr{IP: net.IPv6loopback, Port: len(n.inbox) + 1}
+	n.inbox[udp.String()] = ch
 	n.mu.Unlock()
-	return &memPC{n: n, addr: memAddr(name), in: ch, done: make(chan struct{})}
+	return &memPC{n: n, addr: memAddr(name), udp: udp, in: ch, done: make(chan struct{})}
 }
 
 // memPC is one end's socket on a memNet.
 type memPC struct {
 	n        *memNet
 	addr     memAddr
+	udp      *net.UDPAddr // its address on the network
 	in       chan memPacket
 	done     chan struct{}
 	once     sync.Once
@@ -279,6 +287,8 @@ type memPC struct {
 	deadline time.Time
 	moved    chan struct{} // closed when the deadline moves
 	free     time.Time     // when the sender's bottleneck has sent what it holds (memNet.rate)
+	sent     int           // packets sent (memNet.nth)
+	q        dueQueue      // packets on their way, by arrival time, then sent order
 }
 
 func (c *memPC) ReadFrom(b []byte) (int, net.Addr, error) {
@@ -323,30 +333,53 @@ func (c *memPC) WriteTo(b []byte, to net.Addr) (int, error) {
 	if d == 0 {
 		d = 5 * time.Millisecond
 	}
+	c.mu.Lock()
+	now := time.Now()
 	if c.n.rate > 0 {
-		c.mu.Lock()
-		now := time.Now()
 		if c.free.Before(now) {
 			c.free = now
 		}
 		c.free = c.free.Add(time.Duration(float64(len(b)) / c.n.rate * float64(time.Second)))
 		d += c.free.Sub(now)
-		c.mu.Unlock()
 	}
-	p := memPacket{b: append([]byte(nil), b...), from: c.addr}
-	time.AfterFunc(d, func() {
-		c.n.mu.Lock()
-		muted := c.n.muted == c.addr
-		c.n.mu.Unlock()
-		if muted {
-			return
-		}
+	c.sent++
+	if c.n.nth > 0 && c.sent%c.n.nth == 0 {
+		d += c.n.late
+	}
+	heap.Push(&c.q, dueDatagram{due: now.Add(d), seq: c.sent, p: memPacket{b: append([]byte(nil), b...), from: c.udp}, to: ch})
+	c.mu.Unlock()
+	time.AfterFunc(d, c.arrive)
+	return len(b), nil
+}
+
+// packets is the number of packets c has sent.
+func (c *memPC) packets() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sent
+}
+
+// arrive delivers every packet due by now, in order: packets due at the
+// same instant arrive as sent, not in whatever order their timers run.
+func (c *memPC) arrive() {
+	c.mu.Lock()
+	var due []dueDatagram
+	for len(c.q) > 0 && !c.q[0].due.After(time.Now()) {
+		due = append(due, heap.Pop(&c.q).(dueDatagram))
+	}
+	c.mu.Unlock()
+	c.n.mu.Lock()
+	muted := c.n.muted == c.addr
+	c.n.mu.Unlock()
+	if muted {
+		return
+	}
+	for _, d := range due {
 		select {
-		case ch <- p:
+		case d.to <- d.p:
 		default: // a full socket buffer drops it
 		}
-	})
-	return len(b), nil
+	}
 }
 
 func (c *memPC) Close() error {
@@ -354,7 +387,7 @@ func (c *memPC) Close() error {
 	return nil
 }
 
-func (c *memPC) LocalAddr() net.Addr { return c.addr }
+func (c *memPC) LocalAddr() net.Addr { return c.udp }
 func (c *memPC) SetDeadline(t time.Time) error {
 	return c.SetReadDeadline(t)
 }
@@ -370,3 +403,30 @@ func (c *memPC) SetReadDeadline(t time.Time) error {
 	return nil
 }
 func (c *memPC) SetWriteDeadline(time.Time) error { return nil }
+
+// dueDatagram is a packet on a memNet on its way to the inbox to.
+type dueDatagram struct {
+	due time.Time
+	seq int
+	p   memPacket
+	to  chan memPacket
+}
+
+// dueQueue is a heap by due time, then arrival.
+type dueQueue []dueDatagram
+
+func (q dueQueue) Len() int { return len(q) }
+func (q dueQueue) Less(i, j int) bool {
+	if !q[i].due.Equal(q[j].due) {
+		return q[i].due.Before(q[j].due)
+	}
+	return q[i].seq < q[j].seq
+}
+func (q dueQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
+func (q *dueQueue) Push(x any)   { *q = append(*q, x.(dueDatagram)) }
+func (q *dueQueue) Pop() any {
+	old := *q
+	d := old[len(old)-1]
+	*q = old[:len(old)-1]
+	return d
+}

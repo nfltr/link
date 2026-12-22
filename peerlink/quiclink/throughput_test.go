@@ -4,11 +4,8 @@
 package quiclink_test
 
 import (
-	"container/heap"
 	"context"
 	"io"
-	"net"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -24,117 +21,112 @@ import (
 // its spurious-loss handling (v0.63.0) took each reordered packet for a
 // loss and cut its congestion window for good: on this path a session
 // fell to about 1 MB/s and kept falling, where TCP kept its rate.
+//
+// It runs in a synctest bubble over an in-memory network (memNet: 10 ms
+// each way, every 100th datagram 2 ms late, a 10 MB/s bottleneck), so its
+// rate is the path's, not the CPU a loaded host gave the flow: on real
+// UDP it was judged against a clean path at the same time (a quarter of
+// its rate), as a load burst during one run alone failed 4 of 20 runs
+// under test-under-load. Here the session moves at least half the
+// bottleneck's rate after a second of slow start, with BBR (a Node's
+// default) and with Reno: the bug cuts a loss-based window, so only Reno
+// shows it (1.4 MB/s with quic-go's spurious-loss detection removed; BBR
+// keeps 19 MB/s).
 func TestThroughputReorderedPath(t *testing.T) {
-	if testing.Short() {
-		t.Skip("moves data for seconds")
-	}
-	// The floor is the same path without the reordering, moving data in
-	// the same window, so a loaded host slows both alike. Measured one
-	// after the other, a load burst during the reordered run alone failed
-	// 4 of 20 runs under test-under-load (0.7-0.9 MB/s
-	// against 5-21 MB/s clean seconds before). quic-go v0.63.0 moves
-	// 1.2-1.4 MB/s here and falling, v0.63.1-0.20261014084224 23-25 under
-	// -race on 2 CPUs, as on the clean path. The path is 20 ms, not the
-	// 200 ms of an agent's: a shared CI runner sometimes stalls the relay
-	// goroutines long enough for a real loss, and at 200 ms Reno regrows
-	// one packet per 200 ms (CI, 2026-10-15). The reordering bug cuts the
-	// window at any RTT.
-	gate := make(chan struct{})
-	clean := startPath(t, gate, 10*time.Millisecond, 0, 0)
-	reordered := startPath(t, gate, 10*time.Millisecond, 100, 2*time.Millisecond)
-	close(gate)
-	warm, d := 2*time.Second, 4*time.Second // slow start: a few round trips, more on a loaded CI runner
-	if quiclink.TraceOnForTest {
-		// Traced (-tags linktrace), each read is an autowin trace line:
-		// 6 s of both paths wrote 339383 lines, which TLC did not check
-		// in 300 s. The bug cuts the window within the first round trips.
-		warm, d = time.Second, time.Second
-	}
-	r := rates(warm, d, reordered, clean)
-	t.Logf("%.1f MB/s at 20 ms RTT, every 100th datagram 2 ms late; %.1f MB/s without, at the same time", r[0], r[1])
-	if r[0] < r[1]/4 {
-		t.Fatalf("%.2f MB/s, want at least a quarter of the clean path's %.2f", r[0], r[1])
+	t.Parallel()
+	for _, cc := range []struct {
+		name string
+		cc   quiclink.Congestion
+	}{{"bbr", quiclink.CongestionBBR}, {"reno", quiclink.CongestionReno}} {
+		t.Run(cc.name, func(t *testing.T) {
+			t.Parallel()
+			throughputReorderedPath(t, cc.cc)
+		})
 	}
 }
 
-// startPath opens a session that b opens on the connection a dialled and
-// sends on once gate closes, as a relay does toward its agent, over a
-// reorderingPath (delay each way, every nth datagram late); it
-// returns the bytes a has read so far. Sessions whose rates a test
-// compares share a gate, so none starts its slow start before another.
-// It runs until the test ends.
-func startPath(t *testing.T, gate <-chan struct{}, delay time.Duration, nth int, late time.Duration) *atomic.Int64 {
-	t.Helper()
-	pc := listenUDP(t)
-	addr := reorderingPath(t, pc.LocalAddr().String(), delay, nth, late)
-	const window = 16 << 20
-	b := mustNew(t, quiclink.Config{PacketConn: pc, TLS: serverTLS("b"), Window: window})
-	a := mustNew(t, quiclink.Config{Dial: dialer("a", "b", addr), Connect: []string{"b"}, Window: window})
-	got := new(atomic.Int64)
-	go func() {
-		_ = a.Serve(func(_ string, _ []byte, s peerlink.Session) {
-			buf := make([]byte, 64<<10)
+func throughputReorderedPath(t *testing.T, cc quiclink.Congestion) {
+	wall := simWall()
+	synctest.Test(t, func(t *testing.T) {
+		const rate = 10e6 // bytes per second each way
+		nw := &memNet{inbox: map[string]chan memPacket{}, delay: 10 * time.Millisecond, rate: rate, nth: 100, late: 2 * time.Millisecond}
+		const window = 16 << 20
+		a, b, end := memPair(t, nw.listen("a"), nw.listen("b"), wall, quiclink.Config{Window: window, Congestion: cc}, quiclink.Config{Window: window, Congestion: cc})
+		defer end()
+		var got atomic.Int64
+		go func() {
+			_ = a.Serve(func(_ string, _ []byte, s peerlink.Session) {
+				_, _ = io.Copy(io.Discard, readCounter{s, &got})
+				_ = s.Close()
+			})
+		}()
+		go func() { _ = b.Serve(func(string, []byte, peerlink.Session) {}) }()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		s, err := b.Open(ctx, "a", []byte("tput"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop := make(chan struct{})
+		sent := make(chan struct{})
+		go func() {
+			defer close(sent)
+			buf := make([]byte, 32<<10)
 			for {
-				n, err := s.Read(buf)
-				got.Add(int64(n))
-				if err != nil {
+				select {
+				case <-stop:
+					_ = s.Close()
+					return
+				default:
+				}
+				if _, err := s.Write(buf); err != nil {
 					return
 				}
 			}
-		})
-	}()
-	go func() { _ = b.Serve(func(string, []byte, peerlink.Session) {}) }()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		_ = a.Drain(ctx)
-		_ = b.Drain(ctx)
+		}()
+		warm, d := time.Second, 2*time.Second // slow start: a few round trips
+		if quiclink.TraceOnForTest {
+			// Traced (-tags linktrace), each read is an autowin trace line:
+			// 6 s of a path wrote too many for TLC to check in 300 s. The
+			// bug cuts the window within the first round trips.
+			warm, d = time.Second, time.Second
+		}
+		time.Sleep(warm)
+		from := got.Load()
+		time.Sleep(d)
+		r := float64(got.Load()-from) / d.Seconds() / 1e6
+		close(stop)
+		<-sent
+		t.Logf("%.1f MB/s at 20 ms RTT, every 100th datagram 2 ms late, bottleneck %.0f MB/s", r, rate/1e6)
+		if r < rate/2/1e6 {
+			t.Fatalf("%.2f MB/s, want at least half the bottleneck's %.0f", r, rate/1e6)
+		}
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	t.Cleanup(cancel)
-	s, err := b.Open(ctx, "a", []byte("tput"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop := make(chan struct{})
-	t.Cleanup(func() { close(stop) })
-	go func() {
-		select {
-		case <-gate:
-		case <-stop:
-			_ = s.Close()
-			return
-		}
-		buf := make([]byte, 32<<10)
-		for {
-			select {
-			case <-stop:
-				_ = s.Close()
-				return
-			default:
-			}
-			if _, err := s.Write(buf); err != nil {
-				return
-			}
-		}
-	}()
-	return got
 }
 
-// rates is each counter's rate (MB/s) over the same d, after warm.
-// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
-func rates(warm, d time.Duration, counters ...*atomic.Int64) []float64 {
-	time.Sleep(warm)
-	from := make([]int64, len(counters))
-	for i, c := range counters {
-		from[i] = c.Load()
+// memPair is a Node a (ca) on pa that dials Node b (cb) on pb, both in
+// the caller's synctest bubble; wall is simWall's. end drains both and
+// waits out quic-go's timers.
+func memPair(t *testing.T, pa, pb *memPC, wall time.Time, ca, cb quiclink.Config) (a, b *quiclink.Node, end func()) {
+	t.Helper()
+	tr := &quic.Transport{Conn: pa}
+	cb.PacketConn, cb.TLS = pb, simTLS(serverTLS("b"), wall)
+	b = mustNew(t, cb)
+	ca.Dial = func(ctx context.Context, _ string, c *quic.Config) (*quic.Conn, error) {
+		return tr.Dial(ctx, pb.LocalAddr(), simTLS(clientTLS("a", "b"), wall), c)
 	}
-	time.Sleep(d)
-	r := make([]float64, len(counters))
-	for i, c := range counters {
-		r[i] = float64(c.Load()-from[i]) / d.Seconds() / 1e6
+	ca.Connect = []string{"b"}
+	a = mustNew(t, ca)
+	return a, b, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = a.Drain(ctx)
+		_ = b.Drain(ctx)
+		_ = tr.Close()
+		_ = pa.Close()
+		_ = pb.Close()
+		time.Sleep(time.Minute) // quic-go's timers end
 	}
-	return r
 }
 
 // TestThroughputAfterBurstTheOtherWay: once b has sent a burst through a
@@ -276,165 +268,4 @@ func (c readCounter) Read(b []byte) (int, error) {
 	k, err := c.r.Read(b)
 	c.n.Add(int64(k))
 	return k, err
-}
-
-// reorderingPath relays datagrams to target and back, each after delay;
-// every nth datagram each way (none: 0) waits late longer, so the next ones
-// overtake it. Its listener closes with the test.
-func reorderingPath(t *testing.T, target string, delay time.Duration, nth int, late time.Duration) string {
-	t.Helper()
-	ta, err := net.ResolveUDPAddr("udp", target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pc, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	up, err := net.DialUDP("udp", nil, ta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = pc.Close(); _ = up.Close() })
-	for _, c := range []*net.UDPConn{pc, up} {
-		_ = c.SetReadBuffer(8 << 20)
-		_ = c.SetWriteBuffer(8 << 20)
-	}
-	var src atomic.Pointer[net.UDPAddr] // the one flow
-	toTarget := newDelayLine(delay, nth, late, func(b []byte) { _, _ = up.Write(b) })
-	back := newDelayLine(delay, nth, late, func(b []byte) {
-		if a := src.Load(); a != nil {
-			_, _ = pc.WriteToUDP(b, a)
-		}
-	})
-	go func() {
-		for {
-			buf := make([]byte, 2048)
-			n, a, err := pc.ReadFromUDP(buf)
-			if err != nil {
-				toTarget.close()
-				return
-			}
-			src.Store(a)
-			toTarget.add(buf[:n])
-		}
-	}()
-	go func() {
-		for {
-			buf := make([]byte, 2048)
-			n, err := up.Read(buf)
-			if err != nil {
-				back.close()
-				return
-			}
-			back.add(buf[:n])
-		}
-	}()
-	return pc.LocalAddr().String()
-}
-
-// delayLine sends each datagram at its due time, in due-time order.
-type delayLine struct {
-	delay, late time.Duration
-	nth, n      int
-	send        func([]byte)
-
-	mu     sync.Mutex
-	q      dueQueue
-	wake   chan struct{}
-	closed bool
-}
-
-func newDelayLine(delay time.Duration, nth int, late time.Duration, send func([]byte)) *delayLine {
-	l := &delayLine{delay: delay, late: late, nth: nth, send: send, wake: make(chan struct{}, 1)}
-	go l.run()
-	return l
-}
-
-func (l *delayLine) add(b []byte) {
-	l.mu.Lock()
-	l.n++
-	due := time.Now().Add(l.delay)
-	if l.nth > 0 && l.n%l.nth == 0 {
-		due = due.Add(l.late)
-	}
-	heap.Push(&l.q, dueDatagram{due: due, seq: l.n, b: b})
-	l.mu.Unlock()
-	select {
-	case l.wake <- struct{}{}:
-	default:
-	}
-}
-
-func (l *delayLine) close() {
-	l.mu.Lock()
-	l.closed = true
-	l.mu.Unlock()
-	select {
-	case l.wake <- struct{}{}:
-	default:
-	}
-}
-
-// realclock: quic-go (its timers and real UDP; not shown to run in a synctest bubble)
-func (l *delayLine) run() {
-	timer := time.NewTimer(time.Hour)
-	for {
-		l.mu.Lock()
-		if l.closed {
-			l.mu.Unlock()
-			return
-		}
-		var next *dueDatagram
-		if len(l.q) > 0 {
-			next = &l.q[0]
-		}
-		if next != nil && !time.Now().Before(next.due) {
-			d := heap.Pop(&l.q).(dueDatagram)
-			l.mu.Unlock()
-			l.send(d.b)
-			continue
-		}
-		wait := time.Hour
-		if next != nil {
-			wait = time.Until(next.due)
-		}
-		l.mu.Unlock()
-		timer.Reset(wait)
-		select {
-		case <-timer.C:
-		case <-l.wake:
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-		}
-	}
-}
-
-type dueDatagram struct {
-	due time.Time
-	seq int
-	b   []byte
-}
-
-// dueQueue is a heap by due time, then arrival.
-type dueQueue []dueDatagram
-
-func (q dueQueue) Len() int { return len(q) }
-func (q dueQueue) Less(i, j int) bool {
-	if !q[i].due.Equal(q[j].due) {
-		return q[i].due.Before(q[j].due)
-	}
-	return q[i].seq < q[j].seq
-}
-func (q dueQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
-func (q *dueQueue) Push(x any)   { *q = append(*q, x.(dueDatagram)) }
-func (q *dueQueue) Pop() any {
-	old := *q
-	d := old[len(old)-1]
-	*q = old[:len(old)-1]
-	return d
 }

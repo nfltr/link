@@ -270,8 +270,6 @@ serial peerlink/peerlinktest/fairness_test.go TestFairnessOnADeepPath
 serial peerlink/peerlinktest/fairness_test.go TestFairnessOnADeepPathGrowing
 serial peerlink/peerlinktest/proxy_test.go TestProxyPipes
 serial peerlink/peerlinktest/proxy_test.go TestUDPProxyStallDelay
-serial peerlink/quiclink/ackfreq_test.go TestAckFrequencyOnReorderingPath
-serial peerlink/quiclink/ackfreq_test.go TestRefusesPeerWithoutAckFrequency
 serial peerlink/quiclink/chain_test.go TestChainQUIC
 serial peerlink/quiclink/chain_test.go TestChainQUICAbortCarriesHops
 serial peerlink/quiclink/chain_test.go TestChainQUICRefuseAtHop
@@ -319,8 +317,6 @@ serial peerlink/quiclink/speedknobs_test.go TestJumboPackets
 serial peerlink/quiclink/speedknobs_test.go TestSocketBuffersReported
 serial peerlink/quiclink/starve_test.go TestStarvedProcessKeepsALivePeer
 serial peerlink/quiclink/stats_test.go TestNodeStats
-serial peerlink/quiclink/throughput_test.go TestThroughputReorderedPath
-serial peerlink/quiclink/window_test.go TestMaxWindowOnALongPath
 serial peerlink/serve_accept_test.go TestServeRetriesAcceptErrors
 serial peerlink/session_end_test.go TestNodeSessionPassesTheEndOn
 serial peerlink/stall_test.go TestServeBacksOffPersistentAcceptErrors

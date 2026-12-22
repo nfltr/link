@@ -5,10 +5,10 @@ package quiclink_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nfltr/link/peerlink"
@@ -62,27 +62,43 @@ func TestMaxWindowAutoTunes(t *testing.T) {
 // window of 128 KiB (MinWindow) that may grow to 1 MiB (quic-go's auto-tuning, the
 // reader keeping up). make spec-traces runs it with -tags linktrace: both
 // ends' window steps (trace_autowin_on.go), checked by
-// spec/TraceAutoWindow.tla.
+// spec/TraceAutoWindow.tla. It runs in a synctest bubble over an
+// in-memory network (memNet), so the transfer's time is the path's: it
+// ends within 200 ms, which a window that does not grow misses.
 func TestMaxWindowOnALongPath(t *testing.T) {
-	if testing.Short() {
-		t.Skip("moves data over a delayed path")
-	}
-	pc := listenUDP(t)
-	addr := reorderingPath(t, pc.LocalAddr().String(), 5*time.Millisecond, 0, 0)
-	cfg := func(c quiclink.Config) quiclink.Config { c.Window, c.MaxWindow = 128<<10, 1<<20; return c }
-	b := mustNew(t, cfg(quiclink.Config{PacketConn: pc, TLS: serverTLS("b")}))
-	a := mustNew(t, cfg(quiclink.Config{Dial: dialer("a", "b", addr), Connect: []string{"b"}}))
-	const size = 4 << 20
+	t.Parallel()
+	wall := simWall()
+	synctest.Test(t, func(t *testing.T) {
+		nw := &memNet{inbox: map[string]chan memPacket{}, delay: 5 * time.Millisecond}
+		cfg := quiclink.Config{Window: 128 << 10, MaxWindow: 1 << 20}
+		a, b, end := memPair(t, nw.listen("a"), nw.listen("b"), wall, cfg, cfg)
+		defer end()
+		start := time.Now()
+		if err := moveInOrder(a, b, 4<<20, "window"); err != nil {
+			t.Fatal(err)
+		}
+		// 118 ms; a window fixed at 128 KiB takes 368 ms.
+		if d := time.Since(start); d > 200*time.Millisecond {
+			t.Fatalf("4 MiB in %v of the path's time, want at most 200 ms: the window did not grow to MaxWindow", d)
+		}
+	})
+}
+
+// moveInOrder has b open a session toward a (meta) and send size bytes,
+// byte i being byte(i), then end its writes; a checks it reads them all,
+// in order. It fails after 30 s of the bubble's time.
+func moveInOrder(a, b *quiclink.Node, size int, meta string) error {
 	done := make(chan error, 1)
 	go func() {
 		_ = a.Serve(func(_ string, _ []byte, s peerlink.Session) {
+			defer s.Close()
 			buf := make([]byte, 32<<10)
 			var n int
 			for {
 				k, err := s.Read(buf)
 				for i := range k {
 					if buf[i] != byte(n+i) {
-						done <- errors.New("a byte out of order")
+						done <- fmt.Errorf("byte %d out of order", n+i)
 						return
 					}
 				}
@@ -102,31 +118,25 @@ func TestMaxWindowOnALongPath(t *testing.T) {
 	go func() { _ = b.Serve(func(string, []byte, peerlink.Session) {}) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	s, err := b.Open(ctx, "a", []byte("window"))
+	s, err := b.Open(ctx, "a", []byte(meta))
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
+	defer s.Close()
 	buf := make([]byte, size)
 	for i := range buf {
 		buf[i] = byte(i)
 	}
 	if _, err := s.Write(buf); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if err := s.CloseWrite(); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		return err
 	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+		return fmt.Errorf("a has not read the %d bytes in 30 s of the path's time", size)
 	}
-	_ = s.Close()
-	dctx, dcancel := context.WithCancel(context.Background())
-	dcancel()
-	_ = a.Drain(dctx)
-	_ = b.Drain(dctx)
 }
