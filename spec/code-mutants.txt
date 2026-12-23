@@ -1003,6 +1003,13 @@ file chain.go
 old 			if !readsEnd(dst) || !j.cutLater(i, abortOf(err)) { // spec/RelayedClose.tla D0Fail held, mutant abort-at-sync-fail
 new 			if true || !readsEnd(dst) || !j.cutLater(i, abortOf(err)) { // spec/RelayedClose.tla D0Fail held, mutant abort-at-sync-fail
 
+mutant joint-watch-aborts-a-taken-end RelayedClose.tla:JSyncFail
+dir peerlink
+run ^TestJoinPassesOnAnEndTakenBeforeTheConnectionEnded$
+file chain.go
+old && j.otherOver(i) && !j.otherOver(1-i) {
+new && j.otherOver(i) {
+
 mutant joint-end-sync-fail-aborts-now RelayedClose.tla:D0Fail
 dir peerlink
 run ^TestRelayedResetAfterTheFailedDirection$

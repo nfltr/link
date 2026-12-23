@@ -8,6 +8,8 @@ version 2 unless an entry says otherwise.
 
 ## Unreleased
 
+- peerlink: a program that took the other side's end and exited at once no longer makes that side's `CloseWriteSync` fail with a reset. The join that carried the session saw the connection end before it had passed the acknowledgement back, and reset the source (`TestJoinPassesOnAnEndTakenBeforeTheConnectionEnded`, failed before; code mutant `joint-watch-aborts-a-taken-end`). No API or wire change. Migration: none.
+
 - pathswitch: a peer can no longer make the other end hold bytes without a bound. A receiver took every DATA frame whatever its application had read, so a peer that ignored the window filled its memory. A DATA more than 64 MiB past the last count the receiver sent (ACK, OPEN, RESUME) is now a protocol error and resets the session (`TestUnreadDataIsBounded`, failed before; code mutant `data-past-the-window`). A sender keeps at most that much unacknowledged: `Config.Window` and `Config.MaxWindow` over 64 MiB are taken as 64 MiB. An application that reads nothing while its session moves still holds a window from before the move and one from after it (`TestSlowReaderAcrossAMove`). Wire (pathswitch WIRE.md): the limit, no format change. Migration: none, unless a Config asked for more than 64 MiB.
 
 - Tests only: two fuzz targets for a whole peer rather than one decoder, `FuzzPeer` (pathswitch: any bytes on each stream of a session, across moves) and `FuzzPeerStreams` (quiclink: any bytes on a connection's control stream, session streams and datagrams, toward a Node that listens or dials); no crash or hang found in the library (FUZZING.md).

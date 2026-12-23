@@ -748,9 +748,12 @@ func (j *joint) otherOver(i int) bool {
 // While the direction from ds to src (direction i's other) still runs, it
 // ends src instead, after the bytes ds read: a session cut after its
 // peer's FIN reads them, then io.EOF (spec/RelayedClose.tla).
+// Once src's own end is being passed on (direction i ended), its sync says
+// whether the far end took it: one that took it and left ends the
+// connection before the sync passed its ENDACK on.
 func (j *joint) watch(i int, src net.Conn, ds *link.Session) {
 	<-ds.Done()
-	if err := ds.Err(); errors.Is(err, link.ErrConnClosed) && j.otherOver(i) {
+	if err := ds.Err(); errors.Is(err, link.ErrConnClosed) && j.otherOver(i) && !j.otherOver(1-i) {
 		j.abort(src, abortOf(err))
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nfltr/link"
@@ -304,6 +305,82 @@ func TestHopClosesASessionOnlyOnceItsEndIsAcknowledged(t *testing.T) {
 			t.Fatalf("%s: %v, want nil (every byte and end was taken)", name, err)
 		}
 	}
+}
+
+// ackedThenGone is a joined session whose far end takes the end passed onto
+// it and leaves at once: its connection is over (gone ends it) when the
+// CloseWriteSync that read the ENDACK returns nil.
+type ackedThenGone struct {
+	wrappedSession
+	gone func()
+}
+
+func (s ackedThenGone) CloseWriteSync() error {
+	s.gone()
+	<-s.Done()
+	synctest.Wait() // whatever watches the session saw its end
+	return nil
+}
+
+func (s ackedThenGone) CloseWriteSyncReceived(received func()) error {
+	received()
+	return s.CloseWriteSync()
+}
+
+// TestJoinPassesOnAnEndTakenBeforeTheConnectionEnded: B half-closed, then
+// took A's end and left, its connection ending before the joint passed B's
+// ENDACK on. A's CloseWriteSync returns nil: the joint's watch, there for a
+// source that sits idle, reset A over the lost connection although A's end
+// was taken (nfltr-pipe's relayed listener exited 6 beside a dialler that
+// exited 0).
+func TestJoinPassesOnAnEndTakenBeforeTheConnectionEnded(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		leg := func() (far, joined *link.Session, end func()) {
+			fc, jc := net.Pipe()
+			got := make(chan *link.Session, 1)
+			go func() {
+				lc, _, err := link.Server(ctx, jc, link.Config{Auth: link.NoAuth, Hop: true})
+				if err != nil {
+					_ = jc.Close()
+					return
+				}
+				_ = link.NewMux(lc).Serve(func(_ []byte, s *link.Session) { got <- s })
+			}()
+			lc, err := link.Client(ctx, fc, link.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			end = func() { _ = lc.Close(); _ = jc.Close() }
+			t.Cleanup(end)
+			m := link.NewMux(lc)
+			go func() { _ = m.Serve(nil) }()
+			s, err := m.Open(ctx, []byte("h"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s, <-got, end
+		}
+		a, sa, _ := leg()
+		b, sb, bGone := leg()
+		join := make(chan error, 1)
+		go func() { join <- peerlink.Join(wrappedSession{sa}, ackedThenGone{wrappedSession{sb}, bGone}) }()
+		roundTrip(t, a, b, "up")
+		roundTrip(t, b, a, "down")
+
+		_ = b.CloseWrite()
+		if rest, err := io.ReadAll(a); err != nil || len(rest) != 0 {
+			t.Fatalf("A read %q, %v; want B's clean end", rest, err)
+		}
+		synctest.Wait() // the direction from B is over: the watch guards A's
+		if err := a.CloseWriteSync(); err != nil {
+			t.Fatalf("A's CloseWriteSync: %v, want nil (B took its end)", err)
+		}
+		if err := <-join; err != nil {
+			t.Fatalf("the join: %v, want a clean end", err)
+		}
+	})
 }
 
 // wrapped is a link session behind another type, as relay-core's
