@@ -23,6 +23,14 @@ const (
 const (
 	maxFrame = 16 << 10 // the largest DATA payload
 	maxToken = 256      // the largest OPEN token
+
+	// maxWindow is the most bytes a sender keeps unacknowledged (WIRE.md),
+	// so the most a receiver takes past the last count it sent (ACK, OPEN,
+	// RESUME): a peer that sends more is refused, not held until memory
+	// runs out (TestUnreadDataIsBounded). It is no bound on the unread
+	// bytes: an OPEN's or RESUME's count takes in those not yet read
+	// (TestSlowReaderAcrossAMove).
+	maxWindow = 64 << 20
 )
 
 type frame struct {

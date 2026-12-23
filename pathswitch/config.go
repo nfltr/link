@@ -23,6 +23,7 @@ type Config struct {
 	// the receiver acknowledges only while its reader keeps up, so a slow
 	// reader's session keeps the small window, a fast one on a long path
 	// grows to what the path holds. The window never falls.
+	// It and Window are at most 64 MiB (WIRE.md): more is taken as that.
 	MaxWindow int
 	// Detach bounds how long an end waits for a new stream once its
 	// stream ended with no progress (Conn.Progress restarts it) before

@@ -149,6 +149,13 @@ file conn.go
 old 	if recheck != nil && (waited || typ == typeData) {
 new 	if recheck != nil && typ == typeData {
 
+mutant data-past-the-window DirectPath.tla:Recv
+dir pathswitch
+run ^TestUnreadDataIsBounded$
+file conn.go
+old 		if c.rcvd+uint64(len(f.data)) > c.rAck+maxWindow {
+new 		if false {
+
 mutant write-window-overrun TraceDirectPath.tla:Write
 dir pathswitch
 run ^(TestBufferBound|TestSlowReaderKeepsTheWindow)$

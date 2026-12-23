@@ -26,6 +26,11 @@ or a token over 256 bytes is a protocol error (`ErrProtocol`): the
 reader ends the stream. Positions count bytes from the session's start,
 and the END as one more.
 
+A sender keeps at most 64 MiB (67108864 bytes) unacknowledged: a DATA that
+takes the receiver further past the last count it sent (ACK, OPEN's rcvd,
+RESUME) is a protocol error, which bounds what a peer makes the other end
+hold on one stream.
+
 The end semantics are relayed sessions': every byte accepted before a
 non-abort close reaches the peer before the peer sees the end; a reset
 comes only from a flagged abort or a failure; both ends terminate.

@@ -108,7 +108,8 @@ func start(first Stream, path string, cfg Config, client bool) *Conn {
 	if cfg.Window <= 0 {
 		cfg.Window = 1 << 20
 	}
-	cfg.MaxWindow = max(cfg.MaxWindow, cfg.Window)
+	cfg.Window = min(cfg.Window, maxWindow)
+	cfg.MaxWindow = min(max(cfg.MaxWindow, cfg.Window), maxWindow)
 	if cfg.Detach <= 0 {
 		cfg.Detach = 30 * time.Second
 	}
@@ -882,6 +883,9 @@ func (c *Conn) take(ps *pstream, f frame) error {
 	case fData:
 		if c.rEnd {
 			return fmt.Errorf("%w: DATA after END", ErrProtocol)
+		}
+		if c.rcvd+uint64(len(f.data)) > c.rAck+maxWindow {
+			return fmt.Errorf("%w: DATA %d bytes past this end's count", ErrProtocol, maxWindow)
 		}
 		if !c.rShut { // else dropped: its application no longer reads
 			c.rbuf.push(f.data)

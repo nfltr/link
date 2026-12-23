@@ -29,6 +29,8 @@ name that matches nothing).
 | `FuzzSessionAPI` | one session's API from several goroutines at once (Read with its deadline toggled, WriteTo, Write), against the bytes the peer sent and the end it chose: each byte once, in order, all of them, one end (192 k inputs in 90 s on the Mac, clean) |
 | `FuzzAnswer` (quiclink) | an accepter's answer (accept or refusal) |
 | `FuzzReadFrame` (pathswitch) | a direct path's frames (`readFrame`): DATA and token bounds, and what the sender writes reads back the same |
+| `FuzzPeerStreams` (quiclink) | a Node, dialled or dialling, whose authenticated peer writes any bytes on its control stream, its session streams and in datagrams (about 100 inputs a second: a QUIC connection each, on a bubble's clock): every call of a session and `Drain` return |
+| `FuzzPeer` (pathswitch) | a client's or server's session whose peer writes any bytes on each stream, across moves (`ReadOpen`, `Attach`, `Move`): `Read`, `Write`, `Close` and `Done` return within a minute of the bubble's clock |
 | `FuzzPathswitch` (pathswitch) | a session over relay and direct legs under a fault schedule (moves, deaths, cuts at a byte, stalls, slow legs, the fake clock run, stream resets, a carrier lost mid-Move, rebind, network change, Abort, a replayed OPEN, a lost server): each direction whole and in order with both Closes nil, or (where the schedule may end the session) a prefix and an error and both Closes non-nil; never a hang on the bubble's clock; the window never overrun. `make fuzz-pathswitch` (FUZZTIME, default 10m) |
 
 ## Runs
