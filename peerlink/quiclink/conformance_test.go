@@ -6,6 +6,7 @@ package quiclink_test
 import (
 	"context"
 	"fmt"
+	"net"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -68,18 +69,23 @@ func memConformance(t *testing.T, wall time.Time, reverse bool) peerlinktest.Pai
 	l := peerlinktest.Liveness(t)
 	lpc := nw.listen("listener")
 	var (
-		mu  sync.Mutex
-		pcs []*memPC
-		trs []*quic.Transport
+		mu     sync.Mutex
+		pcs    []*memPC
+		trs    []*quic.Transport
+		closed bool // the cleanup ran: a redial after it fails, since nothing would close its transport
 	)
 	dial := func(name, peer string) func(context.Context, string, *quic.Config) (*quic.Conn, error) {
 		return func(ctx context.Context, p string, qc *quic.Config) (*quic.Conn, error) {
 			if p != peer {
 				return nil, fmt.Errorf("no peer %q", p)
 			}
+			mu.Lock()
+			if closed {
+				mu.Unlock()
+				return nil, net.ErrClosed
+			}
 			pc := nw.listen(name)
 			tr := &quic.Transport{Conn: pc}
-			mu.Lock()
 			pcs, trs = append(pcs, pc), append(trs, tr)
 			mu.Unlock()
 			return tr.Dial(ctx, lpc.LocalAddr(), simTLS(clientTLS(name, peer), wall), qc)
@@ -96,6 +102,7 @@ func memConformance(t *testing.T, wall time.Time, reverse bool) peerlinktest.Pai
 	t.Cleanup(func() { // after the suite's drains
 		mu.Lock()
 		defer mu.Unlock()
+		closed = true
 		for i := range trs {
 			_ = trs[i].Close()
 			_ = pcs[i].Close()
