@@ -3,3 +3,13 @@ Incompatible changes:
 - (*Session).Answers: removed
 - ALPN: removed
 - ALPNChain: removed
+Compatible changes:
+- Class: added
+- ClassConfig: added
+- ClassStats: added
+- ClassValue: added
+- CodeBusy: added
+- Config.Class: added
+- Demux: added
+- ErrDemuxClosed: added
+- NewDemux: added

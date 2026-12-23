@@ -137,3 +137,7 @@ func SetAcceptingHook(f func(stage string)) {
 	}
 	testHookAccepting.Store(&f)
 }
+
+// DemuxVerified: the Demux's transport took q's address as validated by a
+// token (quic.ClientInfo.AddrVerified).
+func DemuxVerified(q *quic.Conn) bool { return slotOf(q.Context()).verified }

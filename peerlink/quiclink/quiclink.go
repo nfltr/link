@@ -126,6 +126,11 @@ type Config struct {
 	// Node's own Transport does, so a peer learns at once of a connection
 	// it dropped.
 	Transport *quic.Transport
+	// Class, instead of PacketConn or Transport, is the Node's class of a
+	// Demux (demux.go): Serve takes the connections whose application
+	// protocol chose the class, with TLS (the class's certificate; its NextProtos are the
+	// class's ALPNs), and Drain closes the class, never the socket.
+	Class *Class
 	// ServedPeer names the peer of a connection Serve accepted (for
 	// accept); an error closes the connection. nil: the Subject
 	// CommonName of the certificate the peer presented, which TLS
@@ -225,9 +230,13 @@ func New(cfg Config) (*Node, error) {
 	switch {
 	case cfg.PacketConn != nil && cfg.Transport != nil:
 		return nil, errors.New("quiclink: Config.PacketConn and Config.Transport are both set: Serve listens on one")
+	case cfg.Class != nil && (cfg.PacketConn != nil || cfg.Transport != nil):
+		return nil, errors.New("quiclink: Config.Class is set with Config.PacketConn or Config.Transport: the class's Demux has the socket")
+	case cfg.Class != nil && cfg.TLS == nil:
+		return nil, errors.New("quiclink: Config.Class is set but Config.TLS is nil: set the class's certificate")
 	case cfg.Transport != nil && cfg.TLS == nil:
 		return nil, errors.New("quiclink: Config.Transport is set but Config.TLS is nil: set the listener's certificate")
-	case cfg.Dial == nil && cfg.PacketConn == nil && cfg.Transport == nil:
+	case cfg.Dial == nil && cfg.PacketConn == nil && cfg.Transport == nil && cfg.Class == nil:
 		return nil, errors.New("quiclink: Config.Dial and Config.PacketConn are both nil: set Dial to open sessions to peers, PacketConn (and TLS) to take theirs, or both")
 	case cfg.PacketConn != nil && cfg.TLS == nil:
 		return nil, errors.New("quiclink: Config.PacketConn is set but Config.TLS is nil: set the listener's certificate (and ClientCAs with ClientAuth tls.RequireAndVerifyClientCert, to name peers by their certificates)")
@@ -256,6 +265,11 @@ func New(cfg Config) (*Node, error) {
 	n.qc = quicConfig(cfg, n.liveness(), acks)
 	if h := testHookQUICConfig.Load(); h != nil {
 		(*h)(n.qc)
+	}
+	if cfg.Class != nil {
+		if err := cfg.Class.bind(n.qc, cfg.TLS); err != nil {
+			return nil, err
+		}
 	}
 	return n, nil
 }
@@ -715,6 +729,9 @@ func (n *Node) Serve(accept func(peer string, header []byte, s peerlink.Session)
 			go n.keep(peer)
 		}
 	}
+	if c := n.cfg.Class; c != nil {
+		return n.serveClass(c)
+	}
 	if n.cfg.PacketConn == nil && n.cfg.Transport == nil {
 		<-n.drained
 		return nil
@@ -753,6 +770,40 @@ func (n *Node) Serve(accept func(peer string, header []byte, s peerlink.Session)
 	n.mu.Unlock()
 	for {
 		q, err := ln.Accept(context.Background())
+		if err != nil {
+			n.mu.Lock()
+			draining := n.draining
+			n.mu.Unlock()
+			if draining {
+				return nil
+			}
+			return err
+		}
+		go n.serveConn(q)
+	}
+}
+
+// serveClass is Serve on a Demux's class: its connections, until Drain
+// (which closes the class) or the Demux's Close.
+func (n *Node) serveClass(c *Class) error {
+	c.serves(func() error {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		if n.draining {
+			return peerlink.ErrDraining
+		}
+		return nil
+	})
+	n.mu.Lock()
+	if n.draining { // Drain began before Serve
+		n.mu.Unlock()
+		_ = c.Close()
+		return nil
+	}
+	n.tr = c
+	n.mu.Unlock()
+	for {
+		q, err := c.accept()
 		if err != nil {
 			n.mu.Lock()
 			draining := n.draining

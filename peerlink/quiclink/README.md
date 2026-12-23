@@ -143,6 +143,14 @@ What it costs, and when not to use it:
   socket and 822 from a socket each (Linux, both ends in one process on
   3 cores, medians of 6), so one socket's read loop does not cap them. `Serve`'s `Connect`
   keeps one connection to each peer it names.
+- Several classes on one socket (`Demux`, demux.go): one
+  `quic.Transport` serves classes told apart by ALPN, each with a Node
+  (`Config.Class`), a certificate, a session ticket key and limits of its
+  own (`ClassConfig.MaxConns`, `Admit`); a connection that offers no
+  class's protocol fails its handshake. One class's flood, tickets or
+  budget do not reach another's; every class sets the same liveness, ACK
+  policy, congestion control, `MaxSessions` and window maximum, which the
+  transport fixes before it reads the ClientHello.
 - Peers: a dialled connection's peer is the name `Open` was given; an
   accepted one's is `Config.ServedPeer`, else the verified client
   certificate's Subject CommonName (none: the connection is closed).

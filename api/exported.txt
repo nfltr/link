@@ -647,11 +647,17 @@ const (
 
 const ALPNEndAck = "peerlink-chain-endack"
 
+const CodeBusy quic.ApplicationErrorCode = 5
+
 const MaxCandidates = 8
 
 var DefaultAckPolicy = AckPolicy{AckElicitingThreshold: 9, ReorderingThreshold: 10}
 
+var ErrDemuxClosed = errors.New("quiclink: the demux closed")
+
 var ErrNoAckFrequency = errors.New("quiclink: the peer does not support QUIC ACK frequency (min_ack_delay): quiclink before v0.8.0")
+
+func ClassValue(ctx context.Context) any
 
 func Punch(ctx context.Context, tr *quic.Transport, cands []netip.AddrPort, tc *tls.Config, qc *quic.Config) (*quic.Conn, error)
 
@@ -663,6 +669,30 @@ type AckPolicy struct {
 	MaxAckDelay time.Duration
 }
 
+type Class struct {
+	// contains filtered or unexported fields
+}
+
+func (c *Class) Close() error
+
+func (c *Class) Stats() ClassStats
+
+type ClassConfig struct {
+	Name string
+
+	ALPNs []string
+
+	MaxConns int
+
+	Admit func(ctx context.Context) (value any, err error)
+}
+
+type ClassStats struct {
+	Conns   int
+	Chosen  uint64
+	Refused uint64
+}
+
 type Config struct {
 	Dial func(ctx context.Context, peer string, qc *quic.Config) (*quic.Conn, error)
 
@@ -672,6 +702,8 @@ type Config struct {
 	TLS        *tls.Config
 
 	Transport *quic.Transport
+
+	Class *Class
 
 	ServedPeer func(c *quic.Conn) (string, error)
 
@@ -707,6 +739,20 @@ const (
 
 	CongestionReno
 )
+
+type Demux struct {
+	// contains filtered or unexported fields
+}
+
+func NewDemux(tr *quic.Transport) (*Demux, error)
+
+func (d *Demux) Class(cfg ClassConfig) (*Class, error)
+
+func (d *Demux) Close() error
+
+func (d *Demux) Serve() error
+
+func (d *Demux) Unknown() uint64
 
 type Node struct {
 	// contains filtered or unexported fields
