@@ -4,7 +4,10 @@
 package quiclink
 
 import (
+	"context"
+	"fmt"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/nfltr/quic-go"
@@ -15,12 +18,32 @@ import (
 func PeerGone(n *Node, peer string) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for c := range n.served {
-		if c.peer == peer && c.gone.Load() {
-			return true
+	return slices.ContainsFunc(n.served[peer], func(c *conn) bool { return c.gone.Load() })
+}
+
+// Crowd has k more peers connected to n, each with one connection that
+// carries nothing; the func it returns takes them away, before a Drain.
+func Crowd(n *Node, k int) (leave func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for i := range k {
+		peer := fmt.Sprintf("peer-%05d", i)
+		n.served[peer] = []*conn{{peer: peer}}
+	}
+	return func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		for i := range k {
+			delete(n.served, fmt.Sprintf("peer-%05d", i))
 		}
 	}
-	return false
+}
+
+// PickServed is the choice of a connection peer dialled in, as each open
+// makes it, with no session counted.
+func PickServed(ctx context.Context, n *Node, peer string) error {
+	_, err := n.pickServed(ctx, peer, false)
+	return err
 }
 
 // Draining reports whether n's Drain began.

@@ -71,8 +71,8 @@ type Node struct {
 
 	mu       sync.Mutex
 	pools    map[string]*peerPool
-	served   map[*link.Mux]string // accepted connections and their peer
-	changed  chan struct{}        // closed when served changes
+	served   map[string][]*link.Mux // accepted connections, by peer; none empty
+	changed  chan struct{}          // closed when served changes
 	accept   func(string, []byte, Session)
 	draining bool
 	drained  chan struct{}   // closed when Drain starts
@@ -111,7 +111,7 @@ func New(cfg Config) (*Node, error) {
 			return nil, fmt.Errorf("peerlink: Config.Pool: %w", err)
 		}
 	}
-	return &Node{cfg: cfg, pools: map[string]*peerPool{}, served: map[*link.Mux]string{},
+	return &Node{cfg: cfg, pools: map[string]*peerPool{}, served: map[string][]*link.Mux{},
 		changed: make(chan struct{}), drained: make(chan struct{})}, nil
 }
 
@@ -156,21 +156,14 @@ func (n *Node) Open(ctx context.Context, peer string, header []byte) (Session, e
 
 // openServed opens a session on a connection peer dialled in.
 func (n *Node) openServed(ctx context.Context, peer string, header []byte) (Session, error) {
-	refused := map[*link.Mux]bool{}
+	var refused []*link.Mux
 	for {
 		n.mu.Lock()
 		if n.draining {
 			n.mu.Unlock()
 			return nil, ErrDraining
 		}
-		var best *link.Mux
-		names := map[string]bool{}
-		for m, p := range n.served {
-			names[p] = true
-			if p == peer && !refused[m] && !linkhook.GoingAway(m.Conn()) && (best == nil || m.Sessions() < best.Sessions()) {
-				best = m
-			}
-		}
+		best := n.pickLocked(peer, refused)
 		changed := n.changed
 		n.mu.Unlock()
 		if best == nil {
@@ -178,7 +171,10 @@ func (n *Node) openServed(ctx context.Context, peer string, header []byte) (Sess
 			case <-changed:
 				continue
 			case <-ctx.Done():
-				return nil, fmt.Errorf("%w %q (no connection from it; connected: %q): %w", ErrPeerUnreachable, peer, slices.Sorted(maps.Keys(names)), ctx.Err())
+				n.mu.Lock()
+				names := slices.Sorted(maps.Keys(n.served))
+				n.mu.Unlock()
+				return nil, fmt.Errorf("%w %q (no connection from it; connected: %q): %w", ErrPeerUnreachable, peer, names, ctx.Err())
 			}
 		}
 		s, err := best.Open(ctx, header)
@@ -191,8 +187,21 @@ func (n *Node) openServed(ctx context.Context, peer string, header []byte) (Sess
 		if !errors.Is(err, link.ErrGoAway) && !errors.Is(err, link.ErrFull) && !errors.Is(err, net.ErrClosed) && linkhook.Flush(best.Conn()) == nil {
 			return nil, err
 		}
-		refused[best] = true
+		refused = append(refused, best)
 	}
+}
+
+// pickLocked is the connection peer dialled in with the fewest sessions,
+// not going away and not in refused; nil: none. It looks at peer's
+// connections alone, however many peers are connected: every open of every
+// peer waits for n.mu.
+func (n *Node) pickLocked(peer string, refused []*link.Mux) (best *link.Mux) {
+	for _, m := range n.served[peer] {
+		if !slices.Contains(refused, m) && !linkhook.GoingAway(m.Conn()) && (best == nil || m.Sessions() < best.Sessions()) {
+			best = m
+		}
+	}
+	return best
 }
 
 // peerPool is a peer's pool and what keeps it: its connections up, and
@@ -387,7 +396,7 @@ func (n *Node) serveConn(nc net.Conn, accept func(string, []byte, Session)) {
 	m := link.NewMux(c)
 	peer := n.servedPeer(nc, id)
 	n.mu.Lock()
-	n.served[m] = peer
+	n.served[peer] = append(n.served[peer], m)
 	n.changedLocked()
 	if n.draining {
 		// Drain began during the handshake: the peer may have opened
@@ -397,7 +406,11 @@ func (n *Node) serveConn(nc net.Conn, accept func(string, []byte, Session)) {
 	n.mu.Unlock()
 	_ = m.Serve(func(h []byte, s *link.Session) { accept(peer, h, s) })
 	n.mu.Lock()
-	delete(n.served, m)
+	if left := slices.DeleteFunc(n.served[peer], func(o *link.Mux) bool { return o == m }); len(left) > 0 {
+		n.served[peer] = left
+	} else {
+		delete(n.served, peer)
+	}
 	n.changedLocked()
 	n.mu.Unlock()
 }
@@ -435,7 +448,7 @@ func (n *Node) Drain(ctx context.Context) error {
 	n.mu.Lock()
 	first := !n.draining
 	n.draining = true
-	served := slices.Collect(maps.Keys(n.served))
+	served := slices.Concat(slices.Collect(maps.Values(n.served))...)
 	if first {
 		n.drainCtx = mctx
 		close(n.drained)
@@ -479,7 +492,7 @@ func (n *Node) Drain(ctx context.Context) error {
 	for _, pp := range n.pools {
 		pools = append(pools, pp.Pool)
 	}
-	served = slices.Collect(maps.Keys(n.served)) // a late handshake's too
+	served = slices.Concat(slices.Collect(maps.Values(n.served))...) // a late handshake's too
 	n.mu.Unlock()
 	for _, m := range served {
 		_ = m.Close()

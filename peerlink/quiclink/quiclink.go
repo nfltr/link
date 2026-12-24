@@ -199,7 +199,7 @@ type Node struct {
 
 	mu       sync.Mutex
 	dialled  map[string]*peerConns // the connections this Node dialled, by peer
-	served   map[*conn]bool        // the connections Serve accepted
+	served   map[string][]*conn    // the connections Serve accepted, by peer; none empty
 	changed  chan struct{}         // closed when served changes
 	accept   func(string, []byte, peerlink.Session)
 	draining bool
@@ -260,7 +260,7 @@ func New(cfg Config) (*Node, error) {
 	if err := acks.validate(); err != nil {
 		return nil, err
 	}
-	n := &Node{cfg: cfg, endAckIdle: endAckIdle, dialled: map[string]*peerConns{}, served: map[*conn]bool{}, live: map[*conn]bool{},
+	n := &Node{cfg: cfg, endAckIdle: endAckIdle, dialled: map[string]*peerConns{}, served: map[string][]*conn{}, live: map[*conn]bool{},
 		changed: make(chan struct{}), drained: make(chan struct{})}
 	n.qc = quicConfig(cfg, n.liveness(), acks)
 	if h := testHookQUICConfig.Load(); h != nil {
@@ -608,7 +608,9 @@ func (n *Node) Open(ctx context.Context, peer string, header []byte) (peerlink.S
 
 // pickServed returns the least-loaded usable connection peer dialled in,
 // a session counted on it when add, waiting for one until ctx ends; it
-// refuses at once while peer's every connection is going away.
+// refuses at once while peer's every connection is going away. It looks at
+// peer's connections alone, however many peers are connected: every open of
+// every peer waits for n.mu.
 func (n *Node) pickServed(ctx context.Context, peer string, add bool) (*conn, error) {
 	for {
 		n.mu.Lock()
@@ -618,8 +620,8 @@ func (n *Node) pickServed(ctx context.Context, peer string, add bool) (*conn, er
 		}
 		var best *conn
 		leaving := false
-		for c := range n.served {
-			if c.peer != peer || c.q.Context().Err() != nil {
+		for _, c := range n.served[peer] {
+			if c.q.Context().Err() != nil {
 				continue
 			}
 			leaving = leaving || c.gone.Load()
@@ -859,13 +861,17 @@ func (n *Node) serveConn(q *quic.Conn) {
 		_ = q.CloseWithError(CodeDone, "draining")
 		return
 	}
-	n.served[c] = true
+	n.served[peer] = append(n.served[peer], c)
 	close(n.changed)
 	n.changed = make(chan struct{})
 	n.mu.Unlock()
 	c.run()
 	n.mu.Lock()
-	delete(n.served, c)
+	if left := slices.DeleteFunc(n.served[peer], func(o *conn) bool { return o == c }); len(left) > 0 {
+		n.served[peer] = left
+	} else {
+		delete(n.served, peer)
+	}
 	close(n.changed)
 	n.changed = make(chan struct{})
 	n.mu.Unlock()
@@ -1003,7 +1009,7 @@ func (n *Node) Stats() link.ConnStats {
 
 // connsLocked is every connection of n's: served and dialled.
 func (n *Node) connsLocked() []*conn {
-	conns := slices.Collect(maps.Keys(n.served))
+	conns := slices.Concat(slices.Collect(maps.Values(n.served))...)
 	for _, p := range n.dialled {
 		conns = append(conns, p.cs...)
 	}
