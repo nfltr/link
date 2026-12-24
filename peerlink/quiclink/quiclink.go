@@ -93,6 +93,10 @@ const (
 	// CodeNoAckFrequency: the peer did not advertise min_ack_delay
 	// (ErrNoAckFrequency).
 	CodeNoAckFrequency quic.ApplicationErrorCode = 4
+	// 5: CodeBusy (demux.go)
+	// CodeControlUnread: the peer left more than 1 MiB of this side's
+	// control messages (its sessions' receipts and ends) unread.
+	CodeControlUnread quic.ApplicationErrorCode = 6
 )
 
 // maxHeader is the longest session header.
@@ -213,6 +217,7 @@ type Node struct {
 
 	dgDropped  atomic.Uint64 // DATAGRAM frames dropped
 	endAckIdle time.Duration // CloseWriteSync's idle bound (endack.go)
+	ctlQueue   int           // a connection's control messages waiting for QUIC, at most (maxCtlQueue; endack.go)
 }
 
 var (
@@ -260,7 +265,7 @@ func New(cfg Config) (*Node, error) {
 	if err := acks.validate(); err != nil {
 		return nil, err
 	}
-	n := &Node{cfg: cfg, endAckIdle: endAckIdle, dialled: map[string]*peerConns{}, served: map[string][]*conn{}, live: map[*conn]bool{},
+	n := &Node{cfg: cfg, endAckIdle: endAckIdle, ctlQueue: maxCtlQueue, dialled: map[string]*peerConns{}, served: map[string][]*conn{}, live: map[*conn]bool{},
 		changed: make(chan struct{}), drained: make(chan struct{})}
 	n.qc = quicConfig(cfg, n.liveness(), acks)
 	if h := testHookQUICConfig.Load(); h != nil {
@@ -316,14 +321,13 @@ type conn struct {
 	done  chan struct{} // the peer sent DONE
 	dOnce sync.Once
 
-	ec endConn // its sessions by stream id, the control stream's writer
+	ec endConn // its sessions by stream id, the control stream's queue
 
 	opened atomic.Uint64 // streams this side opened on it (Open): its 'N' before DONE
 
 	// under n.mu
 	active int
 	idle   chan struct{} // closed (and replaced) when active, pending, accepted or peerOpened change
-	ctl    *quic.SendStream
 	// The peer's streams: accepted (AcceptStream returned them), pending
 	// (accepted, not yet counted in active or refused), and peerOpened,
 	// how many the peer opened (its 'N' before its DONE): the connection
@@ -338,7 +342,9 @@ type conn struct {
 }
 
 func (n *Node) newConn(q *quic.Conn, peer string) *conn {
-	return &conn{q: q, peer: peer, n: n, done: make(chan struct{}), idle: make(chan struct{})}
+	c := &conn{q: q, peer: peer, n: n, done: make(chan struct{}), idle: make(chan struct{})}
+	c.ec.wake = make(chan struct{}, 1)
+	return c
 }
 
 // addLocked counts a session on c; false once draining.

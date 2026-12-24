@@ -335,11 +335,10 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `quiclink.conn.opened` | field | `QuicDrain.tla`: opened, OpenStream, SendDone |
 | `quiclink.conn.peerOpened` | field | `QuicDrain.tla`: peerOpened, Recv |
 | `quiclink.conn.pending` | field | `QuicDrain.tla`: pending, Arrive, Count, Refuse |
-| `quiclink.conn.ctl` | field | none: control stream handle |
 | `quiclink.conn.dOnce` | field | none: once guard |
 | `quiclink.conn.dg` | field | none: datagram receivers |
 | `quiclink.conn.done` | field | `QuicDrain.tla`: done, CloseCheck |
-| `quiclink.conn.ec` | field | none: stream id registry |
+| `quiclink.conn.ec` | field | none: stream id registry, and the control messages not yet written (`QuicDrain.tla` ctl holds them in order, written or not) |
 | `quiclink.conn.gone` | field | `QuicDrain.tla`: gone, Pick |
 | `quiclink.conn.idle` | field | none: wake channel |
 | `quiclink.conn.n` | field | none: node pointer |

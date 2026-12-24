@@ -643,6 +643,8 @@ const (
 	CodeDeadPeer      quic.ApplicationErrorCode = 3
 
 	CodeNoAckFrequency quic.ApplicationErrorCode = 4
+
+	CodeControlUnread quic.ApplicationErrorCode = 6
 )
 
 const ALPNEndAck = "peerlink-chain-endack"

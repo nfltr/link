@@ -9,6 +9,7 @@ Compatible changes:
 - ClassStats: added
 - ClassValue: added
 - CodeBusy: added
+- CodeControlUnread: added
 - Config.Class: added
 - Demux: added
 - ErrDemuxClosed: added

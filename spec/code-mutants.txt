@@ -1344,3 +1344,17 @@ run ^(TestResetDeliversPrefix|TestResetCount)$
 file conn.go
 old 			body = c.appendCount(body, s.txCount())
 new 			body = c.appendCount(body, s.txCount()*0)
+
+mutant ctl-write-in-caller EndAckLeg.tla:RFail
+dir peerlink/quiclink
+run ^TestUnreadControlStreamHoldsNoSession$
+file endack.go
+old 	e.wOnce.Do(func() { go c.writeCtl() })
+new 	e.wOnce.Do(func() { c.writeCtl() })
+
+mutant ctl-queue-unbounded EndAckLeg.tla:Cut
+dir peerlink/quiclink
+run ^TestUnreadControlStreamHoldsNoSession$
+file endack.go
+old 	if len(e.queue)+len(p) > c.n.ctlQueue {
+new 	if false {

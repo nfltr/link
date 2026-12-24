@@ -92,6 +92,10 @@ func DatagramsDroppedForTest(n *Node) uint64 { return n.dgDropped.Load() }
 // SetEndAckIdleForTest sets n's CloseWriteSync idle bound.
 func SetEndAckIdleForTest(n *Node, d time.Duration) { n.endAckIdle = d }
 
+// SetControlQueueForTest sets how many bytes of a connection's control
+// messages may wait at n (maxCtlQueue).
+func SetControlQueueForTest(n *Node, max int) { n.ctlQueue = max }
+
 // TraceOnForTest is whether this build traces (-tags linktrace).
 const TraceOnForTest = traceOn
 

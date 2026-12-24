@@ -53,6 +53,11 @@ var errClosedClean = errors.New("quiclink: the peer closed the session cleanly")
 
 const endAckIdle = 30 * time.Second // the idle bound (Node.endAckIdle in tests)
 
+// maxCtlQueue is how many bytes of a connection's control messages may
+// wait for QUIC to take them (Node.ctlQueue in tests): past it the
+// connection is closed, CodeControlUnread (sendCtl).
+const maxCtlQueue = 1 << 20
+
 // endState is a session's end handshake (ALPNEndAck connections).
 type endState struct {
 	// receiving: the peer's end
@@ -75,7 +80,13 @@ type endState struct {
 type endConn struct {
 	mu   sync.Mutex
 	byID map[quic.StreamID]*Session
-	wmu  sync.Mutex // one control message at a time
+
+	// The control stream's writer: sendCtl queues a message and returns,
+	// writeCtl hands the queue to QUIC. No caller waits for the peer.
+	qmu   sync.Mutex
+	queue []byte        // messages QUIC has not taken, in order
+	wake  chan struct{} // one slot: queue has bytes
+	wOnce sync.Once     // starts writeCtl
 }
 
 // track registers s; untrack (ended) forgets it.
@@ -336,9 +347,17 @@ func (s *Session) OnGrant(f func(n int)) {
 	s.watchGrants()
 }
 
-// sendCtl writes a control message to the peer (opening the control
-// stream): b's bytes, then, when b is 'R', 'E' or 'A', sid's (each
-// such byte followed by it), when 'N' the count of streams opened.
+// sendCtl queues a control message for the peer: b's bytes, then, when b
+// is 'R', 'E' or 'A', sid's (each such byte followed by it), when 'N' the
+// count of streams opened. It never waits for the peer: a Reset, a Close
+// or a read's end that wrote the message itself waited, with every other
+// one on the connection behind it, for as long as the peer left the
+// control stream unread (TestUnreadControlStreamHoldsNoSession,
+// TestResetsAtOnceDoNotWaitForEachOther). One goroutine (writeCtl) writes
+// the queue, in order. A peer that leaves more than the Node's bound
+// (maxCtlQueue) waiting loses the connection, CodeControlUnread: a session
+// queues at most its receipt and its end, so only a peer that reads none
+// of them while it opens session after session gets there.
 func (c *conn) sendCtl(b0 byte, sid quic.StreamID, more ...byte) {
 	var p []byte
 	for _, b := range append([]byte{b0}, more...) {
@@ -352,20 +371,51 @@ func (c *conn) sendCtl(b0 byte, sid quic.StreamID, more ...byte) {
 			p = append(p, b)
 		}
 	}
-	c.ec.wmu.Lock()
-	defer c.ec.wmu.Unlock()
-	c.n.mu.Lock()
-	if c.ctl == nil {
-		s, err := c.q.OpenUniStream()
-		if err != nil {
-			c.n.mu.Unlock()
+	if c.q.Context().Err() != nil {
+		return // no message on a closed connection
+	}
+	e := &c.ec
+	e.qmu.Lock()
+	if len(e.queue)+len(p) > c.n.ctlQueue {
+		e.qmu.Unlock()
+		_ = c.q.CloseWithError(CodeControlUnread, "control stream unread")
+		return
+	}
+	e.queue = append(e.queue, p...)
+	e.qmu.Unlock()
+	e.wOnce.Do(func() { go c.writeCtl() })
+	select {
+	case e.wake <- struct{}{}:
+	default:
+	}
+}
+
+// writeCtl writes what sendCtl queued to the control stream (opening it),
+// until the connection ends. A write waits for the peer's window and the
+// path; what is queued meanwhile goes in the next one. What a write fails
+// to send (the peer allows no control stream, or stopped it) is dropped.
+func (c *conn) writeCtl() {
+	e := &c.ec
+	var ctl *quic.SendStream
+	for {
+		select {
+		case <-e.wake:
+		case <-c.q.Context().Done():
 			return
 		}
-		c.ctl = s
+		e.qmu.Lock()
+		p := e.queue
+		e.queue = nil
+		e.qmu.Unlock()
+		if ctl == nil {
+			s, err := c.q.OpenUniStream()
+			if err != nil {
+				continue
+			}
+			ctl = s
+		}
+		_, _ = ctl.Write(p)
 	}
-	s := c.ctl
-	c.n.mu.Unlock()
-	_, _ = s.Write(p)
 }
 
 // send writes a control byte ('G', 'D') to the peer.
