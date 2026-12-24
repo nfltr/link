@@ -1447,7 +1447,11 @@ func (c *Conn) recv() (rframe, bool, error) {
 			if a.Refused {
 				code = 4
 			}
-			traceEv(c.credit.tr, traceEvent{ev: "Recv", t: "close", sid: sid, n: code})
+			e := traceEvent{ev: "Recv", t: "close", sid: sid, n: code}
+			if ahead {
+				e.t, e.n = "ahead", int(count) // #nosec G115 -- a test's bytes
+			}
+			traceEv(c.credit.tr, e)
 		}
 		c.abort(a, true)
 		return rframe{rxFrame: rxFrame{SID: sid, Close: true, Reset: true, Abort: a, ahead: ahead, count: count}}, true, nil
@@ -1483,6 +1487,9 @@ func (c *Conn) recv() (rframe, bool, error) {
 				return rframe{}, false, err
 			}
 			if traceOn {
+				if ahead {
+					e.t, e.n = "ahead", int(count) // #nosec G115 -- a test's bytes
+				}
 				traceEv(c.credit.tr, e)
 			}
 		case traceOn:

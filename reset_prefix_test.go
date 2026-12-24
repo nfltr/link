@@ -51,7 +51,7 @@ func newPrefixPath(t *testing.T, seed uint64, hops int, old ...int) *prefixPath 
 		if rng.IntN(2) == 0 {
 			f = simnet.Faults{Every: 3 + rng.IntN(20), Stall: true}
 		}
-		n, x, y := simnet.Pair(rand.New(rand.NewPCG(seed, uint64(i))), fmt.Sprintf("hop%d", i), f)
+		n, x, y := simnet.Pair(rand.New(rand.NewPCG(seed, uint64(i))), fmt.Sprintf("%s-%d-hop%d", t.Name(), seed, i), f) // a trace file of its own
 		p.nets = append(p.nets, n)
 		var cc, sc *Conn
 		var wg sync.WaitGroup

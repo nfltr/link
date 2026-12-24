@@ -7,8 +7,10 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -54,16 +56,20 @@ func TestSimPathLoss(t *testing.T) {
 		}
 	}
 	wall := simWall()
+	cells := uint64(0)
 	for _, loss := range []float64{0, 0.01, 0.03, 0.10} {
 		for _, to := range []string{"direct", "relay"} {
 			cell := fmt.Sprintf("to-%s/loss-%g", to, loss*100)
+			cells++
+			ci := cells
 			t.Run(cell, func(t *testing.T) {
 				var worst, slowest time.Duration
 				for seed := first; seed < first+n; seed++ {
 					var gap, move time.Duration
 					ok := t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
 						synctest.Test(t, func(t *testing.T) {
-							cryptotest.SetGlobalRandom(t, seed)
+							// the cell's too: its connections' ids and keys name their trace files
+							cryptotest.SetGlobalRandom(t, seed<<8|ci)
 							gap, move = simPathLoss(t, seed, to, loss, wall)
 						})
 					})
@@ -182,6 +188,38 @@ func simPathLoss(t *testing.T, seed uint64, to string, loss float64, wall time.T
 	return r.gap, move
 }
 
+// portSocket is a simnet.Socket whose address is a UDP address with a
+// port of its own, one of simPorts: the trace recorders tell a
+// connection's two ends apart by their ports.
+type portSocket struct{ *simnet.Socket }
+
+var simPorts = []string{1: "a", 2: "b", 3: "relay"} // the socket's name at each port
+
+func listenPort(n *simnet.Datagrams, name string) portSocket { return portSocket{n.Listen(name)} }
+
+func simUDP(name net.Addr) net.Addr {
+	return &net.UDPAddr{IP: net.IPv6loopback, Port: slices.Index(simPorts, name.String())}
+}
+
+func (s portSocket) LocalAddr() net.Addr { return simUDP(s.Socket.LocalAddr()) }
+
+func (s portSocket) ReadFrom(b []byte) (int, net.Addr, error) {
+	n, from, err := s.Socket.ReadFrom(b)
+	if err != nil {
+		return n, nil, err
+	}
+	return n, simUDP(from), nil
+}
+
+func (s portSocket) WriteTo(b []byte, to net.Addr) (int, error) {
+	return s.Socket.WriteTo(b, simName(simPorts[to.(*net.UDPAddr).Port]))
+}
+
+type simName string
+
+func (simName) Network() string  { return "udp" }
+func (n simName) String() string { return string(n) }
+
 // newSimPair is a directPair whose relayed and direct paths are each a
 // QUIC connection over a simnet.Datagrams network with faults f: four
 // Nodes (the relay's pair and the direct pair) at LivenessFast, the TLS
@@ -190,8 +228,8 @@ func simPathLoss(t *testing.T, seed uint64, to string, loss float64, wall time.T
 func newSimPair(t *testing.T, seed uint64, f simnet.DatagramFaults, relayLink bool, wall time.Time) *directPair {
 	p := &directPair{servers: map[byte]*pathswitch.Conn{}, attached: map[string]time.Time{}, ready: make(chan *pathswitch.Conn, 1), t0: time.Now()}
 	dnet, rnet := simnet.NewDatagrams(seed, f), simnet.NewDatagrams(seed^0x5bd1e995, f)
-	da, db := dnet.Listen("a"), dnet.Listen("b")
-	ra, rb := rnet.Listen("a"), rnet.Listen("relay")
+	da, db := listenPort(dnet, "a"), listenPort(dnet, "b")
+	ra, rb := listenPort(rnet, "a"), listenPort(rnet, "relay")
 	l := link.LivenessFast
 	dtr, rtr := &quic.Transport{Conn: da}, &quic.Transport{Conn: ra}
 	p.b = mustNew(t, quiclink.Config{PacketConn: db, TLS: simTLS(serverTLS("b"), wall), Liveness: l})
@@ -251,7 +289,7 @@ func newSimPair(t *testing.T, seed uint64, f simnet.DatagramFaults, relayLink bo
 		}
 		_ = dtr.Close()
 		_ = rtr.Close()
-		for _, s := range []*simnet.Socket{da, db, ra, rb} {
+		for _, s := range []portSocket{da, db, ra, rb} {
 			_ = s.Close()
 		}
 		time.Sleep(time.Minute) // every goroutine of the bubble ends (the detach bounds' timers, quic-go's)

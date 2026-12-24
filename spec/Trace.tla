@@ -23,8 +23,9 @@ TraceOwner == TraceOwnerV
 TraceSids == TraceSidsV
 TraceWin == TraceWinV
 
-VARIABLES l, more
-traceVars == <<vars, l, more>>
+\* ah, want: a hop's reset ahead of the bytes it counts (AheadStep, below).
+VARIABLES l, more, ah, want
+traceVars == <<vars, l, more, ah, want>>
 
 E == Log[l]
 P == E.side
@@ -277,22 +278,114 @@ CutSendClosed(p) ==
     /\ UNCHANGED lvars
 CutReady == cut[P].st = "run" /\ cut[P].q = {} /\ cut[P].w = NoSid /\ ~closed[P]
 CutEv == E.ev \in {"Cut", "CutWait", "CutEnd", "CutRet"} \/ (E.ev \in {"Forget", "Close"} /\ E.n = DDL)
+\* The snapshots of n sessions: each holds every session the cut aborts
+\* later (CutForget takes no other), then any of the rest; not each subset
+\* of all of them (39 sessions, 2^39: past TRACE_ALL_TLC_TIMEOUT).
+RECURSIVE KSubsets(_, _)
+KSubsets(k, A) ==
+    IF k = 0 THEN {{}} ELSE IF Cardinality(A) < k THEN {}
+    ELSE LET x == CHOOSE y \in A : TRUE
+         IN KSubsets(k, A \ {x}) \cup {r \cup {x} : r \in KSubsets(k - 1, A \ {x})}
+CutSets(p, n) ==
+    LET cand == CutCand(p) \cup Opening(p)
+        cutLater == {Log[i].sid : i \in {j \in l..Len(Log) : Log[j].side = p /\ Log[j].ev = "Forget" /\ Log[j].n = DDL}}
+    IN IF cutLater \subseteq cand /\ Cardinality(cutLater) <= n
+       THEN {cutLater \cup r : r \in KSubsets(n - Cardinality(cutLater), cand \ cutLater)}
+       ELSE {}
 CutTrace ==
-    CASE E.ev = "Cut" -> \E q \in SUBSET (CutCand(P) \cup Opening(P)) : Cardinality(q) = E.n /\ CutBegin(P, q)
+    CASE E.ev = "Cut" -> \E q \in CutSets(P, E.n) : CutBegin(P, q)
       [] E.ev = "CutWait" -> CutWait(P)
       [] E.ev = "Forget" -> CutForget(P, S)
       [] E.ev = "Close" -> cut[P].w = S /\ (CutSend(P) \/ CutSendClosed(P))
       [] E.ev = "CutEnd" -> CutEnd(P)
       [] E.ev = "CutRet" -> CutReturn(P)
+\* A hop's reset ahead (WIRE.md section 5, Session.abortAhead; the design is
+\* RelayedClose.tla's JAhead, whose joint Link has no part of; README
+\* "A reset's prefix"). ah[p][s]: the reset p sends on s before bytes it
+\* counts: at, the count; left, the bytes of it p has still to buffer (0:
+\* none sent ahead, or all went); due: its ABORT is not buffered yet.
+\* want[p][s]: the count p read in such a reset (0: none). The session
+\* and its credit live at both ends until the last counted byte: then, not
+\* before, each ends, and p buffers no byte past it. Only where resets
+\* carry a count (FeatureResetAt; Up's held): join.go sends none ahead to
+\* a peer without it.
+Counted == UpOf("d").held = 1
+AheadStart(p, s, n, left) ==
+    /\ Counted /\ ss[p][s].st = "open" /\ ss[p][s].closing = 0 /\ cr[p][s].on
+    /\ ah[p][s].left = 0 /\ ~ah[p][s].due /\ left > 0
+    /\ CanSend(p) => sent[p][s] + left = n
+    /\ ah' = [ah EXCEPT ![p][s] = [at |-> n, left |-> left, due |-> TRUE]]
+    /\ UNCHANGED <<vars, want>>
+AheadSend(p, s) ==
+    /\ Send(p, [Frame("close", s, ABT) EXCEPT !.at = ah[p][s].at])
+    /\ ah' = [ah EXCEPT ![p][s].due = FALSE]
+    /\ UNCHANGED <<cr, ss, pend, gpend, sent, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt, cut, want>>
+AheadData(p, s, n) ==
+    /\ pend[p][s] = n /\ n > 0 /\ n <= ah[p][s].left /\ DataOK(p, s)
+    /\ Buffer(p, s)
+    /\ wt' = [wt EXCEPT ![p][s] = "no"]
+    /\ ah' = [ah EXCEPT ![p][s].left = @ - n]
+    /\ IF n = ah[p][s].left
+       THEN cr' = Forget(p, s) /\ ss' = [ss EXCEPT ![p][s].st = "gone", ![p][s].code = ABT]
+       ELSE UNCHANGED <<cr, ss>>
+    /\ UNCHANGED <<gpend, dlv, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, cut, want>>
+\* p reads the peer's next frame f, a step of RecvStep's.
+Reads(p, f) ==
+    /\ ~down[p] /\ out[Peer(p)] # <<>> /\ f = Head(out[Peer(p)])
+    /\ out' = [out EXCEPT ![Peer(p)] = Tail(@)]
+    /\ UNCHANGED <<pend, gpend, sent, ga, sentGA, gaPinged, peerGA, gaWhy, drained, pong,
+                   pings, wshut, closed, down, appDone, crashes, err, wt, cut, ah>>
+AheadRecv(p, s, n) ==
+    /\ Reads(p, [Frame("close", s, ABT) EXCEPT !.at = n])
+    /\ ss[p][s].st = "open" /\ cr[p][s].on /\ want[p][s] = 0 /\ n > dlv[p][s]
+    /\ want' = [want EXCEPT ![p][s] = n]
+    /\ UNCHANGED <<cr, ss, dlv>>
+AheadRecvData(p, s, n) ==
+    LET c == cr[p][s] IN
+    /\ Reads(p, Frame("data", s, n))
+    /\ ss[p][s].st = "open" /\ ~ss[p][s].rfin /\ n <= Win[p] - c.held /\ dlv[p][s] + n <= want[p][s]
+    /\ E.credit = c.n /\ E.held = c.held + n
+    /\ dlv' = [dlv EXCEPT ![p][s] = @ + n]
+    /\ IF dlv[p][s] + n = want[p][s]
+       THEN /\ cr' = Forget(p, s)
+            /\ ss' = [ss EXCEPT ![p][s].q = @ + n, ![p][s].st = "gone", ![p][s].pclosed = TRUE, ![p][s].got = ABT]
+       ELSE /\ cr' = [cr EXCEPT ![p][s].held = @ + n]
+            /\ ss' = [ss EXCEPT ![p][s].q = @ + n]
+    /\ UNCHANGED want
+\* Counted bytes still to go or to come: neither end may drop the session.
+AheadOwed(p, s) == /\ ss[p][s].st = "open" /\ cr[p][s].on /\ CanSend(p)
+                   /\ want[p][s] > 0 \/ (ah[p][s].left > 0 /\ ~ah[p][s].due)
+AheadEv ==
+    \/ E.ev = "Ahead"
+    \/ E.ev = "Close" /\ E.n = ABT /\ ah[P][S].due
+    \/ E.ev = "SendData" /\ ah[P][S].left > 0
+    \/ E.ev \in {"Acquire", "SendData"} /\ want[P][S] > 0
+    \/ E.ev = "Recv" /\ E.t = "ahead"
+    \/ E.ev = "Recv" /\ E.t = "data" /\ want[P][S] > 0 /\ cr[P][S].on
+    \/ E.ev = "Drop" /\ AheadOwed(P, S)
+AheadStep ==
+    CASE E.ev = "Ahead" -> AheadStart(P, S, E.n, E.held)
+      [] E.ev = "Close" -> AheadSend(P, S)
+      [] E.ev \in {"Acquire", "SendData"} /\ want[P][S] > 0 -> FALSE   \* the peer takes no more
+      [] E.ev = "Drop" -> FALSE
+      [] E.ev = "SendData" -> AheadData(P, S, E.n)
+      [] E.t = "ahead" -> AheadRecv(P, S, E.n)
+      [] E.t = "data" -> AheadRecvData(P, S, E.n)
+
 \* closeFlushed: the cut's once its ABORTs are buffered, or Mux.leave's.
 Step ==
-    \/ MoreStep
-    \/ /\ UNCHANGED more
+    \/ AheadEv /\ AheadStep /\ UNCHANGED more
+    \/ ~AheadEv /\ MoreStep /\ UNCHANGED <<ah, want>>
+    \/ /\ ~AheadEv /\ UNCHANGED <<more, ah, want>>
        /\ IF CutEv THEN CutTrace
           ELSE IF E.ev = "Leave" /\ CutReady THEN CutFlush(P) \/ (LinkStep /\ UNCHANGED cut)
           ELSE LinkStep /\ UNCHANGED cut
 
 TraceInit == Init /\ l = 1 /\ more = [p \in Sides |-> [s \in Sids |-> <<>>]]
+             /\ ah = [p \in Sides |-> [s \in Sids |-> [at |-> 0, left |-> 0, due |-> FALSE]]]
+             /\ want = [p \in Sides |-> [s \in Sids |-> 0]]
 TraceNext == l <= Len(Log) /\ Step /\ l' = l + 1
 TraceSpec == TraceInit /\ [][TraceNext]_traceVars
 

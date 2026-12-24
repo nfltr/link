@@ -321,6 +321,9 @@ func (c *Credit) resetOut(sid string, count uint64) (done bool, n uint64) {
 	count = max(count, s.tx)
 	s.outAt, s.rstOut = true, count
 	if s.tx < count {
+		if traceOn {
+			traceEv(c.tr, traceEvent{ev: "Ahead", sid: sid, n: int(count), held: int(count - s.tx)}) // #nosec G115 -- a test's bytes
+		}
 		c.mu.Unlock()
 		return false, count
 	}
@@ -620,7 +623,10 @@ func (c *Credit) queueLimit() int {
 func (c *Credit) Received(sid string, n int) error {
 	c.mu.Lock()
 	s := c.sessions[sid]
-	last, err := c.chargeLocked(sid, s, n, false)
+	last, err := c.chargeLocked(s, n, false)
+	if last {
+		c.dropLocked(sid)
+	}
 	c.mu.Unlock()
 	if last {
 		c.dropped(s)
@@ -684,7 +690,7 @@ func (c *Credit) receivedSID(sid []byte, n int) (known, last bool, err error) {
 			c.dropped(s)
 		}
 	}()
-	last, err = c.chargeLocked(string(sid), s, n, true)
+	last, err = c.chargeLocked(s, n, true)
 	if traceOn && err == nil {
 		e := traceEvent{ev: "Recv", t: "data", sid: string(sid), n: n, credit: -1}
 		if s != nil {
@@ -693,13 +699,16 @@ func (c *Credit) receivedSID(sid []byte, n int) (known, last bool, err error) {
 		traceEv(c.tr, e)
 		c.traceGrowData(string(sid), s, n)
 	}
+	if last { // after the trace's lines: the bytes came on a live session
+		c.dropLocked(string(sid))
+	}
 	return s != nil, last, err
 }
 
 // chargeLocked charges n bytes of data to s (nil: a session this side
 // does not know). last: they are the last a reset that came ahead counts
-// (resetAt): sid's credit ended; more than it counts is ErrFrame.
-func (c *Credit) chargeLocked(sid string, s *sessionCredit, n int, answers bool) (last bool, err error) {
+// (resetAt): the caller ends s's credit; more than it counts is ErrFrame.
+func (c *Credit) chargeLocked(s *sessionCredit, n int, answers bool) (last bool, err error) {
 	if s == nil {
 		return false, nil
 	}
@@ -715,11 +724,7 @@ func (c *Credit) chargeLocked(sid string, s *sessionCredit, n int, answers bool)
 	s.held += n
 	s.rcvd += n
 	c.queued += n
-	if s.rstIn && uint64(s.rcvd) == s.rstAt { // #nosec G115 -- rcvd >= 0
-		c.dropLocked(sid)
-		return true, nil
-	}
-	return false, nil
+	return s.rstIn && uint64(s.rcvd) == s.rstAt, nil // #nosec G115 -- rcvd >= 0
 }
 
 // answered records the peer's answer (ACCEPT, or ABORT refuse) to sid:

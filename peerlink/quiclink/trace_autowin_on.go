@@ -132,7 +132,9 @@ func traceAWRead(q *quic.Conn, st *quic.Stream, n int) {
 }
 
 // awLog writes one line to the file of stream sid's direction toward
-// recv; a file whose receiver is not in this process is not written.
+// recv; a file with an end that is no Node of this process is not
+// written: a raw quic-go peer (a test's) logs no Send, and the receiver's
+// Data would be bytes nobody sent.
 func awLog(id string, sid int64, recv, ev string, n uint64) {
 	aw.Lock()
 	defer aw.Unlock()
@@ -140,7 +142,9 @@ func awLog(id string, sid int64, recv, ev string, n uint64) {
 	f := aw.files[name]
 	if f == nil {
 		w, ok := aw.wins[id+"-"+recv]
-		if !ok {
+		_, c := aw.wins[id+"-c"]
+		_, s := aw.wins[id+"-s"]
+		if !ok || !c || !s {
 			return
 		}
 		var err error

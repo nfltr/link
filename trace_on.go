@@ -68,7 +68,7 @@ func traceLive(c *Conn, ev string, now, rx, tx, pingAt time.Duration, looked boo
 
 // traceEvent is one line. Fields an event does not use are 0 or "".
 //
-//	Up        n: this side's window, credit: the peer's, held: 1 with FeatureChain
+//	Up        n: this side's window, credit: the peer's, held: 1 when resets carry a count (FeatureResetAt)
 //	Open, Accept, Leave, ConnClose, Down
 //	GoAway    n: its reason code (a goaway Recv's n: the code read)
 //	Acquire   n: taken, credit: the session's credit after
@@ -76,12 +76,13 @@ func traceLive(c *Conn, ev string, now, rx, tx, pingAt time.Duration, looked boo
 //	SendData  n: bytes (one data frame)
 //	OpenWait  an OPEN checked waits for its turn; OpenRefused: the GOAWAY came meanwhile
 //	Close     n: close code (3: an ABORT)
+//	Ahead     a hop's reset goes before bytes it counts (its Close 3 follows): n: the count, held: the bytes of it still to send
 //	Read      n: bytes read, held: Credit.held after, grant: the window update decided (0 none)
 //	Window    n: the update
 //	Ping      n: 1 when its time is past goAwayAt
 //	Pong      n: 1 when it replaced a pong still buffered
-//	Recv      t: the frame (open, data, win, accept, close, goaway, ping, pong),
-//	          n: its size, update or code; credit, held: after (credit -1: the session is unknown)
+//	Recv      t: the frame (open, data, win, accept, close, goaway, ping, pong; ahead: a reset
+//	          before bytes it counts), n: its size, update, code or (ahead) count; credit, held: after (credit -1: the session is unknown)
 type traceEvent struct {
 	ev, sid, t      string
 	n, credit, held int
@@ -115,7 +116,11 @@ func traceUp(c *Conn) {
 		path = filepath.Join(dir, name+".ndjson")
 	}
 	c.credit.tr = &traceConn{side: side, path: path}
-	traceEv(c.credit.tr, traceEvent{ev: "Up", n: c.credit.window, credit: c.credit.peerWindow})
+	counts := 0
+	if c.countsResets() {
+		counts = 1
+	}
+	traceEv(c.credit.tr, traceEvent{ev: "Up", n: c.credit.window, credit: c.credit.peerWindow, held: counts})
 }
 
 // traceConnName names a connection's trace file, the same for its two

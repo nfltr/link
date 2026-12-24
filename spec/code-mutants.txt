@@ -1321,6 +1321,12 @@ file join.go
 old 	src.onPeerReset(ahead)
 new 	_ = ahead
 
+mutant hop-ahead-ends-at-once Trace.tla:Ahead
+run ^TestResetDeliversPrefix$
+file credit.go
+old 	if s.tx < count {
+new 	if false {
+
 mutant hop-early-reset-missed RelayedClose.tla:JStart
 run ^TestResetBeforeTheJoinReachesAStuckReader$
 file mux.go
