@@ -38,12 +38,9 @@ import (
 // is packed: one may come before the other.
 var aw = struct {
 	sync.Mutex
-	conns map[string]awConn    // a side's "<local port>-<remote port>": its connection
 	wins  map[string][2]uint64 // "<odcid>-<c|s>": that end's windows
 	files map[string]*os.File  // by name
-}{conns: map[string]awConn{}, wins: map[string][2]uint64{}, files: map[string]*os.File{}}
-
-type awConn struct{ id, role string }
+}{wins: map[string][2]uint64{}, files: map[string]*os.File{}}
 
 // autoWinTracer is quic.Config.Tracer for a Node of window w0 up to maxW
 // when LINKTRACE_AUTOWIN names a directory.
@@ -81,7 +78,6 @@ func (t *awTrace) RecordEvent(e qlogwriter.Event) {
 	case qlog.StartedConnection:
 		aw.Lock()
 		aw.wins[t.id+"-"+t.role] = [2]uint64{t.w0, t.max}
-		aw.conns[fmt.Sprintf("%d-%d", awPort(e.Local), awPort(e.Remote))] = awConn{t.id, t.role}
 		aw.Unlock()
 	case qlog.PacketSent:
 		t.frames(e.Frames, true)
@@ -110,24 +106,12 @@ func (t *awTrace) frames(fs []qlog.Frame, out bool) {
 	}
 }
 
-func awPort(p qlog.PathEndpointInfo) uint16 {
-	if p.IPv4.IsValid() {
-		return p.IPv4.Port()
-	}
-	return p.IPv6.Port()
-}
-
 // traceAWRead logs n bytes read from st on q (the application's, the
-// accepter's preamble).
+// accepter's preamble). The connection is known by its own Trace, not by
+// its addresses: they change when it migrates.
 func traceAWRead(q *quic.Conn, st *quic.Stream, n int) {
-	if n <= 0 || os.Getenv("LINKTRACE_AUTOWIN") == "" {
-		return
-	}
-	aw.Lock()
-	c, ok := aw.conns[fmt.Sprintf("%d-%d", port(q.LocalAddr()), port(q.RemoteAddr()))]
-	aw.Unlock()
-	if ok {
-		awLog(c.id, int64(st.StreamID()), c.role, "Read", uint64(n)) // #nosec G115 -- positive
+	if t, ok := q.QlogTrace().(*awTrace); ok && n > 0 {
+		awLog(t.id, int64(st.StreamID()), t.role, "Read", uint64(n)) // #nosec G115 -- positive
 	}
 }
 

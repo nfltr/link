@@ -36,8 +36,8 @@ Step ==
 TraceInit == Init /\ l = 1
 \* B's side (its peer's writes and closes, the joint's reads of them) only
 \* while the next line's step is not enabled; A's (AWrite, ARead) at any
-\* time (LINKTRACE2: taken at any time, a 127-line quiclink trace went past
-\* 300 s). The check loses no state the invariants look at: they read A's
+\* time (taken at any time, a 127-line quiclink trace went past 300 s). The
+\* check loses no state the invariants look at: they read A's
 \* side only (aend, ard; TypeOK's jq <= K holds anyway), which A's steps
 \* and the lines change, and a line's effect there is fixed by the line
 \* and A's side (D1Copy: aclosed; D1End: fin or close, checked against
@@ -48,10 +48,21 @@ TraceInit == Init /\ l = 1
 \* bgone, bhalf, each of which e leaves as L needs it (JRecv only adds to
 \* jq; beof, bgone and bhalf, once set, stay; BHalf comes before the fin
 \* that sets beof), and e and L commute; A's steps touch none of B's.
+\* Two orders more keep the states linear in the lines (a 304-line trace
+\* took 17.6 million, 4 minutes; cubic). B's peer takes a step only once the
+\* joint read its last one: a step delayed to just before its frame is read
+\* changes no line, since D1End, the only one to read bhalf, needs beof,
+\* which that frame (or the close after it) sets. And A's peer reads a frame
+\* as soon as it is there: no line and no other step reads toA's head, ard
+\* or aend, and the frames before A's end are the same whenever they are
+\* read, so TailDelivered fails in this order if it does in any.
 Env ==
-    \/ AWrite \/ ARead
-    \/ l <= Len(Log) /\ ~ENABLED Step /\ (BWrite \/ BHalf \/ BClose \/ JRecv)
-TraceNext == (l <= Len(Log) /\ Step /\ l' = l + 1) \/ (Env /\ UNCHANGED l)
+    \/ AWrite
+    \/ l <= Len(Log) /\ ~ENABLED Step
+       /\ IF toJ = <<>> THEN BWrite \/ BHalf \/ BClose ELSE JRecv
+TraceNext ==
+    IF toA # <<>> THEN ARead /\ UNCHANGED l
+    ELSE (l <= Len(Log) /\ Step /\ l' = l + 1) \/ (Env /\ UNCHANGED l)
 
 \* Violated once every line was taken: the trace is a behaviour of JoinClose.
 TraceUnfinished == l <= Len(Log)

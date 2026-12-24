@@ -2116,7 +2116,8 @@ receiver's reads (`Session.Read`, the opener's answer, the accepter's
 preamble) add `Read`; the first line `Up` carries the receiver's `W0` and
 `MaxW`. `TraceAutoWindow.tla` checks each file against AutoWindow's steps
 and invariants (`TypeOK`, `Credit`, `MemoryBound`, `WindowBound`) to its
-end (`make spec-traces`: `TestMaxWindowOnALongPath`, every event taken).
+end (`make spec-traces`: `TestMaxWindowOnALongPath`, every event taken, and
+`TestMigration`, whose connection changes its addresses).
 What a line cannot show is hidden and bounded: the fork computes an
 update's limit (reads + window) when it packs the packet and the recorder
 logs a read after the stream counted it, so the reads `r` behind an update

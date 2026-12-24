@@ -1347,7 +1347,7 @@ traces)
 		# The same receivers' ACK ranges (Ack lines' rs,; fork v0.63.1-nfltr.10).
 		ackranges) env=QUICACKTRACE check=artrace mdir=peerlink/quiclink tags=quicacktrace tests=${TRACE_ACKRANGES_TESTS:-'^(TestAckFrequencyOnReorderingPath|TestRefusesPeerWithoutAckFrequency)$'} model=TraceAckRanges ;;
 		# quiclink's auto-tuned stream windows (Config.MaxWindow): both ends' qlog events and the receiver's reads.
-		autowin) env=LINKTRACE_AUTOWIN check=awtrace mdir=peerlink/quiclink tests=${TRACE_AUTOWIN_TESTS:-'^TestMaxWindowOnALongPath$'} model=TraceAutoWindow ;;
+		autowin) env=LINKTRACE_AUTOWIN check=awtrace mdir=peerlink/quiclink tests=${TRACE_AUTOWIN_TESTS:-'^(TestMaxWindowOnALongPath|TestMigration)$'} model=TraceAutoWindow ;;
 		write) env=LINKTRACE_WRITE check=swtrace tests=${TRACE_WRITE_TESTS:-'^(TestSessionWriteWaitingForCreditSeesFirstDeadline|TestWriteDeadline|TestWriteDeadlineStuckNetwork)$'} model=TraceSessionWrite ;;
 		esac
 		(cd "$mdir" && env "$env=$work/$k" GOWORK=off go test -tags "$tags" -count=1 -run "$tests" "${pkg:-.}") >"$work/test.out" 2>&1 || {
