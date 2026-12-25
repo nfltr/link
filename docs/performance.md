@@ -804,6 +804,32 @@ io.ErrUnexpectedEOF inside a payload): `TestReadFrameDataInPlace`
 checks both against a reader too small to hold the frame, which takes
 the old copy, and that nothing is copied into the frame buffer.
 
+## pathswitch: one ACK per 10 ms (2026-12-25, unreleased)
+
+- **Where**: `pathswitch/conn.go`: `ackEvery`, `ackIn`, `wakeAck`.
+- **Why it was slow**: an ACK was due whenever the reader had emptied the
+  buffer. A reader that keeps up empties it after nearly every DATA frame,
+  so each 16 KiB received cost a stream Write, a packet of its own on a
+  direct QUIC path (with QUIC's own ACK of the peer's next packets beside
+  it) and a wake of the writer.
+- **What it does now**: the ACKs of an emptied buffer are at least 10 ms
+  apart: the first goes at once, the next carries all that came since. A
+  quarter of `Config.Window` due, and the ACK of the peer's END, wait for
+  nothing, so a sender that waits on its window is not held up.
+- **Gain**: a 200 MB direct receive at 433 Mbit/s and 2 ms over 4 sessions,
+  no CPU limit, interleaved in random order with two copies of the base on
+  a machine with other load: datagrams sent by the receiver 16,498 ->
+  9,626 (-42 %), socket reads 15,030 -> 12,356 (-18 %; medians of 14), the
+  rate unchanged, its CPU 0.92 of the base's (24 rounds, 95 %: 0.88 to
+  0.97; one copy of the base against the other 1.00, 0.94 to 1.06). At full
+  speed no change shows: held to one core 1.01 (10 rounds, 0.97 to 1.05),
+  to two 1.00 (24, 0.95 to 1.06), not held 0.97 (18, 0.94 to 1.01).
+- **Tried and left**: a condition variable of the writer's own, so that a
+  DATA or a Read wakes it only for an ACK: no gain within the noise.
+- **Don't undo**: an ACK held back has a timer (`TestHeldAckGoes`): without
+  it the last bytes before a pause are never acknowledged and `WaitAcked`
+  waits out its bound.
+
 ## What was looked at and left
 
 - **TLS writes**: link writes a coalesced batch with one `Write` on the

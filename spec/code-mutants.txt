@@ -174,8 +174,36 @@ mutant read-no-wake TraceDirectPath.tla:Read
 dir pathswitch
 run ^(TestReadSendsTheAckDue)$
 file conn.go
-old \t\tc.cond.Broadcast()                              // an ACK may be due\n
+old \t\tc.wakeAck()\n\t\treturn n, nil
+new \t\treturn n, nil
+
+mutant ack-per-read TraceDirectPath.tla:Ack
+dir pathswitch
+run ^(TestAcksOfAReaderThatKeepsUp)$
+file conn.go
+old return true, ackEvery - time.Since(c.ackAt)
+new return true, 0
+
+mutant ack-held-forever TraceDirectPath.tla:Ack
+dir pathswitch
+run ^(TestAcksOfAReaderThatKeepsUp)$
+file conn.go
+old \t\tc.ackTimer = false\n\t\tc.wakeAck()\n
+new \t\tc.ackTimer = false\n
+
+mutant ack-held-dropped TraceDirectPath.tla:Ack
+dir pathswitch
+run ^(TestHeldAckGoes)$
+file conn.go
+old \t\tc.wakeAck() // dropped (rShut), it waits for no Read\n
 new 
+
+mutant abort-forgets-held-ack TraceDirectPath.tla:Abort
+dir pathswitch
+run ^(TestHeldAckGoes)$
+file conn.go
+old if due, _ := c.ackIn(); due && !c.cur.dead {
+new if c.ackDue() && !c.cur.dead {
 
 mutant readeof-flag-dropped TraceDirectPath.tla:ReadEOF
 dir pathswitch

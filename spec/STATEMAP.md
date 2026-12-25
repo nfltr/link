@@ -242,6 +242,8 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.typePong` | frame | `Link.tla`: Pong |
 | `link.typeWindow` | frame | `Link.tla`: RecvWindow |
 | `pathswitch.Conn.ab` | field | `DirectPath.tla`: ab |
+| `pathswitch.Conn.ackAt` | field | none: when the last ACK went; one held back is `Ack` not yet taken |
+| `pathswitch.Conn.ackTimer` | field | none: a timer runs for the ACK held back |
 | `pathswitch.Conn.acked` | field | `DirectPath.tla`: acked |
 | `pathswitch.Conn.buf` | field | none: send buffer abstracted |
 | `pathswitch.Conn.cfg` | field | none: configuration, fixed at start |

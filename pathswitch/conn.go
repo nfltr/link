@@ -70,6 +70,8 @@ type Conn struct {
 	// receive (spec R)
 	rbuf       ring
 	rcvd, rAck uint64
+	ackAt      time.Time // when the last ACK went (ackEvery)
+	ackTimer   bool      // a timer runs for the ACK that ackEvery holds back
 	rEnd       bool
 	rEOF       bool   // this end's application read the END (Read's io.EOF): only then is it acknowledged
 	rEndHere   bool   // the END was taken on the current stream, or the count that opened it (OPEN, RESUME) had it: only then may an ACK on it count the END (ackPos)
@@ -302,7 +304,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 		n := copy(p, a) + copy(p[len(a):], b)
 		c.rbuf.drop(n)
 		c.traceN("Read", c.end(c.client), 0, uint64(n)) // #nosec G115 -- n >= 0
-		c.cond.Broadcast()                              // an ACK may be due
+		c.wakeAck()
 		return n, nil
 	}
 	if c.rEnd {
@@ -518,10 +520,8 @@ func (c *Conn) abort(err error) {
 	if c.gone || c.ab != abNone {
 		return
 	}
-	if !c.cur.dead && c.ackDue() { // what this end's program took, first: an END read, then a stop, leaves the peer's direction clean (spec Ack, then AbortBy)
-		c.rAck = c.ackPos()
-		c.trace("Ack", c.end(c.client), c.cur.epoch, c.rAck, "")
-		c.cur.ctrl = append(c.cur.ctrl, appendCount(nil, fAck, c.rAck))
+	if due, _ := c.ackIn(); due && !c.cur.dead { // what this end's program took, first: an END read, then a stop, leaves the peer's direction clean (spec Ack, then AbortBy)
+		c.cur.ctrl = append(c.cur.ctrl, appendCount(nil, fAck, c.sentAck(c.cur)))
 	}
 	why := "" // the trace's: "unread", the reset of the peer's bytes or END this end's program never took (spec RCloseReset)
 	if c.rLost || c.rEnd && c.rpos() == c.rcvd {
@@ -894,6 +894,7 @@ func (c *Conn) take(ps *pstream, f frame) error {
 		}
 		c.rcvd += uint64(len(f.data))
 		c.traceN("Recv", c.end(c.client), ps.epoch, uint64(len(f.data)))
+		c.wakeAck() // dropped (rShut), it waits for no Read
 	case fEnd:
 		if c.rEnd && f.n == c.rcvd { // sent again: a RESUME (OPEN) left out an END not yet read (spec RecvOn)
 			c.rEndHere = true
@@ -960,19 +961,71 @@ func (c *Conn) takeAbort(ps *pstream) {
 	ps.ctrl = append(ps.ctrl, appendCount(nil, fAbort, c.hi)) // the answer: the aborter only stops lingering
 }
 
+// ackEvery: the ACKs of a reader that keeps up are at least this far
+// apart, unless a quarter window is due. Its reader empties the buffer
+// after nearly every DATA frame, and an ACK each time was a stream Write,
+// a packet and a wake of the writer per 16 KiB received
+// (docs/performance.md "pathswitch: one ACK per 10 ms";
+// TestAcksOfAReaderThatKeepsUp). The first ACK after a pause goes at once.
+// In the spec an ACK held back is Ack enabled and not yet taken.
+const ackEvery = 10 * time.Millisecond
+
+// ackDue: an ACK goes now (spec Ack, AckGate).
 func (c *Conn) ackDue() bool {
+	due, wait := c.ackIn()
+	return due && wait <= 0
+}
+
+// ackIn: whether an ACK is due with what the reader holds now, and how
+// long ackEvery still holds it back.
+func (c *Conn) ackIn() (due bool, wait time.Duration) {
 	rp := c.ackPos()
 	if rp <= c.rAck || c.ab != abNone {
-		return false
+		return false, 0
 	}
 	if c.rEnd {
-		return true
+		return true, 0
 	}
 	// The gate is this end's own Config.Window, not the window its sender
 	// grew to (spec AckGate, mutant gate-at-cap).
 	g := uint64(c.cfg.Window)    // #nosec G115 -- > 0
 	held := uint64(c.rbuf.len()) // #nosec G115 -- a length, >= 0
-	return held <= g/2 && (rp-c.rAck >= g/4 || held == 0)
+	switch {
+	case held > g/2:
+		return false, 0
+	case rp-c.rAck >= g/4:
+		return true, 0
+	case held > 0:
+		return false, 0
+	}
+	return true, ackEvery - time.Since(c.ackAt)
+}
+
+// wakeAck wakes the writer for an ACK due, now or once ackEvery passed
+// (under c.mu): after each DATA taken and each Read.
+func (c *Conn) wakeAck() {
+	due, wait := c.ackIn()
+	if !due || wait > 0 && c.ackTimer {
+		return
+	}
+	if wait <= 0 {
+		c.cond.Broadcast()
+		return
+	}
+	c.ackTimer = true
+	time.AfterFunc(wait, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.ackTimer = false
+		c.wakeAck()
+	})
+}
+
+// sentAck counts the ACK of ackPos that goes on ps now.
+func (c *Conn) sentAck(ps *pstream) uint64 {
+	c.rAck, c.ackAt = c.ackPos(), time.Now()
+	c.trace("Ack", c.end(c.client), ps.epoch, c.rAck, "")
+	return c.rAck
 }
 
 // next picks ps's next frame (under c.mu), waiting until there is one;
@@ -998,9 +1051,7 @@ func (c *Conn) next(ps *pstream, wbuf []byte) ([]byte, bool) {
 			}
 			if ps == c.cur && c.left() {
 				if c.ackPos() > c.rAck { // the peer's END acknowledged before the FIN
-					c.rAck = c.ackPos()
-					c.trace("Ack", c.end(c.client), ps.epoch, c.rAck, "")
-					return appendCount(wbuf[:0], fAck, c.rAck), true
+					return appendCount(wbuf[:0], fAck, c.sentAck(ps)), true
 				}
 				if c.client && !ps.fin { // the client's after the server's
 					c.cond.Wait()
@@ -1066,9 +1117,7 @@ func (c *Conn) frame(ps *pstream, b []byte) ([]byte, bool) {
 		return appendCount(b, fEnd, c.hi), true
 	}
 	if c.ackDue() {
-		c.rAck = c.ackPos()
-		c.trace("Ack", c.end(c.client), ps.epoch, c.rAck, "")
-		return appendCount(b, fAck, c.rAck), true
+		return appendCount(b, fAck, c.sentAck(ps)), true
 	}
 	if c.sWait || c.nxt >= c.sendable() {
 		return b, false

@@ -226,6 +226,103 @@ func TestAckOncePerCount(t *testing.T) {
 	})
 }
 
+// TraceDirectPath.tla:Ack: a reader that empties the buffer after every
+// DATA sends the first ACK at once, then one per ackEvery for all that came
+// since, not one per DATA; a quarter window due does not wait, and after a
+// pause the next goes at once (mutants ack-per-read, ack-held-forever).
+func TestAcksOfAReaderThatKeepsUp(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		p := rawPair(t)
+		defer p.end()
+		cfg := rawCfg()
+		cfg.Window = 4000
+		s := Server(p.local, "relay", cfg)
+		b := make([]byte, 2000)
+		take := func(k int) {
+			t.Helper()
+			p.send(data(string(bytes.Repeat([]byte("x"), k))))
+			synctest.Wait()
+			if n, err := s.Read(b); n != k || err != nil {
+				t.Fatalf("Read: %d, %v, want %d", n, err, k)
+			}
+			synctest.Wait()
+		}
+		for range 50 {
+			take(10)
+		}
+		wantSent(t, "the first ACK", p.sent(), "K10")
+		time.Sleep(ackEvery)
+		synctest.Wait()
+		wantSent(t, "the ACK of the rest", p.sent(), "K500")
+		take(1000)
+		wantSent(t, "a quarter window", p.sent(), "K1500")
+		time.Sleep(ackEvery)
+		synctest.Wait()
+		wantSent(t, "nothing new", p.sent())
+		take(10)
+		wantSent(t, "after a pause", p.sent(), "K1510")
+	})
+}
+
+// TraceDirectPath.tla:Ack: an ACK held back by ackEvery is never lost: it
+// goes for bytes no Read will take (the reading closed), and before the
+// ABORT of an end that resets (mutants ack-held-dropped,
+// abort-forgets-held-ack).
+func TestHeldAckGoes(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		p := rawPair(t)
+		defer p.end()
+		cfg := rawCfg()
+		cfg.Window = 4000
+		s := Server(p.local, "relay", cfg)
+		b := make([]byte, 8)
+		take := func() {
+			t.Helper()
+			p.send(data("abc"))
+			synctest.Wait()
+			if n, err := s.Read(b); n != 3 || err != nil {
+				t.Fatalf("Read: %d, %v", n, err)
+			}
+			synctest.Wait()
+		}
+		take()
+		wantSent(t, "the first ACK", p.sent(), "K3")
+		if err := s.CloseRead(); err != nil {
+			t.Fatal(err)
+		}
+		p.send(data("abc"))
+		synctest.Wait()
+		wantSent(t, "held back", p.sent())
+		time.Sleep(ackEvery)
+		synctest.Wait()
+		wantSent(t, "the reading closed", p.sent(), "K6")
+	})
+	synctest.Test(t, func(t *testing.T) {
+		p := rawPair(t)
+		defer p.end()
+		cfg := rawCfg()
+		cfg.Window = 4000
+		s := Server(p.local, "relay", cfg)
+		b := make([]byte, 8)
+		for range 2 {
+			p.send(data("abc"))
+			synctest.Wait()
+			if n, err := s.Read(b); n != 3 || err != nil {
+				t.Fatalf("Read: %d, %v", n, err)
+			}
+			synctest.Wait()
+		}
+		wantSent(t, "the first ACK", p.sent(), "K3")
+		s.Abort()
+		synctest.Wait()
+		wantSent(t, "Abort", p.sent(), "K6", "X")
+	})
+}
+
 // TraceDirectPath.tla:Resume — the server's RESUME says where the client
 // sends from on the new stream: bytes sent on the old stream and not
 // counted there are sent again (mutant resume-nxt-not-set).
