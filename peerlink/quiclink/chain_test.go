@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/nfltr/link"
 	"github.com/nfltr/link/peerlink"
@@ -206,5 +207,36 @@ func TestChainQUICAbortCarriesHops(t *testing.T) {
 	var a *link.Abort
 	if len(got) != 100000 || !errors.As(err, &a) || a.Code != link.CodeApp+6 || a.Hops != 2 {
 		t.Fatalf("%d bytes, %v", len(got), err)
+	}
+}
+
+// TestChainQUICAnswerTimeout: a far end that takes the session and never
+// answers it: once AnswerTimeout passes the origin reads the hop's
+// refusal and the far end the hop's abort. The hop asked the onward
+// session for its PathLen, which waited for the answer itself, so
+// neither learned of the timeout for as long as the far end was silent.
+func TestChainQUICAnswerTimeout(t *testing.T) {
+	t.Parallel()
+	first, onward := quicPair(t), quicPair(t)
+	held := make(chan peerlink.Session, 1)
+	go func() { _ = onward.b.Serve(func(_ string, _ []byte, s peerlink.Session) { held <- s }) }()
+	go func() {
+		_ = first.b.Serve(peerlink.Forward(func(ctx context.Context, _ string, h []byte, _ peerlink.Session) (peerlink.Session, error) {
+			return onward.a.Open(ctx, "b", h)
+		}, link.ForwardConfig{AnswerTimeout: 200 * time.Millisecond}))
+	}()
+	p := &path{t: t, links: []pathLink{first, onward}}
+	t.Cleanup(func() { p.kill(1); p.kill(2) })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var a *link.Abort
+	if err := p.open("x").Answered(ctx); !errors.As(err, &a) || !a.Refused || a.Code != link.CodeTimeout {
+		t.Fatalf("origin: %v, want a refusal CodeTimeout", err)
+	}
+	far := <-held
+	_ = far.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if _, err := far.Read(make([]byte, 1)); !errors.As(err, &a) || a.Refused || a.Code != link.CodeTimeout {
+		t.Fatalf("far end: %v, want an abort CodeTimeout", err)
 	}
 }

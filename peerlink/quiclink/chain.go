@@ -89,7 +89,8 @@ func (s *Session) answer() error {
 	for {
 		a, hops, need, err := parseAnswer(s.abuf)
 		if err != nil || need == 0 {
-			s.aDone, s.pathLen = true, hops
+			s.aDone = true
+			s.pathLen.Store(uint32(hops))
 			switch {
 			case err != nil:
 				s.aErr = err
@@ -180,12 +181,9 @@ func (s *Session) Write(b []byte) (int, error) {
 // Chain is the open's.
 func (s *Session) Chain() link.Chain { return s.chain }
 
-// PathLen is the accept's hops (link.Session.PathLen).
-func (s *Session) PathLen() uint8 {
-	s.amu.Lock()
-	defer s.amu.Unlock()
-	return s.pathLen
-}
+// PathLen is the accept's hops (link.Session.PathLen); 0 before the
+// answer, for which it does not wait (answer holds amu while it does).
+func (s *Session) PathLen() uint8 { return uint8(s.pathLen.Load()) }
 
 // Answered waits for the answer to a session this side opened
 // (link.Session.Answered): nil once accepted, the refusal's *link.Abort,

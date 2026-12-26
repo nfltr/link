@@ -1044,7 +1044,7 @@ type Session struct {
 	abuf     []byte     // its bytes read so far
 	aDone    bool
 	aErr     error
-	pathLen  uint8
+	pathLen  atomic.Uint32 // the accept's hops
 
 	ends endState // ALPNEndAck (endack.go)
 }
