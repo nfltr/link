@@ -242,6 +242,8 @@ type memNet struct {
 	muted memAddr         // packets from it are dropped on arrival (sent before the mute too)
 	small memAddr         // packets over most bytes from it are dropped (loseOver)
 	most  int
+	reply memAddr              // its packets arrive only as answers (onlyReplies)
+	heard map[string]time.Time // when each address last got a packet
 	inbox map[string]chan memPacket
 }
 
@@ -283,6 +285,18 @@ func (n *memNet) setRate(bps float64) {
 func (n *memNet) loseOver(a memAddr, most int) {
 	n.mu.Lock()
 	n.small, n.most = a, most
+	n.mu.Unlock()
+}
+
+// replyFor is how long after a packet arrived onlyReplies lets answers pass.
+const replyFor = 50 * time.Millisecond
+
+// onlyReplies drops every packet a sends from now on but those sent within
+// replyFor of one that arrived there: a NAT that sends on only what comes
+// back from where its inside last sent to, the inside sending elsewhere soon.
+func (n *memNet) onlyReplies(a memAddr) {
+	n.mu.Lock()
+	n.reply, n.heard = a, map[string]time.Time{}
 	n.mu.Unlock()
 }
 
@@ -355,6 +369,7 @@ func (c *memPC) WriteTo(b []byte, to net.Addr) (int, error) {
 	down, ch, rate := c.n.down, c.n.inbox[to.String()], c.n.rate
 	down = down || c.n.gone[to.String()] || c.n.gone[c.udp.String()]
 	down = down || c.n.most > 0 && c.n.small == c.addr && len(b) > c.n.most
+	down = down || c.n.reply != "" && c.n.reply == c.addr && time.Since(c.n.heard[c.udp.String()]) > replyFor
 	c.n.mu.Unlock()
 	if down || ch == nil {
 		return len(b), nil
@@ -400,6 +415,13 @@ func (c *memPC) arrive() {
 	c.mu.Unlock()
 	c.n.mu.Lock()
 	muted := c.n.muted == c.addr
+	if c.n.heard != nil && len(due) > 0 {
+		for addr, ch := range c.n.inbox {
+			if ch == due[0].to {
+				c.n.heard[addr] = time.Now()
+			}
+		}
+	}
 	c.n.mu.Unlock()
 	if muted {
 		return

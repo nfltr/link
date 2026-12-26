@@ -114,3 +114,74 @@ func TestPathThatCarriesOnlySmallPackets(t *testing.T) {
 		})
 	}
 }
+
+// TestPathThatCarriesOnlyReplies: a transfer from a to b over a path that
+// loses every packet of b's but those sent just after one of a's arrived, as
+// a NAT that keeps one destination for each socket does. b's answers to a's
+// keep-alives go through, so a hears a live peer; b's window updates, sent
+// again after ever longer waits, do not, and a's writes stood still for
+// minutes. b must give the connection up for what a never acknowledged, and
+// a learn of it at its next packet.
+func TestPathThatCarriesOnlyReplies(t *testing.T) {
+	t.Parallel()
+
+	wall := simWall()
+	synctest.Test(t, func(t *testing.T) {
+		l := link.LivenessFast
+		nw := &memNet{inbox: map[string]chan memPacket{}, rate: 5e6}
+		pa, pb := nw.listen("a"), nw.listen("b")
+		tr := &quic.Transport{Conn: pa}
+		b := mustNew(t, quiclink.Config{PacketConn: pb, TLS: simTLS(serverTLS("b"), wall), Liveness: l})
+		a := mustNew(t, quiclink.Config{Liveness: l,
+			Dial: func(ctx context.Context, _ string, qc *quic.Config) (*quic.Conn, error) {
+				return tr.Dial(ctx, pb.LocalAddr(), simTLS(clientTLS("a", "b"), wall), qc)
+			}})
+		more := make(chan struct{})
+		go func() {
+			_ = b.Serve(func(_ string, _ []byte, s peerlink.Session) {
+				<-more // the window is full by now
+				_, _ = io.Copy(io.Discard, s)
+				_ = s.Close()
+			})
+		}()
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_ = a.Drain(ctx)
+			_ = b.Drain(ctx)
+			_ = tr.Close()
+			_ = pa.Close()
+			_ = pb.Close()
+			time.Sleep(time.Minute)
+		}()
+		s, err := a.Open(t.Context(), "b", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Reset() //nolint:errcheck // before the Drains
+		ended := make(chan time.Time, 1)
+		go func() {
+			buf := make([]byte, 64<<10)
+			for {
+				if _, err := s.Write(buf); err != nil {
+					ended <- time.Now()
+					return
+				}
+			}
+		}()
+		time.Sleep(2 * time.Second)
+		nw.onlyReplies(pb.addr)
+		from := time.Now()
+		close(more)
+		bound := b.DeadAfter() + a.DeadAfter() // b's verdict, then a's next packet, answered with a reset
+		select {
+		case at := <-ended:
+			t.Logf("a's write ended after %v", at.Sub(from))
+			if at.Sub(from) > bound {
+				t.Errorf("a's write ended after %v, want within %v", at.Sub(from), bound)
+			}
+		case <-time.After(4 * time.Minute):
+			t.Error("a's write still waits after 4 min")
+		}
+	})
+}
