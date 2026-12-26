@@ -1263,7 +1263,7 @@ new w.seen = w.seen.Add(gap)
 # while nothing waits for an ACK.
 mutant qwatch-acks-unjudged QuicWatch.tla:WatchAt
 dir peerlink/quiclink
-run ^(TestPathThatCarriesOnlySmallPackets|TestPathThatCarriesOnlyReplies)$
+run ^(TestPathThatCarriesOnlySmallPackets|TestPathThatCarriesOnlyReplies|TestOpenOnPathThatCarriesOnlyReplies)$
 file quiclink.go
 old unacked := acks.tickAcks(now, st.UnackedSince, g, quiet)
 new unacked := acks.tickAcks(now, st.UnackedSince, g, quiet) && false

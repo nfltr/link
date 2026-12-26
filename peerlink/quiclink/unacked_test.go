@@ -185,3 +185,72 @@ func TestPathThatCarriesOnlyReplies(t *testing.T) {
 		}
 	})
 }
+
+// TestOpenOnPathThatCarriesOnlyReplies: on the same path, the side whose
+// packets are lost opens a session: the open reaches nobody, and the peer's
+// answered keep-alives hid it. The opener must hear that the session is gone.
+func TestOpenOnPathThatCarriesOnlyReplies(t *testing.T) {
+	t.Parallel()
+
+	wall := simWall()
+	synctest.Test(t, func(t *testing.T) {
+		l := link.LivenessFast
+		nw := &memNet{inbox: map[string]chan memPacket{}}
+		pa, pb := nw.listen("a"), nw.listen("b")
+		tr := &quic.Transport{Conn: pa}
+		b := mustNew(t, quiclink.Config{PacketConn: pb, TLS: simTLS(serverTLS("b"), wall), Liveness: l})
+		a := mustNew(t, quiclink.Config{Liveness: l,
+			Dial: func(ctx context.Context, _ string, qc *quic.Config) (*quic.Conn, error) {
+				return tr.Dial(ctx, pb.LocalAddr(), simTLS(clientTLS("a", "b"), wall), qc)
+			}})
+		answer := func(_ string, _ []byte, s peerlink.Session) {
+			_, _ = s.Write([]byte{1})
+			_, _ = io.Copy(io.Discard, s)
+			_ = s.Close()
+		}
+		go func() { _ = a.Serve(answer) }()
+		go func() { _ = b.Serve(answer) }()
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_ = a.Drain(ctx)
+			_ = b.Drain(ctx)
+			_ = tr.Close()
+			_ = pa.Close()
+			_ = pb.Close()
+			time.Sleep(time.Minute)
+		}()
+		s, err := a.Open(t.Context(), "b", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Reset() //nolint:errcheck // before the Drains
+		if _, err := io.ReadFull(s, make([]byte, 1)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Second)
+		nw.onlyReplies(pb.addr)
+		time.Sleep(100 * time.Millisecond) // past replyFor
+		from := time.Now()
+		ended := make(chan time.Time, 1)
+		go func() {
+			if s, err := b.Open(t.Context(), "a", nil); err == nil {
+				_, err = io.ReadFull(s, make([]byte, 1))
+				if err == nil {
+					t.Error("the open was answered: the path is not cut")
+				}
+				_ = s.Reset()
+			}
+			ended <- time.Now()
+		}()
+		select {
+		case at := <-ended:
+			t.Logf("b's open ended after %v", at.Sub(from))
+			if at.Sub(from) > b.DeadAfter() {
+				t.Errorf("b's open ended after %v, want within %v", at.Sub(from), b.DeadAfter())
+			}
+		case <-time.After(4 * time.Minute):
+			t.Error("b's open still waits after 4 min")
+		}
+	})
+}
