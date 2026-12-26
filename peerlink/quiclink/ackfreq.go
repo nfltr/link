@@ -23,7 +23,12 @@ import (
 // 0.3 ACK packets per data packet on Helsinki -> Singapore with one request
 // at the handshake). Every ACK costs a packet at both ends:
 // on a path that reorders a quarter of its packets the RFC 9000 rule (an
-// immediate ACK for each) was a third of both ends' CPU per GiB. Model:
+// immediate ACK for each) was a third of both ends' CPU per GiB.
+//
+// While the path is steady (no loss for a while, the congestion controller
+// out of its startup) a fork that has AckFrequency.SteadyThreshold asks for
+// fewer ACKs than AckElicitingThreshold says, and for that rate again at the
+// first loss; a hole is still acknowledged at once. Model:
 // spec/AckFrequency.tla. A peer without the extension is refused
 // (CodeNoAckFrequency).
 type AckPolicy struct {

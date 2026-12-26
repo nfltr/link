@@ -8,6 +8,8 @@ version 2 unless an entry says otherwise.
 
 ## Unreleased
 
+- Model only: spec/AckFrequency.tla has the steady path's larger Ack-Eliciting Threshold that the quic-go fork asks for once a path loses nothing (`AckFrequency.SteadyThreshold`, 30 packets instead of 10). A hole as deep as the Reordering Threshold is still acknowledged at once, so a loss is found as soon (`AckFrequencySteady.cfg`: `PromptLoss`, `LossDeclared`, `SteadyOnlyClean`; mutants `steady-early`, `steady-forever`). No API or wire change here. Migration: none.
+
 - pathswitch: a session that is over holds none of its bytes. Its buffers grow to its window (up to 64 MiB each way) and lived as long as the session did, which its own timers hold for `Config.Detach` (30 s) after a clean end: a program that had just sent a file over four sessions kept some 90 MB for them. The send buffer now goes when the session is over, the receive buffer when its reader closes; bytes a reset leaves readable stay until then (`TestOverSessionHoldsNoBuffer`, failed before). No API or wire change. Migration: none.
 
 - pathswitch: a receiver that keeps up sends one ACK for all it read in the last 10 ms, not one for every 16 KiB DATA frame. Each was a Write on the stream, a packet of its own on a direct QUIC path and a wake of the writer. The first ACK after a pause still goes at once, as do one for a quarter of `Config.Window` and the ACK of the peer's END; one held back goes before an ABORT. A `WaitAcked` can return up to 10 ms later (`TestAcksOfAReaderThatKeepsUp`, failed before; `TestHeldAckGoes`; code mutants `ack-per-read`, `ack-held-forever`, `ack-held-dropped`, `abort-forgets-held-ack`). No API or wire change.

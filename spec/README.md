@@ -21,8 +21,9 @@ constants differ from its file (`scripts/spec-bounds.sh check`).
 <!-- spec-bounds: begin (scripts/spec-bounds.sh write) -->
 | configuration | bounds (CONSTANTS) |
 |---|---|
-| `AckFrequency.cfg` | N = 6, T = 2, R = 3, MAD = 2, S = 3, Reorder = 2, Lossy = {2}, Imm = {5}, Horizon = 6 |
-| `AckFrequencyDeep.cfg` | N = 6, T = 2, R = 3, MAD = 2, S = 3, Reorder = 3, Lossy = {2}, Imm = {}, Horizon = 6 |
+| `AckFrequency.cfg` | N = 6, T = 2, R = 3, MAD = 2, S = 3, Reorder = 2, Lossy = {2}, Imm = {5}, Horizon = 6, TS = 0 |
+| `AckFrequencyDeep.cfg` | N = 6, T = 2, R = 3, MAD = 2, S = 3, Reorder = 3, Lossy = {2}, Imm = {}, Horizon = 6, TS = 0 |
+| `AckFrequencySteady.cfg` | N = 8, T = 1, R = 2, MAD = 2, S = 2, Reorder = 1, Lossy = {5}, Imm = {}, Horizon = 4, TS = 5 |
 | `AckRanges.cfg` | N = 7, K = 2, T = 1, Lossy = {4} |
 | `AutoWindow.cfg` | Total = 12, W0 = 2, MaxW = 4 |
 | `CreditGrow.cfg` | Sids = {1, 2}, W = 2, Max = 4, G = 3, Total = 3, Q = 1 |
@@ -2022,6 +2023,19 @@ Witnesses `WitnessSpurious`, `WitnessApplied`; `PromptLoss`,
 detection is not modelled), and are left out of this config with
 `NoSpuriousLoss` and `NoReorderAck`, which a reordering past R breaks by
 design.
+`AckFrequencySteady.cfg` (N 8, T 1, R = S = 2, TS 5, Reorder 1, packet 5
+lossy, 8808 states): a steady path. While nothing is lost the sender may ask
+for the larger Ack-Eliciting Threshold TS, and asks for T again at the first
+loss (`SteadyOnlyClean`, mutant `steady-forever`). TS may exceed R: a hole R
+deep is reported at once whatever the count, so `PromptLoss` and
+`LossDeclared` hold as under T (mutant `no-reorder-ack`), provided the
+receiver sent an ACK before (mutant `steady-early`, which breaks
+`PromptLoss`: before its first ACK it reports no hole). When a path counts as
+steady is the fork's rule (`SentPacketHandler.SteadyPath`: out of BBR's
+startup and recovery, a window of four thresholds, 500 ms and 8 round trips
+without a loss) and not modelled: the model lets the sender ask at any point
+where nothing is lost. Witnesses `WitnessSteadyWait`, `WitnessSteadyLoss`,
+`WitnessSteadyBack`.
 `AckFrequency.cfg` (N 6, T 2, R = S = 3, Reorder 2, MAD 2, packet 2 lossy,
 packet 5 with IMMEDIATE_ACK, 6 ticks): 5341 states, 5 s, every action
 taken (`-coverage 1`).

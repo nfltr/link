@@ -568,7 +568,7 @@ check | invariants)
 			tlcrun "$work/$cfg"
 		done
 	}
-	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchLoad Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty RelayedCloseReset HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep CreditGrow CreditGrowOne AutoWindow AckRanges QuicDrain"
+	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchLoad Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty RelayedCloseReset HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep AckFrequencySteady CreditGrow CreditGrowOne AutoWindow AckRanges QuicDrain"
 	models() {
 		# PoolDrain (Min 2: a Drain failing halfway) and QuicWatchStops (two
 		# short stops, ~10 s) only in full: their mutants are CI's.
@@ -1052,6 +1052,13 @@ mutants)
 	# sender that never asks again once its packet threshold is off.
 	job mutant AckFrequencyDeep.cfg 'Mutant = "none"' 'Mutant = "no-update"' AckFrequency.tla
 	for w in WitnessSpurious WitnessApplied; do job witness AckFrequencyDeep.cfg $w AckFrequency.tla; done
+	# A steady path's larger threshold (AckFrequencySteady.cfg): asked for
+	# before the receiver's first ACK, kept after a loss, and no ACK for a
+	# deep hole under it.
+	for m in steady-early steady-forever no-reorder-ack count-late; do
+		job mutant AckFrequencySteady.cfg 'Mutant = "none"' "Mutant = \"$m\"" AckFrequency.tla
+	done
+	for w in WitnessSteadyWait WitnessSteadyLoss WitnessSteadyBack; do job witness AckFrequencySteady.cfg $w AckFrequency.tla; done
 	# Growing windows (CreditGrow.tla): growth whatever the
 	# reader left unread or at every BLOCKED (a stopped reader's, a peer's
 	# early one), past the cap or the budget, an end that keeps its growth,

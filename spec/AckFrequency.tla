@@ -25,6 +25,13 @@
 (* receiver otherwise acked nearly every deep-late packet at once (Helsinki *)
 (* -> Singapore, 0.3 ACKs per data packet against 0.1). The update is in   *)
 (* flight until the receiver applies it (a control frame, resent if lost). *)
+(* Steady path (TS > 0): once an ACK came and while nothing was lost, the  *)
+(* sender may ask for the larger Ack-Eliciting Threshold TS, and asks for  *)
+(* T again at the first loss it declares. TS may exceed R: once an ACK was *)
+(* sent, a hole R deep is reported at once whatever the count, so a loss   *)
+(* is found as soon as under T. When the path counts as steady (the        *)
+(* congestion controller's state, a time without loss) is not modelled:    *)
+(* the sender may ask at any point where nothing is lost.                  *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -37,6 +44,7 @@ CONSTANTS
     Lossy,    \* packets the network may drop
     Imm,      \* packets carrying IMMEDIATE_ACK
     Horizon,  \* last tick
+    TS,       \* the steady path's Ack-Eliciting Threshold (0: never asked)
     Mutant    \* "none";
               \* "threshold-ignored": an immediate ACK for any packet below
               \*   the largest acknowledged (R treated as 1: the fork's
@@ -49,11 +57,13 @@ CONSTANTS
               \* "count-late": an ACK only after more than T + 1;
               \* "sender-threshold": the sender keeps packet threshold
               \*   Reorder (upstream's 3 under a deeper reordering);
+              \* "steady-early": the sender asks for TS before any ACK came;
+              \* "steady-forever": it keeps TS after a loss;
               \* "no-update": the sender never asks again after turning
               \*   its packet threshold off (quiclink v0.8.0's one frame at
               \*   the handshake: the bug found).
 
-ASSUME R > 0 /\ T >= 0 /\ T < R /\ MAD > 0 /\ Lossy \subseteq 1..N /\ Imm \subseteq 1..N
+ASSUME R > 0 /\ T >= 0 /\ T < R /\ TS >= 0 /\ MAD > 0 /\ Lossy \subseteq 1..N /\ Imm \subseteq 1..N
 
 VARIABLES
     sent,     \* packets sent so far (1..sent)
@@ -73,10 +83,12 @@ VARIABLES
     ptOff,    \* the sender's packet threshold is off (a spurious loss seen)
     upd,      \* the second ACK_FREQUENCY: "none", "flight", "applied"
     rR,       \* the Reordering Threshold the receiver applies (R, then 0)
-    wasted    \* history: a reordering ACK after ptOff with no update asked
+    wasted,   \* history: a reordering ACK after ptOff with no update asked
+    tA,       \* the Ack-Eliciting Threshold the sender asked for last
+    tR        \* the one the receiver applies
 
 vars == <<sent, net, rcvd, dropped, unacked, oldest, alarm, la, acked, lost,
-          now, acks, why, reorderAck, ptOff, upd, rR, wasted>>
+          now, acks, why, reorderAck, ptOff, upd, rR, wasted, tA, tR>>
 
 Max(s) == IF s = {} THEN 0 ELSE CHOOSE x \in s : \A y \in s : y <= x
 Min(s) == CHOOSE x \in s : \A y \in s : x <= y
@@ -89,18 +101,20 @@ TypeOK ==
     /\ alarm \in 0..(Horizon + MAD + 1) /\ la \in 0..N
     /\ acked \subseteq rcvd /\ lost \subseteq 1..N /\ now \in 0..Horizon
     /\ ptOff \in BOOLEAN /\ upd \in {"none", "flight", "applied"} /\ rR \in {0, R}
+    /\ tA \in {T, TS} /\ tR \in {T, TS}
 
 Init ==
     /\ sent = 0 /\ net = {} /\ rcvd = {} /\ dropped = {} /\ unacked = {}
     /\ oldest = 0 /\ alarm = 0 /\ la = 0 /\ acked = {} /\ lost = {}
     /\ now = 0 /\ acks = 0 /\ why = "none" /\ reorderAck = FALSE
     /\ ptOff = FALSE /\ upd = "none" /\ rR = R /\ wasted = FALSE
+    /\ tA = T /\ tR = T
 
 \* The sender reads an ACK of rcvd: a packet it declared lost acknowledged
 \* is a spurious loss, which turns its packet threshold off before this
 \* ACK's loss detection (quic-go's detectSpuriousLosses, then
 \* detectLostPackets) and asks for Reordering Threshold 0; while on,
-\* packet-threshold loss detection.
+\* packet-threshold loss detection. With a packet lost it asks for T again.
 SenderReads(a) ==
     LET off == ptOff \/ lost \cap a # {}
     IN /\ acked' = a
@@ -108,13 +122,14 @@ SenderReads(a) ==
        /\ upd' = IF off /\ upd = "none" /\ Mutant # "no-update" THEN "flight" ELSE upd
        /\ lost' = IF off THEN lost
                   ELSE lost \cup {p \in 1..sent : p \notin a /\ \E q \in a : q >= p + S0}
+       /\ tA' = IF (off \/ lost' # {}) /\ Mutant # "steady-forever" THEN T ELSE tA
 
 Send ==
     /\ sent < N
     /\ sent' = sent + 1
     /\ net' = net \cup {sent + 1}
     /\ UNCHANGED <<rcvd, dropped, unacked, oldest, alarm, la, acked, lost, now,
-                   acks, why, reorderAck, ptOff, upd, rR, wasted>>
+                   acks, why, reorderAck, ptOff, upd, rR, wasted, tA, tR>>
 
 \* At most Reorder places late: nothing in flight more than Reorder below p.
 Deliverable(p) == \A q \in net : q >= p - Reorder
@@ -132,7 +147,7 @@ Receive(p) ==
            u   == unacked \cup {p}
            lu  == Max(r)
            imm == p \in Imm /\ Mutant # "immediate-dropped"
-           cnt == Cardinality(u) > (IF Mutant = "count-late" THEN T + 1 ELSE T)
+           cnt == Cardinality(u) > (IF Mutant = "count-late" THEN tR + 1 ELSE tR)
            late == IF Mutant = "threshold-ignored" THEN la > 0 /\ p < la
                    ELSE rR > 0 /\ la > 0 /\ p + rR <= la
            deep == IF Mutant \in {"no-reorder-ack", "threshold-ignored"} \/ rR = 0 THEN {}
@@ -155,14 +170,14 @@ Receive(p) ==
                     /\ oldest' = IF unacked = {} THEN now ELSE oldest
                     /\ alarm' = IF alarm = 0 \/ Mutant = "alarm-latest"
                                 THEN now + MAD ELSE alarm
-                    /\ UNCHANGED <<la, acks, why, reorderAck, acked, lost, ptOff, upd, rR, wasted>>
-    /\ UNCHANGED <<sent, dropped, now>>
+                    /\ UNCHANGED <<la, acks, why, reorderAck, acked, lost, ptOff, upd, rR, wasted, tA>>
+    /\ UNCHANGED <<sent, dropped, now, tR>>
 
 Drop(p) ==
     /\ p \in net /\ p \in Lossy
     /\ net' = net \ {p} /\ dropped' = dropped \cup {p}
     /\ UNCHANGED <<sent, rcvd, unacked, oldest, alarm, la, acked, lost, now,
-                   acks, why, reorderAck, ptOff, upd, rR, wasted>>
+                   acks, why, reorderAck, ptOff, upd, rR, wasted, tA, tR>>
 
 \* The alarm fires: an ACK of everything received.
 Timer ==
@@ -170,7 +185,7 @@ Timer ==
     /\ unacked' = {} /\ alarm' = 0 /\ oldest' = 0 /\ la' = Max(rcvd)
     /\ acks' = acks + 1 /\ why' = "timer"
     /\ SenderReads(rcvd)
-    /\ UNCHANGED <<sent, net, rcvd, dropped, now, reorderAck, rR, wasted>>
+    /\ UNCHANGED <<sent, net, rcvd, dropped, now, reorderAck, rR, wasted, tR>>
 
 \* Time passes only up to a due alarm (quic-go's run loop wakes at it).
 Tick ==
@@ -178,7 +193,7 @@ Tick ==
     /\ alarm = 0 \/ now < alarm
     /\ now' = now + 1
     /\ UNCHANGED <<sent, net, rcvd, dropped, unacked, oldest, alarm, la, acked,
-                   lost, acks, why, reorderAck, ptOff, upd, rR, wasted>>
+                   lost, acks, why, reorderAck, ptOff, upd, rR, wasted, tA, tR>>
 
 \* The receiver applies the second ACK_FREQUENCY (SetAckFrequency): the
 \* frame arrives some time after the ACK that turned the threshold off.
@@ -186,9 +201,29 @@ Update ==
     /\ upd = "flight"
     /\ upd' = "applied" /\ rR' = 0
     /\ UNCHANGED <<sent, net, rcvd, dropped, unacked, oldest, alarm, la, acked,
-                   lost, now, acks, why, reorderAck, ptOff, wasted>>
+                   lost, now, acks, why, reorderAck, ptOff, wasted, tA, tR>>
 
-Next == Send \/ Timer \/ Tick \/ Update \/ \E p \in 1..N : Receive(p) \/ Drop(p)
+\* The sender takes the path for steady and asks for TS.
+AskSteady ==
+    /\ TS > 0 /\ tA = T
+    /\ Mutant = "steady-early" \/ acks > 0
+    /\ lost = {} /\ ~ptOff
+    /\ tA' = TS
+    /\ UNCHANGED <<sent, net, rcvd, dropped, unacked, oldest, alarm, la, acked,
+                   lost, now, acks, why, reorderAck, ptOff, upd, rR, wasted, tR>>
+
+\* The receiver applies the threshold asked for last; with more packets
+\* waiting than it allows, it acknowledges at once.
+ApplyThreshold ==
+    /\ tR # tA /\ tR' = tA
+    /\ IF Cardinality(unacked) > tA
+         THEN /\ unacked' = {} /\ alarm' = 0 /\ oldest' = 0 /\ la' = Max(rcvd)
+              /\ acks' = acks + 1 /\ why' = "count"
+              /\ SenderReads(rcvd)
+         ELSE UNCHANGED <<unacked, alarm, oldest, la, acks, why, acked, lost, ptOff, upd, tA>>
+    /\ UNCHANGED <<sent, net, rcvd, dropped, now, reorderAck, rR, wasted>>
+
+Next == Send \/ Timer \/ Tick \/ Update \/ AskSteady \/ ApplyThreshold \/ \E p \in 1..N : Receive(p) \/ Drop(p)
 
 Spec == Init /\ [][Next]_vars
 
@@ -196,8 +231,9 @@ Spec == Init /\ [][Next]_vars
 \* Every ack-eliciting packet is acknowledged within MAD of its receipt.
 AckWithinDelay == unacked # {} => now <= oldest + MAD
 
-\* No more than T ack-eliciting packets wait for an ACK.
-CountBound == Cardinality(unacked) <= T
+\* No more ack-eliciting packets wait for an ACK than the receiver was
+\* asked for last.
+CountBound == Cardinality(unacked) <= tR
 
 \* A packet carrying IMMEDIATE_ACK is acknowledged when it is received.
 ImmediateAcked == \A p \in Imm \cap rcvd : p \notin unacked
@@ -230,6 +266,10 @@ NoWastedReorderAck == ~wasted
 \* detection's prompt ACKs while it relies on them).
 UpdateAfterOff == rR = 0 => ptOff
 
+\* The larger threshold is asked for only while nothing is lost
+\* (AckFrequencySteady.cfg; PromptLoss and LossDeclared hold under it too).
+SteadyOnlyClean == (TS > 0 /\ tA = TS) => lost = {} /\ ~ptOff
+
 \* Non-vacuity: each must be violated (scripts/spec.sh witness).
 WitnessTimer == why # "timer"
 WitnessCount == why # "count"
@@ -240,4 +280,7 @@ WitnessLateQuiet == ~(acks = 0 /\ \E p \in 1..N : p \notin rcvd /\ \E q \in rcvd
 WitnessWait == ~(Cardinality(unacked) = T /\ T > 0)
 WitnessSpurious == ~ptOff
 WitnessApplied == upd # "applied"
+WitnessSteadyWait == ~(tR = TS /\ Cardinality(unacked) >= R)
+WitnessSteadyLoss == ~(tR = TS /\ lost # {})
+WitnessSteadyBack == ~(lost # {} /\ tR = T /\ Cardinality(rcvd) = N - 1)
 =============================================================================
