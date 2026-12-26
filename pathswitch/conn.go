@@ -359,7 +359,7 @@ func (c *Conn) closeRead() {
 	}
 	c.rShut = true
 	c.rLost = c.rbuf.len() > 0
-	c.rbuf.drop(c.rbuf.len())
+	c.rbuf = ring{max: c.rbuf.max} // nothing is kept for a reader that left
 	c.trace("CloseRead", c.end(c.client), 0, 0, "")
 	c.cond.Broadcast() // the Read waiting; an ACK may be due
 }
@@ -548,6 +548,10 @@ func (c *Conn) shutdown(clean bool) {
 		return
 	}
 	c.gone = true
+	// Nothing is sent again: the timers below, and a caller, hold the session
+	// for up to Config.Detach more, but not the up to MaxWindow of its bytes
+	// (TestOverSessionHoldsNoBuffer).
+	c.buf = ring{max: c.buf.max}
 	if clean && (c.client || !c.cur.dead) { // the client may open another stream for the server's FIN
 		time.AfterFunc(c.cfg.Detach, func() { c.mu.Lock(); c.closeDone(); c.mu.Unlock() })
 	} else {
