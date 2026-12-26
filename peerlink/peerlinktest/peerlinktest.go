@@ -173,12 +173,22 @@ func pair(t *testing.T, newPair func(*testing.T) Pair, accept func(peer string, 
 	return p
 }
 
-// open opens a session from A to B; the test's cleanup closes it.
+// open opens a session from A to B; the test's cleanup closes it. An open
+// that fails while the host stopped is asked again, five times at most: an
+// implementation may bound its handshake by a few seconds.
 func open(t *testing.T, p Pair, header string) peerlink.Session {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), within)
 	defer cancel()
-	s, err := p.A.Open(ctx, p.BName, []byte(header))
+	var s peerlink.Session
+	var err error
+	for range 5 {
+		longest := watchStalls(t)
+		s, err = p.A.Open(ctx, p.BName, []byte(header))
+		if stall := longest(); err == nil || stall < stalled {
+			break
+		}
+	}
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -508,7 +518,7 @@ func (c counting) Read(b []byte) (int, error) {
 // to as fast as they take each get at least a quarter of a fair share and
 // none waits long for its turn.
 func testFairness(t *testing.T, newPair func(*testing.T) Pair) {
-	f := measureFairness(t, newPair)
+	f := steadyFairness(t, newPair)
 	t.Logf("%v", f)
 	if err := f.verdict(); err != nil {
 		t.Fatal(err)
@@ -521,6 +531,7 @@ func testFairness(t *testing.T, newPair func(*testing.T) Pair) {
 type fairness struct {
 	per          []int64
 	total, worst int64
+	stall        time.Duration // the longest time the host ran nothing in it
 }
 
 func (f fairness) String() string {
@@ -585,8 +596,50 @@ const (
 	fairRun      = 4 * time.Second
 )
 
+// steadyFairness is measureFairness, again (a new pair each time) as long
+// as the verdict fails a run in which the host stopped, five times at most:
+// a stop takes most of the run's time, and a wait that the others' credit
+// explains is past half of the little that moved. A run that fails with no
+// stop in it is the answer.
+func steadyFairness(t *testing.T, newPair func(*testing.T) Pair) fairness {
+	for try := 1; ; try++ {
+		f := measureFairness(t, newPair)
+		if f.verdict() == nil || f.stall < stalled || try == 5 {
+			return f
+		}
+		t.Logf("run %d is not judged, the host stopped for %v in it: %v", try, f.stall, f)
+	}
+}
+
+// stalled is a time between two looks that a busy host does not show, only
+// one that stopped.
+const stalled = time.Second / 2
+
+// watchStalls returns the longest time between two looks 20 ms apart, once
+// it is called.
+func watchStalls(t *testing.T) (longest func() time.Duration) {
+	stop, got, over := make(chan struct{}), make(chan time.Duration, 1), t.Context().Done()
+	go func() {
+		var most time.Duration
+		for last := time.Now(); ; {
+			select {
+			case <-stop:
+				got <- max(most, time.Since(last))
+				return
+			case <-over: // a run that ended early
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+			now := time.Now()
+			most, last = max(most, now.Sub(last)), now
+		}
+	}()
+	return func() time.Duration { close(stop); return <-got }
+}
+
 func measureFairness(t *testing.T, newPair func(*testing.T) Pair) fairness {
 	const n, rate, warm, run = fairSessions, fairRate, 2 * time.Second, fairRun
+	longest := watchStalls(t)
 	var accepted atomic.Int32
 	start := make(chan struct{})
 	p := pair(t, newPair, func(_ string, _ []byte, s peerlink.Session) {
@@ -645,7 +698,7 @@ func measureFairness(t *testing.T, newPair func(*testing.T) Pair) fairness {
 			worst = max(worst, now-max(last[i].Load(), runStart))
 		}
 	}
-	f := fairness{total: all.Load() - runStart, worst: worst}
+	f := fairness{total: all.Load() - runStart, worst: worst, stall: longest()}
 	for i := range n {
 		f.per = append(f.per, (moved[i].Load()-base[i])>>10)
 	}

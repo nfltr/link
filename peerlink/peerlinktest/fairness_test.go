@@ -19,12 +19,18 @@ import (
 // 8 sessions waiting while the others take the path, as under link's
 // scheduler once one waited 2.4 s) fails the verdict on its wait.
 func TestFairnessCatchesAWait(t *testing.T) {
-	f := measureFairness(t, func(t *testing.T) Pair {
-		p := linkPair(t, 0, 0)
-		p.A = &holdFirst{Link: p.A}
-		return p
-	})
-	t.Logf("%v", f)
+	var f fairness
+	for range 5 { // again if the host stopped in the run: the wait is then a part of what is left
+		f = measureFairness(t, func(t *testing.T) Pair {
+			p := linkPair(t, 0, 0)
+			p.A = &holdFirst{Link: p.A}
+			return p
+		})
+		t.Logf("%v", f)
+		if f.stall < stalled {
+			break
+		}
+	}
 	if f.worst <= f.total/2 || f.verdict() == nil {
 		t.Fatalf("the verdict passes a session that waited: %v", f)
 	}
@@ -47,7 +53,7 @@ func TestFairnessOnADeepPath(t *testing.T) {
 	if credit := int64(fairSessions-1) * link.DefaultWindow; int64(fairRate*fairRun.Seconds())/2 <= credit {
 		t.Fatalf("half of Fairness's run (%d B/s for %v) is within the %d B the other sessions' credit lets one wait", fairRate, fairRun, credit)
 	}
-	f := measureFairness(t, func(t *testing.T) Pair { return linkPair(t, 16<<20, link.DefaultWindow) })
+	f := steadyFairness(t, func(t *testing.T) Pair { return linkPair(t, 16<<20, link.DefaultWindow) })
 	t.Logf("%v", f)
 	if err := f.verdict(); err != nil {
 		t.Fatal(err)
