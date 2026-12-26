@@ -390,13 +390,20 @@ func (c *conn) changedLocked() {
 // that did not run meanwhile: quic-go has not read the packets waiting in
 // the socket yet, so that gap is not silence seen (seen moves on by it) and
 // the next tick judges (link's spec/README.md "Starvation").
+//
+// Hearing from the peer is not enough: a path may carry the peer's packets
+// and none of ours, or only the small ones. So the same rule judges what the
+// peer acknowledges: c closes also once something waited for its ACK all that
+// time and none came (TCP_USER_TIMEOUT, RFC 5482; QuicWatchAcks.cfg), and
+// the session's owner takes another path.
 func (c *conn) watch() {
 	l := c.n.liveness()
 	g := l.Timeout / 4
 	tk := time.NewTicker(g)
 	defer tk.Stop()
-	w := watchState{last: c.q.ConnectionStats().PacketsReceived, seen: time.Now()}
-	w.prev = w.seen
+	now := time.Now()
+	w := watchState{last: c.q.ConnectionStats().PacketsReceived, seen: now, prev: now}
+	acks := watchState{seen: now, prev: now}
 	for {
 		select {
 		case <-c.q.Context().Done():
@@ -407,7 +414,10 @@ func (c *conn) watch() {
 			}
 			now := time.Now()
 			st := c.q.ConnectionStats()
-			if !w.tick(now, st.PacketsReceived, st.IdleTimeoutStart, g, keepAliveAfter(l.Interval, st)+l.Timeout/2) {
+			quiet := keepAliveAfter(l.Interval, st) + l.Timeout/2
+			silent := w.tick(now, st.PacketsReceived, st.IdleTimeoutStart, g, quiet)
+			unacked := acks.tickAcks(now, st.UnackedSince, g, quiet)
+			if !silent && !unacked {
 				continue
 			}
 			// the verdict's second look, g/4 later: the tick may have come
@@ -418,8 +428,13 @@ func (c *conn) watch() {
 				return
 			case <-time.After(g / 4):
 			}
-			if w.look(time.Now(), c.q.ConnectionStats().PacketsReceived) {
+			now, st = time.Now(), c.q.ConnectionStats()
+			if silent && w.look(now, st.PacketsReceived) {
 				_ = c.q.CloseWithError(CodeDeadPeer, "dead peer")
+				return
+			}
+			if unacked && acks.look(now, ackMark(st.UnackedSince)) {
+				_ = c.q.CloseWithError(CodeDeadPeer, "nothing acknowledged")
 				return
 			}
 		}
@@ -454,6 +469,27 @@ func (w *watchState) tick(now time.Time, n uint64, idle time.Time, g, quiet time
 		w.seen = w.seen.Add(gap - g)
 	}
 	return now.Sub(w.seen) >= quiet && now.Sub(idle) >= 2*g
+}
+
+// tickAcks is tick for the peer's acknowledgements: since is quic-go's
+// UnackedSince, which moves with each ACK of something new and is zero while
+// nothing waits for one. Such a time is no silence: the verdict counts from
+// the first packet sent after it (QuicWatch.tla with Acks).
+func (w *watchState) tickAcks(now, since time.Time, g, quiet time.Duration) bool {
+	if since.IsZero() {
+		w.last, w.seen, w.prev = 0, now, now
+		return false
+	}
+	return w.tick(now, ackMark(since), since, g, quiet)
+}
+
+// ackMark is since as the count tick and look compare: another one, another
+// ACK or nothing waiting (0).
+func ackMark(since time.Time) uint64 {
+	if since.IsZero() {
+		return 0
+	}
+	return uint64(since.UnixNano()) // #nosec G115 -- only compared
 }
 
 // look is the second look at a verdict tick took, n packets received by

@@ -568,7 +568,7 @@ check | invariants)
 			tlcrun "$work/$cfg"
 		done
 	}
-	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchLoad Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty RelayedCloseReset HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep AckFrequencySteady CreditGrow CreditGrowOne AutoWindow AckRanges QuicDrain"
+	allmodels="Pool PoolGrow PoolClient Liveness LivenessStarve QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchLoad QuicWatchAcks Join JoinClose CreditWaiters SessionRead SessionReadWriteTo SessionReadPump SessionReadPumpWriteTo SessionReadWriteTos SessionWrite DirectPath DirectPathReset DirectPathRebind DirectPathNetChange DirectPathNetChangeTimers DirectPathProof DirectPathClose DirectPathGrow RelayedClose RelayedCloseEmpty RelayedCloseReset HopHold HopHoldSeq HopHoldConc HopHoldDrain EndAckLeg EndAckLegQuic AckFrequency AckFrequencyDeep AckFrequencySteady CreditGrow CreditGrowOne AutoWindow AckRanges QuicDrain"
 	models() {
 		# PoolDrain (Min 2: a Drain failing halfway) and QuicWatchStops (two
 		# short stops, ~10 s) only in full: their mutants are CI's.
@@ -936,6 +936,13 @@ mutants)
 	for m in one-look look-at-once; do
 		job mutant QuicWatchStops.cfg 'Mutant = "none"' "Mutant = \"$m\"" QuicWatch.tla
 	done
+	# the verdict on the peer's ACKs: none taken (a path that lost its large
+	# packets kept the connection for ever), or taken while nothing waits
+	# for an ACK.
+	for m in never-close judges-nothing-sent; do
+		job mutant QuicWatchAcks.cfg 'Mutant = "none"' "Mutant = \"$m\"" QuicWatch.tla
+	done
+	job witness QuicWatchAcks.cfg WitnessSentLate QuicWatch.tla
 	for w in WitnessWatch WitnessTight; do job witness QuicWatch.cfg $w QuicWatch.tla; done
 	job witness QuicWatchPTO.cfg WitnessTight QuicWatch.tla
 	job witness QuicWatchStarve.cfg WitnessStarvedLive QuicWatch.tla
@@ -1665,7 +1672,7 @@ behaviours)
 	gen Liveness.cfg MBTLive.tla live 60 '' $((${MBT_NUM:-4} * 8))
 	gen LivenessStarve.cfg MBTLive.tla live-starve 60 '' $((${MBT_NUM:-4} * 8))
 	# quiclink's watch (MBTWatch.tla; peerlink/quiclink/watch_mbt_test.go)
-	for c in QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchStops QuicWatchLoad; do
+	for c in QuicWatch QuicWatchPTO QuicWatchStarve QuicWatchStops QuicWatchLoad QuicWatchAcks; do
 		gen $c.cfg MBTWatch.tla qwatch-$c 300 '' $((${MBT_NUM:-4} * 4))
 	done
 	;;

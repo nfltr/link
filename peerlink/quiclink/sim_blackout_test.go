@@ -240,6 +240,8 @@ type memNet struct {
 	down  bool
 	gone  map[string]bool // addresses cut off for good: packets from and to them are dropped
 	muted memAddr         // packets from it are dropped on arrival (sent before the mute too)
+	small memAddr         // packets over most bytes from it are dropped (loseOver)
+	most  int
 	inbox map[string]chan memPacket
 }
 
@@ -273,6 +275,14 @@ func (n *memNet) cut(c *memPC) {
 func (n *memNet) setRate(bps float64) {
 	n.mu.Lock()
 	n.rate = bps
+	n.mu.Unlock()
+}
+
+// loseOver drops every packet over most bytes that a sends from now on
+// (0: none).
+func (n *memNet) loseOver(a memAddr, most int) {
+	n.mu.Lock()
+	n.small, n.most = a, most
 	n.mu.Unlock()
 }
 
@@ -344,6 +354,7 @@ func (c *memPC) WriteTo(b []byte, to net.Addr) (int, error) {
 	c.n.mu.Lock()
 	down, ch, rate := c.n.down, c.n.inbox[to.String()], c.n.rate
 	down = down || c.n.gone[to.String()] || c.n.gone[c.udp.String()]
+	down = down || c.n.most > 0 && c.n.small == c.addr && len(b) > c.n.most
 	c.n.mu.Unlock()
 	if down || ch == nil {
 		return len(b), nil

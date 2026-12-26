@@ -1259,6 +1259,22 @@ file quiclink.go
 old w.seen = w.seen.Add(gap - g)
 new w.seen = w.seen.Add(gap)
 
+# the verdict on the peer's ACKs (QuicWatchAcks.cfg): none taken, or one
+# while nothing waits for an ACK.
+mutant qwatch-acks-unjudged QuicWatch.tla:WatchAt
+dir peerlink/quiclink
+run ^TestPathThatCarriesOnlySmallPackets$
+file quiclink.go
+old unacked := acks.tickAcks(now, st.UnackedSince, g, quiet)
+new unacked := acks.tickAcks(now, st.UnackedSince, g, quiet) && false
+
+mutant qwatch-acks-nothing-sent QuicWatch.tla:WatchAt
+dir peerlink/quiclink
+run ^(TestPathThatCarriesOnlySmallPackets|TestWatchFollowsTheModel)$
+file quiclink.go
+old 		w.last, w.seen, w.prev = 0, now, now
+new 		w.last, w.prev = 0, now
+
 # Trace mutants (TestTraceMutants, make spec-trace-mutants): the tests pass
 # with each in; the trace check (spec.sh check1 <trace>) rejects its run.
 mutant live-fire-early TraceLive.tla:Fire

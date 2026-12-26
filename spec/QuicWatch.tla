@@ -13,7 +13,13 @@
 (* live peer's next packet arrives within K + Rtt. A verdict is looked at  *)
 (* again D = G/4 later, after quic-go's run loop had its turn: a packet    *)
 (* that waited in the socket while the process was stopped counts (finding *)
-(* QW4). spec/README.md, "quiclink's watch (QuicWatch.tla)".               *)
+(* QW4). With Acks the same rule judges what the peer acknowledges (the    *)
+(* second verdict, watchState.tickAcks): a path may carry the peer's       *)
+(* packets and none of this side's, or none of the large ones. ka is then  *)
+(* when the first packet still waiting for its ACK was sent, or its last   *)
+(* ACK came (quic-go's UnackedSince; -1: none waits), pend an ACK in the   *)
+(* socket, alive that the path carries this side's packets; the peer's own *)
+(* arrive all along (rx plays no part). spec/README.md, "quiclink's watch (QuicWatch.tla)".               *)
 EXTENDS Integers
 
 CONSTANTS
@@ -26,6 +32,7 @@ CONSTANTS
     MinSleep, \* a stop lasts at least this (shorter ones: Late, or QW2)
     MaxSleep, \* how long one stop may last
     Horizon,  \* the ticks TLC explores
+    Acks,     \* the verdict on what the peer acknowledges, not on what it sends
     Mutant    \* "none" or a bug put back (spec-mutants)
 
 G == To \div 4
@@ -82,32 +89,35 @@ Init ==
 \* past a stop's MaxSleep. (The peer's own PINGs may come sooner: Arrive.)
 Tick ==
     /\ closed = "none" /\ now < Horizon
-    /\ run => /\ now + 1 <= due + Late /\ now + 1 <= rx + Idle + Late /\ ~pend
-              /\ (ka < 0 => now + 1 <= rx + K + Late)
+    /\ run => /\ now + 1 <= due + Late /\ ~pend
+              /\ (~Acks => now + 1 <= rx + Idle + Late)
+              /\ (ka < 0 /\ ~Acks => now + 1 <= rx + K + Late)
               /\ (look >= 0 => now + 1 <= look + D + Late)
     /\ ~run => now + 1 <= since + MaxSleep
     /\ ~(alive /\ ~pend /\ ka >= 0 /\ now + 1 > ka + Rtt)
     /\ now' = now + 1
     /\ UNCHANGED <<rx, fresh, pend, ka, seen, prev, due, alive, closed, run, since, slept, look>>
 
-\* A live peer's packet reaches the socket (a PING, an ACK, data).
+\* A live peer's packet reaches the socket (a PING, an ACK, data; with Acks
+\* an ACK of something new, so something waited for it).
 Arrive ==
-    /\ alive /\ closed = "none" /\ ~pend
+    /\ alive /\ closed = "none" /\ ~pend /\ (Acks => ka >= 0)
     /\ pend' = TRUE
     /\ UNCHANGED <<now, rx, fresh, ka, seen, prev, due, alive, closed, run, since, slept, look>>
 
 \* quic-go's run loop processes it: lastPacketReceivedTime, PacketsReceived.
 Recv ==
     /\ run /\ pend /\ closed = "none"
-    /\ rx' = now /\ fresh' = TRUE /\ pend' = FALSE /\ ka' = -1
+    /\ rx' = (IF Acks THEN rx ELSE now) /\ fresh' = TRUE /\ pend' = FALSE /\ ka' = -1
     /\ UNCHANGED <<now, seen, prev, due, alive, closed, run, since, slept, look>>
 
 \* quic-go's keep-alive: a PING K after the last packet it processed
-\* (nextKeepAliveTime), once.
+\* (nextKeepAliveTime), once. With Acks it is any packet to acknowledge, sent
+\* at any time or never while none waits; UnackedSince moves with it.
 KeepAlive ==
-    /\ run /\ closed = "none" /\ ka < 0 /\ now >= rx + K
-    /\ ka' = now
-    /\ UNCHANGED <<now, rx, fresh, pend, seen, prev, due, alive, closed, run, since, slept, look>>
+    /\ run /\ closed = "none" /\ ka < 0 /\ (Acks \/ now >= rx + K)
+    /\ ka' = now /\ fresh' = (fresh \/ Acks)
+    /\ UNCHANGED <<now, rx, pend, seen, prev, due, alive, closed, run, since, slept, look>>
 
 Die ==
     /\ alive /\ closed = "none"
@@ -153,7 +163,7 @@ Verdict(n, s) ==
 WatchAt(n) ==
     /\ run /\ closed = "none" /\ n >= due /\ look < 0
     /\ prev' = n /\ due' = (n \div G + 1) * G
-    /\ IF fresh
+    /\ IF fresh \/ (Acks /\ ka < 0 /\ Mutant # "judges-nothing-sent")
        THEN seen' = n /\ fresh' = FALSE /\ UNCHANGED <<closed, look>>
        ELSE IF Gap(n) /\ Mutant \in {"whole-gap", "count-gap"}
        THEN \* the code before DIRECTBACK: the whole gap discounted, no verdict
@@ -182,7 +192,7 @@ Look ==
 \* quic-go's idle timer: by the clock since the last packet it processed,
 \* possibly before it processes the ones waiting (its timer case first).
 IdleClose ==
-    /\ run /\ closed = "none" /\ now >= rx + Idle
+    /\ run /\ closed = "none" /\ now >= rx + Idle /\ ~Acks
     /\ closed' = "idle"
     /\ UNCHANGED <<now, rx, fresh, pend, ka, seen, prev, due, alive, run, since, slept, look>>
 
@@ -203,7 +213,13 @@ NoFalseDead == closed # "none" => ~alive
 \* is Interval + Timeout when K = Interval) of the later of the last packet
 \* it processed and the moment it ran again, plus one lateness (the seen tick's lateness is inside To/2: WitnessTight),
 \* plus the second look (D, late by Late).
-DetectBound == run /\ ~alive /\ closed = "none" => now - Max(rx, since) <= Quiet + To \div 2 + D + 2 * Late
+\* With Acks: of the later of the first packet still waiting for its ACK and
+\* the moment it ran again (nothing waiting: no bound).
+DetectBound == run /\ ~alive /\ closed = "none" /\ (Acks => ka >= 0)
+               => now - Max(IF Acks THEN ka ELSE rx, since) <= Quiet + To \div 2 + D + 2 * Late
+
+\* With Acks a verdict has a packet that waited for its ACK for Quiet.
+Waited == Acks /\ closed = "watch" => ka >= 0 /\ now - ka >= Quiet
 
 \* The watch closes (with CONNECTION_CLOSE, the peer told) before QUIC's
 \* silent idle timeout, on a process that keeps running.
@@ -238,6 +254,9 @@ WitnessLateKeepAlive == ~(run /\ alive /\ ~fresh /\ now >= due /\ now - prev <= 
 \* several ticks (QuicWatchLoad.cfg: LoadBound is not vacuous)
 WitnessLoadClose == ~(closed = "watch" /\ slept >= 3)
 WitnessTight == ~(run /\ ~alive /\ closed = "none" /\ now - Max(rx, since) = Quiet + To \div 2 + D + 2 * Late)
+\* the verdict on a packet first sent after nothing waited for longer than
+\* Quiet (QuicWatchAcks.cfg: Waited is not vacuous there)
+WitnessSentLate == ~(Acks /\ closed = "watch" /\ ka >= Quiet)
 \* a verdict the second look took back (seen moved, not by a tick): the
 \* peer's packet waited in the socket through a stop that ended at the
 \* verdict tick (finding QW4).

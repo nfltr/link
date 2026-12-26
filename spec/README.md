@@ -67,11 +67,12 @@ constants differ from its file (`scripts/spec-bounds.sh check`).
 | `PoolGrow.cfg` | Ids = {1, 2, 3}, Opens = {1}, Min = 1, Max = 2, Cap = 1, MaxEnv = 1 |
 | `PoolWide.cfg` | Ids = {1, 2, 3, 4}, Opens = {1, 2}, Min = 1, Max = 2, Cap = 1, MaxEnv = 1 |
 | `QuicDrain.cfg` | MaxA = 2, MaxB = 1 |
-| `QuicWatch.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 0, MinSleep = 0, MaxSleep = 0, Horizon = 48 |
-| `QuicWatchLoad.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 8, MinSleep = 2, MaxSleep = 3, Horizon = 60 |
-| `QuicWatchPTO.cfg` | Iv = 8, To = 16, KA = 12, Rtt = 6, Late = 1, B = 96, Sleeps = 0, MinSleep = 0, MaxSleep = 0, Horizon = 52 |
-| `QuicWatchStarve.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 30, Sleeps = 1, MinSleep = 6, MaxSleep = 12, Horizon = 44 |
-| `QuicWatchStops.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 2, MinSleep = 0, MaxSleep = 5, Horizon = 28 |
+| `QuicWatch.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 0, MinSleep = 0, MaxSleep = 0, Horizon = 48, Acks = FALSE |
+| `QuicWatchAcks.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 2, MinSleep = 0, MaxSleep = 6, Horizon = 40, Acks = TRUE |
+| `QuicWatchLoad.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 8, MinSleep = 2, MaxSleep = 3, Horizon = 60, Acks = FALSE |
+| `QuicWatchPTO.cfg` | Iv = 8, To = 16, KA = 12, Rtt = 6, Late = 1, B = 96, Sleeps = 0, MinSleep = 0, MaxSleep = 0, Horizon = 52, Acks = FALSE |
+| `QuicWatchStarve.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 30, Sleeps = 1, MinSleep = 6, MaxSleep = 12, Horizon = 44, Acks = FALSE |
+| `QuicWatchStops.cfg` | Iv = 8, To = 16, KA = 0, Rtt = 6, Late = 1, B = 96, Sleeps = 2, MinSleep = 0, MaxSleep = 5, Horizon = 28, Acks = FALSE |
 | `RelayedClose.cfg` | K = 2, W = 2, Chained = FALSE |
 | `RelayedCloseEmpty.cfg` | K = 0, W = 1, Chained = FALSE |
 | `RelayedCloseReset.cfg` | K = 2, W = 1, Chained = TRUE |
@@ -3267,7 +3268,26 @@ process, up to 8 stops of 2..3, each tick late past 1.25 G; the peer dies
 by G, the state constraint `DiesEarly`; `LoadBound`: the watch closes
 within LoadTicks = ceil(Quiet/G) + 2 ticks of the last packet, each at most
 G + MaxSleep + Late apart, plus its second look; at `fast` with ticks up to
-500 ms late about 8.2 s, before the 18 s backstop).
+500 ms late about 8.2 s, before the 18 s backstop), `QuicWatchAcks.cfg` (the
+verdict on the peer's ACKs, below).
+
+What the peer acknowledges (2026-12-26): a direct path stopped carrying the
+large packets of one side in the middle of a transfer. The peer's keep-alives
+arrived all along, so no side was silent, and the transfer stood still for
+good. The watch now takes a second verdict by the same rule and the same
+code, `watchState.tickAcks`: something waited for its ACK all of Quiet and
+none came (`TCP_USER_TIMEOUT`, RFC 5482). In the model `Acks` turns the module
+into that verdict: `ka` is the first packet still waiting (quic-go's
+`UnackedSince`; -1: none, and a tick then starts anew), sent at any time,
+`Arrive` an ACK of it, `alive` that the path carries this side's packets.
+`NoFalseDead`: a path that carries them is never left, however the process
+stops; `DetectBound`: counted from the packet that waits; `Waited`: a verdict
+has a packet that waited Quiet. Mutants on `QuicWatchAcks.cfg`: `never-close`
+(the code before: `DetectBound`) and `judges-nothing-sent` (a tick with
+nothing waiting judged: `NoFalseDead`); witness `WitnessSentLate` (the verdict
+on a packet first sent after a silence past Quiet). Code mutants
+`qwatch-acks-unjudged`, `qwatch-acks-nothing-sent`; test
+`TestPathThatCarriesOnlySmallPackets`.
 
 DIRECTBACK (UNDERLOAD's finding, nfltr's direct path under load: a 6 s
 blackout never read as one, the transfer stalled 35 s): a late tick moved

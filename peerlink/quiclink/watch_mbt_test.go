@@ -31,7 +31,8 @@ type watchRow struct {
 // every Look on watchState.look: the code must reach the model's seen,
 // prev and verdict (its first look at WatchAt, the close at Look),
 // including the verdicts the idle start withholds (a keep-alive a stop
-// delayed, QuicWatchStops: finding QW2). The second look taking a verdict
+// delayed, QuicWatchStops: finding QW2). QuicWatchAcks's are the verdict on
+// the peer's ACKs, watchState.tickAcks. The second look taking a verdict
 // back (finding QW4) is TestWatchSecondLookTakesBack's: random walks do not
 // reach it (none in 200000 QuicWatchStops walks: the peer's own packets
 // keep coming). G = 4 and Quiet = K + Timeout/2 are each configuration's.
@@ -42,9 +43,9 @@ func TestWatchFollowsTheModel(t *testing.T) {
 	if dir == "" {
 		dir = filepath.Join("..", "..", "testdata", "mbt")
 	}
-	quiet := map[string]int{"QuicWatch": 16, "QuicWatchPTO": 20, "QuicWatchStarve": 16, "QuicWatchStops": 16, "QuicWatchLoad": 16} // spec/QuicWatch*.cfg
+	quiet := map[string]int{"QuicWatch": 16, "QuicWatchPTO": 20, "QuicWatchStarve": 16, "QuicWatchStops": 16, "QuicWatchLoad": 16, "QuicWatchAcks": 16} // spec/QuicWatch*.cfg
 	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
-	t0 := time.Unix(0, 0)
+	t0 := time.Unix(1, 0) // not 0: ackMark of that is "nothing waits"
 	steps, verdicts, gaps, withheld, looks := 0, 0, 0, 0, 0
 	for cfg, q := range quiet {
 		fs, _ := filepath.Glob(filepath.Join(dir, "qwatch-"+cfg+"-*.ndjson"))
@@ -60,6 +61,20 @@ func TestWatchFollowsTheModel(t *testing.T) {
 					n = 1
 				}
 				w := watchState{seen: t0.Add(ms(prev.Seen)), prev: t0.Add(ms(prev.Prev))}
+				tick := func() bool {
+					return w.tick(t0.Add(ms(next.Now)), n, t0.Add(ms(next.Idle)), ms(4), ms(q))
+				}
+				if cfg == "QuicWatchAcks" { // the verdict on the peer's ACKs
+					var since time.Time
+					if next.Idle >= 0 {
+						since = t0.Add(ms(next.Idle))
+					}
+					if !prev.Fresh {
+						w.last = ackMark(since)
+					}
+					n = w.last + n
+					tick = func() bool { return w.tickAcks(t0.Add(ms(next.Now)), since, ms(4), ms(q)) }
+				}
 				if next.A == "Look" {
 					dead := w.look(t0.Add(ms(next.Now)), n)
 					if dead != (next.Closed == "watch") || w.seen != t0.Add(ms(next.Seen)) {
@@ -73,7 +88,7 @@ func TestWatchFollowsTheModel(t *testing.T) {
 					continue
 				}
 				steps++
-				dead := w.tick(t0.Add(ms(next.Now)), n, t0.Add(ms(next.Idle)), ms(4), ms(q))
+				dead := tick()
 				if dead != (next.Look >= 0) || w.seen != t0.Add(ms(next.Seen)) || w.prev != t0.Add(ms(next.Now)) {
 					t.Fatalf("%s line %d: tick at %d from seen %d prev %d fresh %v: code dead %v seen %v, model %+v",
 						filepath.Base(f), i+1, next.Now, prev.Seen, prev.Prev, prev.Fresh, dead, w.seen.Sub(t0), next)

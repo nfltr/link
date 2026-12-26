@@ -8,6 +8,8 @@ version 2 unless an entry says otherwise.
 
 ## Unreleased
 
+- quiclink: a connection whose path carries the peer's packets but not this side's (or not the large ones: a route change, a tunnel on the way) no longer stands still for good. The watch judged only silence, and the peer's keep-alives broke it. It now also closes the connection (`CodeDeadPeer`) once something waited for its ACK for as long as it allows silence and nothing was acknowledged, about 3 to 4.5 s at `LivenessFast`, so its sessions end and pathswitch goes on over the relay (`TestPathThatCarriesOnlySmallPackets`, failed before; spec `QuicWatchAcks.cfg`; code mutants `qwatch-acks-unjudged`, `qwatch-acks-nothing-sent`). The quic-go fork itself recovers when packets of 1200 bytes still pass. No API or wire change. Migration: none.
+
 - quiclink: `ForwardConfig.AnswerTimeout` works when the onward session is a QUIC one. A hop that gave up on the answer asked the onward session for its `PathLen`, which waited for the lock the read of that same answer holds: the origin got no refusal and the far end no abort for as long as the far end stayed silent. `Session.PathLen` no longer waits; it is 0 before the answer (`TestChainQUICAnswerTimeout`, failed before). No API or wire change. Migration: none.
 
 - Model only: spec/AckFrequency.tla has the steady path's larger Ack-Eliciting Threshold that the quic-go fork asks for once a path loses nothing (`AckFrequency.SteadyThreshold`, 30 packets instead of 10). A hole as deep as the Reordering Threshold is still acknowledged at once, so a loss is found as soon (`AckFrequencySteady.cfg`: `PromptLoss`, `LossDeclared`, `SteadyOnlyClean`; mutants `steady-early`, `steady-forever`). No API or wire change here. Migration: none.
