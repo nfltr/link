@@ -12,10 +12,12 @@ import (
 	"io"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nfltr/link"
 	"github.com/nfltr/link/peerlink"
+	"github.com/nfltr/link/peerlink/peerlinktest"
 	"github.com/nfltr/link/peerlink/quiclink"
 )
 
@@ -210,33 +212,93 @@ func TestChainQUICAbortCarriesHops(t *testing.T) {
 	}
 }
 
-// TestChainQUICAnswerTimeout: a far end that takes the session and never
-// answers it: once AnswerTimeout passes the origin reads the hop's
-// refusal and the far end the hop's abort. The hop asked the onward
-// session for its PathLen, which waited for the answer itself, so
-// neither learned of the timeout for as long as the far end was silent.
+// TestChainQUICAnswerTimeout: a hop's AnswerTimeout passes and everyone
+// waiting learns of it. A far end that took the session and never answers:
+// the origin reads the hop's refusal and the far end the hop's abort (the
+// hop asked the onward session for its PathLen, which waited for the
+// answer itself, so neither learned of it while the far end was silent).
+// An onward path that never comes up: the hop's own open ends at the
+// limit, the origin reads the refusal, and no session reaches the far end.
+//
+// In a bubble over an in-memory network: on real sockets a starved host
+// spent the 200 ms on the onward dial, and the test waited for ever for a
+// session the far end never had. A PathLen that waits again stops the
+// bubble's clock, and go test's timeout names it.
 func TestChainQUICAnswerTimeout(t *testing.T) {
 	t.Parallel()
-	first, onward := quicPair(t), quicPair(t)
-	held := make(chan peerlink.Session, 1)
-	go func() { _ = onward.b.Serve(func(_ string, _ []byte, s peerlink.Session) { held <- s }) }()
-	go func() {
-		_ = first.b.Serve(peerlink.Forward(func(ctx context.Context, _ string, h []byte, _ peerlink.Session) (peerlink.Session, error) {
-			return onward.a.Open(ctx, "b", h)
-		}, link.ForwardConfig{AnswerTimeout: 200 * time.Millisecond}))
-	}()
-	p := &path{t: t, links: []pathLink{first, onward}}
-	t.Cleanup(func() { p.kill(1); p.kill(2) })
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	var a *link.Abort
-	if err := p.open("x").Answered(ctx); !errors.As(err, &a) || !a.Refused || a.Code != link.CodeTimeout {
-		t.Fatalf("origin: %v, want a refusal CodeTimeout", err)
+	const limit = 200 * time.Millisecond
+	wall := simWall()
+	run := func(name string, test func(t *testing.T, first, onward peerlinktest.Pair, held <-chan peerlink.Session, routed <-chan error)) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			caseInBubble(t, func(t *testing.T) {
+				first, onward := memConformance(t, wall, false), memConformance(t, wall, false)
+				held, routed := make(chan peerlink.Session, 1), make(chan error, 1)
+				go func() { _ = onward.B.Serve(func(_ string, _ []byte, s peerlink.Session) { held <- s }) }()
+				go func() {
+					_ = first.B.Serve(peerlink.Forward(func(ctx context.Context, _ string, h []byte, _ peerlink.Session) (peerlink.Session, error) {
+						s, err := onward.A.Open(ctx, "b", h)
+						routed <- err
+						return s, err
+					}, link.ForwardConfig{AnswerTimeout: limit}))
+				}()
+				t.Cleanup(func() {
+					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+					defer cancel()
+					for _, n := range []peerlink.Link{first.A, first.B, onward.A, onward.B} {
+						_ = n.Drain(ctx)
+					}
+				})
+				test(t, first, onward, held, routed)
+			})
+		})
 	}
-	far := <-held
-	_ = far.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if _, err := far.Read(make([]byte, 1)); !errors.As(err, &a) || a.Refused || a.Code != link.CodeTimeout {
-		t.Fatalf("far end: %v, want an abort CodeTimeout", err)
+	// refused opens a session and wants the hop's refusal at the limit.
+	refused := func(t *testing.T, first peerlinktest.Pair) {
+		t.Helper()
+		start := time.Now()
+		s, err := first.A.Open(t.Context(), "b", []byte("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = s.Close() }()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		var a *link.Abort
+		if err := s.(peerlink.ChainSession).Answered(ctx); !errors.As(err, &a) || !a.Refused || a.Code != link.CodeTimeout {
+			t.Fatalf("origin: %v, want a refusal CodeTimeout", err)
+		}
+		if d := time.Since(start); d < limit || d > 2*limit {
+			t.Errorf("the origin was refused after %v, want at the limit, %v", d, limit)
+		}
 	}
+	run("far end silent", func(t *testing.T, first, _ peerlinktest.Pair, held <-chan peerlink.Session, routed <-chan error) {
+		refused(t, first)
+		if err := <-routed; err != nil {
+			t.Fatalf("the hop's open: %v", err)
+		}
+		synctest.Wait()
+		select {
+		case far := <-held:
+			defer func() { _ = far.Close() }()
+			_ = far.SetReadDeadline(time.Now().Add(5 * time.Second))
+			var a *link.Abort
+			if _, err := far.Read(make([]byte, 1)); !errors.As(err, &a) || a.Refused || a.Code != link.CodeTimeout {
+				t.Fatalf("far end: %v, want an abort CodeTimeout", err)
+			}
+		default:
+			t.Fatal("the hop opened its session, and the far end never got it")
+		}
+	})
+	run("onward path down", func(t *testing.T, first, onward peerlinktest.Pair, held <-chan peerlink.Session, routed <-chan error) {
+		onward.BlackHole()
+		refused(t, first)
+		if err := <-routed; !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("the hop's open: %v, want its context's end", err)
+		}
+		synctest.Wait()
+		if len(held) != 0 {
+			t.Fatal("the far end got a session on a path that carries nothing")
+		}
+	})
 }
