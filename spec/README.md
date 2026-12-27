@@ -43,6 +43,7 @@ constants differ from its file (`scripts/spec-bounds.sh check`).
 | `DirectPathWide.cfg` | Total = 3, W = 2, MaxW = 2, MaxDie = 1, MaxPunch = 2, MaxMoves = 2, MaxAbort = 0, MaxRebind = 0, MaxNetChange = 0, Monitor = FALSE, Timers = FALSE, Proof = 0, AppSteps = FALSE, MaxVanish = 0 |
 | `EndAckLeg.cfg` | K = 2, Kind = "link" |
 | `EndAckLegQuic.cfg` | K = 2, Kind = "quic" |
+| `EndAnswer.cfg` | (none) |
 | `HopHold.cfg` | SeqApp = {}, ConcApp = {}, DrainR = FALSE |
 | `HopHoldConc.cfg` | SeqApp = {}, ConcApp = {"R"}, DrainR = FALSE |
 | `HopHoldDrain.cfg` | SeqApp = {}, ConcApp = {"R"}, DrainR = TRUE |
@@ -1730,6 +1731,42 @@ code: `Session.owe` counts a session dropped with its held ENDACK unsent
 code mutant `leave-ignores-held-ack`). Prior art: TCP's orderly release
 (RFC 9293 3.6), a side closes only after its last ACK went.
 
+## The end's answer in a race (EndAnswer.tla, 2026-12-27)
+
+Finding: under load about one relayed session in 2000 kept its opener
+waiting 30 to 60 s after its client had left. The opener's
+`CloseWriteSync` waits for the answer to its end. The client had closed
+the session whole, so the relay's joint reset its session toward the
+opener (`AbortWith`), at the moment the session's second half close ended
+it. By then the peer has forgotten the session and only waits, so the
+answer is a reset of its own kind, the nack (`Session.nack`). `nack`
+looked at `done`, which `Mux.drop` closes last, and sent nothing; the
+reset then found `peerClosed` set and sent nothing either. With the flush
+of this side's CLOSE slow, the same came from `finSent`, noted after
+`nack` had looked. The wait ended at the idle bound (`ErrEndAckIdle`):
+late and with an error, never as a clean end, and no byte was lost.
+
+The other models take a hop's answer as one step (`RelayedClose.tla`
+`JAck`), so none could show it. `EndAnswer.tla` takes one read or write of
+the flags per step (171 states): `Answered`, once the joint's calls
+returned the peer's end has its answer, and `Ends`. Mutants
+`no-late-nack` (the code before) and `late-nack-on-done` (the answer still
+hangs on `done`); witnesses `WitnessLateOpen`, `WitnessUnnoted` (the two
+orders), `WitnessNack`, `WitnessReset`.
+
+| action | code |
+|---|---|
+| `RecvFin`, `RecvLook`, `RecvDrop` | `mux.go` `Mux.serve` (code 1), `Mux.drop`, `Session.ended` |
+| `CwSend`, `CwNote`, `CwLook`, `CwDrop` | `mux.go` `Session.closeWrite`, `Mux.drop` |
+| `RsNack`, `RsOnce`, `RsLook`, `RsSend`, `RsLate` | `mux.go` `Session.Reset`, `chain.go` `AbortWith`, `endHere`, `endack.go` `nack`, `lateNack` |
+| `ClStart`, `ClLook` | `mux.go` `Session.Close` |
+
+The fix: a reset that finds `peerClosed` looks at the two halves again and
+answers (`lateNack`). `TestResetWhileTheSecondHalfCloseEndsTheSession`
+forces both orders, for `Reset` and `AbortWith` (all four red without it);
+code mutant `reset-no-late-nack`. A quiclink session decides its answer
+under one lock (`ackWith`) and has no such window.
+
 ## The end read by the far program (2026-11-27)
 
 Finding (pipe `TestReceiverStopsAfterArrival`, 100 of 100
@@ -2322,6 +2359,7 @@ holds in a `Spec-Reviewed:` trailer).
 | `RelayedClose.tla`, `TraceRelayedClose.tla` | a relayed session's Close, then the program's exit or reset: a FIN then a failure reads io.EOF, the joint passes the tail before the failure | `mux.go`, `join.go`, `endack.go`, `peerlink/chain.go`, `trace_relayed_on.go` |
 | `HopHold.tla`, `TraceHopHold.tla` | two joints on one path (the agent's, the relay's), both ends TCP apps, crossing half closes: the hold ends at the next hop's receipt, the ENDACK at the onward end; `DrainR`: the relay's app connection leaves only once its held ENDACK went | `peerlink/chain.go`, `endack.go`, `mux.go`, `peerlink/trace_on.go` |
 | `EndAckLeg.tla`, `TraceEndAckLeg.tla` | one leg's end acknowledgement per transport: link, gRPC frames, TCP's kernel ACK, QUIC (reassembly, control stream); the idle bound's progress rule | `endack.go`, `peerlink/quiclink/quiclink.go`, `peerlink/quiclink/endack.go`, `peerlink/quiclink/trace_on.go`, `pathswitch/conn.go` |
+| `EndAnswer.tla` | who answers the peer's end when a join resets a session its second half close is ending: the receive loop, `CloseWrite`, `Reset`/`AbortWith` and `Close` over `finSent`, `peerHalf`, `peerClosed` and `done` | `mux.go`, `chain.go`, `endack.go` |
 | `AckFrequency.tla`, `TraceAckFrequency.tla` | a QUIC receiver's ACK policy under ACK_FREQUENCY against the sender's loss detection (the fork's `ackhandler` and its `trace_on.go`); the policy quiclink asks for | `peerlink/quiclink/quiclink.go`, `peerlink/quiclink/knobs.go`, `peerlink/quiclink/ackfreq.go` |
 | `AckRanges.tla`, `TraceAckRanges.tla` | a QUIC receiver's bounded ACK ranges against what its ACKs report (the fork's `ackhandler`); the ACK policy quiclink asks for bounds the packets between ACKs | `peerlink/quiclink/knobs.go` |
 | `CreditWaiters.tla`, `TraceCreditWaiters.tla` | senders waiting in `Credit.Acquire` on one session: the wait and `wakeAll` | `credit.go`, `trace_wait_on.go` |
@@ -2739,6 +2777,7 @@ Recorders per spec (2026-11-20):
 | `AutoWindow.tla` | `TraceAutoWindow.tla`, `peerlink/quiclink/trace_autowin_on.go` (`LINKTRACE_AUTOWIN`, both ends' qlog events) | yes |
 | `QuicWatch.tla` | none: `MBTWatch.tla` drives quiclink's watch from TLC's behaviours (`watch_mbt_test.go`) | MBT |
 | `LinkSession.tla` | none: an interface; `Link.tla` refines it (`Refines`) | refinement |
+| `EndAnswer.tla` | none: its steps are single flag reads and writes of one session, below what a recorder orders; `TestResetWhileTheSecondHalfCloseEndsTheSession` forces its two orders | test |
 | `EndAckLeg.tla` | `TraceEndAckLeg.tla`, `peerlink/quiclink/trace_on.go` (`LINKTRACE_ENDACK`, Kind quic); its link leg is `RelayedClose.tla`'s A-J and J-C legs (recorded); gRPC and TCP legs are relay-core's and the relay SDK's | yes (quic) |
 
 ## Design of the fixes (2026-11-02)

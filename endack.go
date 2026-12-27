@@ -261,6 +261,19 @@ func (s *Session) nack() bool {
 	return s.sendNack()
 }
 
+// lateNack is nack for a Reset or AbortWith that ran while the second of
+// the two half closes was still ending the session: its nack came before
+// done closed (drop's last step), or before this side's CloseWrite noted
+// its CLOSE (finSent), so it sent nothing; then it read peerClosed, and no
+// reset of its own goes. Without this the peer's wait lasted its idle
+// bound (spec/EndAnswer.tla Answered, mutant no-late-nack). A peer that
+// closed whole waits for nothing: one half of the two never passed.
+func (s *Session) lateNack() {
+	if s.peerHalf.Load() && s.finSent.Load() {
+		s.sendNack()
+	}
+}
+
 // sendNack sends the reset that ends the peer's wait for this session's
 // ENDACK, unless the end was acknowledged (or refused) already.
 func (s *Session) sendNack() bool {

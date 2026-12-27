@@ -1549,6 +1549,7 @@ func (s *Session) Reset() error {
 		s.endHere(nil)
 		defer s.m.drop(s) // after the reset: a leaving connection closes after it
 		if s.peerClosed.Load() {
+			s.lateNack()
 			return
 		}
 		if s.m.c.sendResetFrame(s.id) == nil {

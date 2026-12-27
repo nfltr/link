@@ -853,7 +853,7 @@ mutant rc-reset-ignores-peer-closed TraceRelayedClose.tla:AReset
 dir .
 run ^(TestMutantsResetAfterPeerCloseSendsNothing)$
 file mux.go
-old \t\tif s.peerClosed.Load() {\n\t\t\treturn\n\t\t}\n\t\tif s.m.c.sendResetFrame(s.id) == nil {
+old \t\tif s.peerClosed.Load() {\n\t\t\ts.lateNack()\n\t\t\treturn\n\t\t}\n\t\tif s.m.c.sendResetFrame(s.id) == nil {
 new \t\tif s.m.c.sendResetFrame(s.id) == nil {
 
 mutant rc-enback-not-passed TraceRelayedClose.tla:JAck
@@ -1274,6 +1274,13 @@ run ^(TestPathThatCarriesOnlySmallPackets|TestWatchFollowsTheModel)$
 file quiclink.go
 old 		w.last, w.seen, w.prev = 0, now, now
 new 		w.last, w.prev = 0, now
+
+# a session reset while its second half close ends it.
+mutant reset-no-late-nack EndAnswer.tla:RsLate
+run ^TestResetWhileTheSecondHalfCloseEndsTheSession$
+file endack.go
+old 	if s.peerHalf.Load() && s.finSent.Load() {
+new 	if false {
 
 # Trace mutants (TestTraceMutants, make spec-trace-mutants): the tests pass
 # with each in; the trace check (spec.sh check1 <trace>) rejects its run.

@@ -338,6 +338,7 @@ func (s *Session) AbortWith(a *Abort) error {
 		s.endHere(a)
 		defer s.m.drop(s) // after the frame: a leaving connection closes after it
 		if s.peerClosed.Load() {
+			s.lateNack()
 			return
 		}
 		if err := s.m.c.sendAbort(s.id, a); err == nil {
