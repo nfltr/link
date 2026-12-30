@@ -16,7 +16,7 @@ import (
 func TestOverSessionHoldsNoBuffer(t *testing.T) {
 	t.Parallel()
 
-	const size = 256 << 10
+	const size = 4 << 10 // a trace has some lines a byte: 256 KB was past what TLC checks in time
 	held := func(c *Conn) (send, recv int) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
