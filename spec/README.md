@@ -55,6 +55,7 @@ constants differ from its file (`scripts/spec-bounds.sh check`).
 | `LinkCrash.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCCrash, Drain = {}, Ends = {0, 1, 2}, MaxOut = 4, MaxPings = 0, Crash = 1, MaxSess = 1 |
 | `LinkCut.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCCut, Drain = {"l"}, Ends = {3, 5}, MaxOut = 4, MaxPings = 0, Crash = 0, MaxSess = 1 |
 | `LinkCutHalf.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCCut, Drain = {"l"}, Ends = {1, 3, 5}, MaxOut = 4, MaxPings = 0, Crash = 0, MaxSess = 1 |
+| `LinkDeaf.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Deaf <- MCDeaf, Chunk = 2, NoSid = 0, MaxBytes <- MCCut, Drain = {"l"}, Ends = {5}, MaxOut = 4, MaxPings = 0, Crash = 0, MaxSess = 1 |
 | `LinkDrain.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCDrain, Drain = {"l"}, Ends = {0, 1}, MaxOut = 4, MaxPings = 1, Crash = 0, MaxSess = 1 |
 | `LinkRefuse.cfg` | Sids = {1}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCRefuse, Drain = {}, Ends = {0, 3}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
 | `LinkSess.cfg` | Sids = {1, 3}, Owner <- MCOwner, Win <- MCWin, Chunk = 2, NoSid = 0, MaxBytes <- MCDrain, Drain = {}, Ends = {0, 3}, MaxOut = 3, MaxPings = 0, Crash = 0, MaxSess = 1 |
@@ -173,6 +174,7 @@ Per side `p` and session `s`:
 | `Leave(p)` | `Mux.leave` -> `closeFlushed` (the leaving side's frames all go out) |
 | `Down(p)` | `Mux.close` |
 | `DrainPing(p)`, `LeaveWhenDrained(p)`, `EOFClose(p)`, `Crashed(p)` | `Ping(p, 1)` after the GOAWAY (`Mux.goAway`'s ping), `Leave` once drained, `CloseConn` when the peer's end was read (`Conn.recv`'s EOF), `CloseAt` at any point (a crash: the environment) |
+| `DrainAsk(p)` | `Mux.goAway` before its GOAWAY has room: the deadline's timer runs (trace `DrainAsk`) |
 | `CutBegin(p, q)`, `CutWait(p)` | `Mux.cut`'s first call (`cutting` set, the snapshot `q` of `Mux.sess` under `m.mu`; trace `Cut`, n: its size) and the second (it waits for `cutEnded`; trace `CutWait`) |
 | `CutForget(p, s)`, `CutSend(p)` | the cut's goroutine: `Conn.sendAbort` of each session of the snapshot (`cutAbort`): the credit forgotten (trace `Forget` 5), then the ABORT buffered (`DDL`; trace `Close` 5) |
 | `CutFlush(p)`, `CutClose(p)` | `closeFlushed` once every ABORT is buffered (trace `Leave`); the cut's closes: at once with no ABORT to send, at closeFlushed's 1 s or the cut's 2 s (trace `ConnClose`) |
@@ -1295,7 +1297,7 @@ goroutine or timer.
 | Drain's return | `mux.go` `Mux.Drain`, `lateErr` | `goAway`; select on `Done` or ctx; ctx: `cut` | the caller | no: returns after `cut` returns or the connection closed | **added**: `CutReturn`; `DrainReturnsAfterCut` (a return on `Done` is after `closed` by construction) |
 | goAway / drain | `mux.go` `Mux.goAway`, `conn.go` `Conn.goAway` | `goingAway` (no lock); `wmu`: GOAWAY, `goAwayAt`, flush; `ping` (`wmu`); `m.mu`: `leaving`; timer; goroutine waits for `drained` -> `leave` | Drain, `Pool.goAway` | no | already split: `GoAway`, `DrainPing`, `LeaveWhenDrained`; `goingAway` before `wmu` is the open's recheck (`OpenCheck`/`OpenBuffer`, review F2) |
 | close after GOAWAY | `mux.go` `Mux.leave`, `conn.go` `Conn.closeFlushed` | `m.mu`: decide `left`; goroutine: `wmu` flush loop, unlock, `CloseWrite`, wait | `drop`, goAway's goroutine, `closeIdle`, the cut | no: a frame buffered between unlock and `CloseWrite` goes or not | one step (`Leave`): sound, a frame's step falls before or after it as in the code; a second call (leave and the cut) does nothing more (`CutFlush` on a shut side) |
-| the connection's end | `conn.go` `Conn.Close`, `mux.go` `Mux.close` | `credit.Close`, `nc.Close`, `downOne`; `m.mu`: `done`, sessions taken; each session's end | many (`Mux.Close`, the cut, closeFlushed's timer, keepAlive, `recv`'s EOF); `Mux.close` from Serve only | `Conn.Close` idempotent (`downOne`); `Mux.close` one caller | `CloseConn` (first call), `Down` |
+| the connection's end | `conn.go` `Conn.Close`, `mux.go` `Mux.close` | `credit.Close`, `downOne`, `nc.Close` (`closeNet`: 100 ms at most); `m.mu`: `done`, sessions taken; each session's end | many (`Mux.Close`, the cut, closeFlushed's timer, keepAlive, `recv`'s EOF); `Mux.close` from Serve only | `Conn.Close` idempotent (`downOne`); `Mux.close` one caller | `CloseConn` (first call), `Down` |
 | credit grant, window update | `credit.go` `Credit.Consumed`, `conn.go` `Conn.sendWindow` | `credit.mu`: count, grant decided; unlock; `wmu`: WINDOW | the session's reader (`OnPop`) | no | already split: `Read` (gpend), `SendWindow`; a grant after the session's ABORT goes out and the peer ignores it (`RecvWindow` of an unknown session) |
 | Write | `mux.go` `Session.send`, `credit.go` `Credit.acquire`, `conn.go` `Conn.sendData` | credit taken; `wmu`: check, frame (may wait), check again | the writer | no | already split: `Acquire`, `SendCheck`, `SendBuffer`, `Refund` |
 | open | `mux.go` `Mux.openChain`, `conn.go` `Conn.sendOpen` | `goingAway`; `m.mu`: `add`; `wmu`: check, frame (may wait), check again; Flush; on error `drop` | the opener | no | already split: `OpenCheck`, `OpenBuffer`, `OpenRefused`; a session in `Mux.sess` before its OPEN is in the cut's snapshot (`CutCand`); against the connection's close: `OpenRefused` (closed during the wait), `CloseAt` (a buffered OPEN dropped), `Down` (the opener reads lost) |
@@ -1322,6 +1324,28 @@ sides still write (a frame after the cut's shut goes nowhere: the
 crossed OPEN of `CutAbortsAll`), and `FinBeforeShut` is the graceful
 drain's (`Leave`), not the cut's: a half-closed session the cut did not
 abort loses its FIN to the cut's shut, as `CutAbortsAll` says.
+
+**Bug found (a peer that never reads outlives its drain; fixed)**: the
+drain's deadline ran only once the GOAWAY was written (`CutBegin` needed
+`sentGA`), and a frame waits for room for as long as the peer reads
+nothing. A peer that asked for much, stopped reading and went on sending
+pings was alive to `keepAlive` and never cut: `Mux.Drain`, `Pool.Drain`
+and a Node's `Drain` waited without end, whatever their ctx. The model had
+no such peer: every frame was read in time (`WF(Recv)`), and a GOAWAY's
+buffering was one step with the drain. `LinkDeaf.cfg` has it (`Deaf`: a
+side that nothing makes read) and the ask for a drain apart from its
+GOAWAY (`DrainAsk`, trace `DrainAsk`): `DrainStops` (a drain asked for ends
+its connection, whatever the peer reads) fails with mutant
+`cut-after-goaway`, the code before. Fix: `Mux.goAway` starts the
+deadline's timer before it writes, `Mux.DrainReason` watches its ctx
+meanwhile, and `Pool.goAway` writes to each connection on its own. The
+cut's ABORTs still follow the GOAWAY (`Conn.gaOut`), so a peer that reads
+learns why first: `ReasonBeforeCut`, mutant `abort-before-goaway`. Guards
+`TestDrainEndsAPeerThatNeverReads`, `TestPoolDrainEndsAPeerThatNeverReads`,
+`TestNodeDrainEndsPeersThatNeverRead`, `TestCutFollowsTheGoAway`; witness
+`WitnessCutBeforeGoAway`. `Pool.Close` had the same shape for a connection
+with no session (`closeIdle`: its last frames waited for without a bound):
+`TestPoolCloseEndsAPeerThatNeverReads`.
 
 **Bug found (data loss; fixed in the link audit)**: `Pool.Drain` at its ctx's
 end closed its old connections at once (`Mux.Close`), not with the cut,

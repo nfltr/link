@@ -594,7 +594,7 @@ func (p *Pool) goAway(ms []*Mux, deadline time.Time) {
 	}
 	p.mu.Unlock()
 	for _, m := range ms {
-		_ = m.goAway(deadline, GoAwayDrain, "")
+		go func() { _ = m.goAway(deadline, GoAwayDrain, "") }() // each its own: one whose peer reads nothing keeps none of the others
 	}
 }
 
@@ -610,9 +610,11 @@ func (p *Pool) Close() error {
 	}
 	conns := slices.Clone(p.conns)
 	p.mu.Unlock()
+	var closes sync.WaitGroup // at once: a stuck peer's close takes a moment, and they would add up
 	for _, m := range conns {
-		m.closeIdle()
+		closes.Go(m.closeIdle)
 	}
+	closes.Wait()
 	if traceOn {
 		p.traceEv("CloseEnd", 0, nil, 0)
 	}

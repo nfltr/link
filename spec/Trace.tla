@@ -277,7 +277,7 @@ CutSendClosed(p) ==
     /\ cut' = [cut EXCEPT ![p].w = NoSid]
     /\ UNCHANGED lvars
 CutReady == cut[P].st = "run" /\ cut[P].q = {} /\ cut[P].w = NoSid /\ ~closed[P]
-CutEv == E.ev \in {"Cut", "CutWait", "CutEnd", "CutRet"} \/ (E.ev \in {"Forget", "Close"} /\ E.n = DDL)
+CutEv == E.ev \in {"DrainAsk", "Cut", "CutWait", "CutEnd", "CutRet"} \/ (E.ev \in {"Forget", "Close"} /\ E.n = DDL)
 \* The snapshots of n sessions: each holds every session the cut aborts
 \* later (CutForget takes no other), then any of the rest; not each subset
 \* of all of them (39 sessions, 2^39: past TRACE_ALL_TLC_TIMEOUT).
@@ -293,7 +293,8 @@ CutSets(p, n) ==
        THEN {cutLater \cup r : r \in KSubsets(n - Cardinality(cutLater), cand \ cutLater)}
        ELSE {}
 CutTrace ==
-    CASE E.ev = "Cut" -> \E q \in CutSets(P, E.n) : CutBegin(P, q)
+    CASE E.ev = "DrainAsk" -> DrainAsk(P)
+      [] E.ev = "Cut" -> \E q \in CutSets(P, E.n) : CutBegin(P, q)
       [] E.ev = "CutWait" -> CutWait(P)
       [] E.ev = "Forget" -> CutForget(P, S)
       [] E.ev = "Close" -> cut[P].w = S /\ (CutSend(P) \/ CutSendClosed(P))

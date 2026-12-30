@@ -18,6 +18,11 @@ MCRefuse == [p \in Sides |-> [s \in Sids |-> IF p = "l" THEN 2 ELSE 0]]
 MCBoth == [p \in Sides |-> [s \in Sids |-> 1]]
 \* LinkCut.cfg: the accepter writes a byte (a Write racing the cut's ABORT).
 MCCut == [p \in Sides |-> [s \in Sids |-> IF p = "l" THEN 1 ELSE 0]]
+\* LinkDeaf.cfg: the dialer may stop reading.
+MCDeaf == {"d"}
+\* The ABORT waits behind a GOAWAY not yet buffered though the cut began
+\* (ReasonBeforeCut's case, DrainStops').
+WitnessCutBeforeGoAway == \A p \in Sides : ~(cut[p].st = "run" /\ ~sentGA[p])
 \* LinkDrain.cfg: two sessions, no data (Link.cfg checks credit).
 MCDrain == [p \in Sides |-> [s \in Sids |-> 0]]
 

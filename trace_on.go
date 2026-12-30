@@ -70,6 +70,7 @@ func traceLive(c *Conn, ev string, now, rx, tx, pingAt time.Duration, looked boo
 //
 //	Up        n: this side's window, credit: the peer's, held: 1 when resets carry a count (FeatureResetAt)
 //	Open, Accept, Leave, ConnClose, Down
+//	DrainAsk  a drain asked for: its GOAWAY follows once it has room, its deadline runs
 //	GoAway    n: its reason code (a goaway Recv's n: the code read)
 //	Acquire   n: taken, credit: the session's credit after
 //	SendWait  a data frame checked waits for room or its turn (wmu let go)

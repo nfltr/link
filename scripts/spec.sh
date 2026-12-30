@@ -546,7 +546,7 @@ check | invariants)
 	# minutes; the others, most of a second each, would wait behind it);
 	# their outputs printed in this order.
 	links() {
-		for cfg in Link.cfg LinkDrain.cfg LinkSess.cfg LinkSessHalf.cfg LinkCrash.cfg LinkRefuse.cfg LinkCut.cfg; do
+		for cfg in Link.cfg LinkDrain.cfg LinkSess.cfg LinkSessHalf.cfg LinkCrash.cfg LinkRefuse.cfg LinkCut.cfg LinkDeaf.cfg; do
 			# Not Link.cfg in invariants (CI): 4.6 million states,
 			# 10 to 16 minutes, the job's long pole. spec-nightly checks it
 			# with its crash (every state of this check and more, with Refines),
@@ -557,7 +557,7 @@ check | invariants)
 			# 20 million (spec-nightly); LinkCrash.cfg takes it on fewer bytes.
 			# invariants (CI) checks Refines only on LinkCrash.cfg: the
 			# interface's mutants and witnesses (spec-mutants) are CI's too.
-			if [ "$1" = invariants ] && [ $cfg != LinkCrash.cfg ]; then
+			if [ "$1" = invariants ] && [ $cfg != LinkCrash.cfg ] && [ $cfg != LinkDeaf.cfg ]; then
 				sed -e '/^PROPERTY Refines/d' -e '/^PROPERTIES/,$d' -e 's/Crash = 1/Crash = 0/' "spec/$cfg" >"$work/$cfg"
 			else
 				sed -e 's/Crash = 1/Crash = 0/' "spec/$cfg" >"$work/$cfg"
@@ -617,8 +617,10 @@ mutants)
 	mutant() {
 		mod=${4:-MCLink.tla}
 		if [ "$mod" = MCLink.tla ]; then
-			# its invariant must catch it (the interface's checks are iface's)
-			sed -e "s/$2/$3/" -e '/^PROPERTY Refines/d' -e '/^PROPERTIES/,$d' "$(cfgpath "$1")" >"$jw/Mutant.cfg"
+			# its invariant must catch it (the interface's checks are iface's);
+			# LinkDeaf.cfg's property is its point (DrainStops) and takes seconds
+			sed -e "s/$2/$3/" -e '/^PROPERTY Refines/d' "$(cfgpath "$1")" >"$jw/Mutant.cfg"
+			[ "$1" = LinkDeaf.cfg ] || { sed '/^PROPERTIES/,$d' "$jw/Mutant.cfg" >"$jw/Mutant.cfg.new" && mv "$jw/Mutant.cfg.new" "$jw/Mutant.cfg"; }
 		else
 			sed -e "s/$2/$3/" "$(cfgpath "$1")" >"$jw/Mutant.cfg"
 		fi
@@ -818,6 +820,12 @@ mutants)
 		job mutant LinkCut.cfg 'Mutant = "none"' "Mutant = \"$m\""
 	done
 	job witness LinkCut.cfg WitnessDrainRefused
+	# A drain toward a peer that never reads: its deadline running only once
+	# the GOAWAY was written (the code before), the cut's ABORTs ahead of it.
+	for m in cut-after-goaway abort-before-goaway; do
+		job mutant LinkDeaf.cfg 'Mutant = "none"' "Mutant = \"$m\""
+	done
+	job witness LinkDeaf.cfg WitnessCutBeforeGoAway
 	for w in WitnessEof WitnessReset WitnessHere WitnessCredit; do job witness "$nocrash" $w; done
 	job witness Link.cfg WitnessLost
 	job witness LinkDrain.cfg WitnessRefused

@@ -29,6 +29,8 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.Conn.err` | field | `Liveness.tla`: dead |
 | `link.Conn.errMu` | field | none: a lock, no protocol state |
 | `link.Conn.features` | field | none: feature bits; the required ones are checked at the handshake (checkFeatures), FeatureReset picks close code 2 |
+| `link.Conn.gaOut` | field | `Link.tla`: sentGA, CutForget |
+| `link.Conn.gaOutOnce` | field | none: once guard for close |
 | `link.Conn.goAwayAt` | field | `Link.tla`: sentGA |
 | `link.Conn.goingAway` | field | `Link.tla`: ga |
 | `link.Conn.hop` | field | none: configuration (Config.Hop), assigned once and never read in package link |
@@ -182,6 +184,7 @@ Open gaps (the spec does not have them yet): every `gap:` row below.
 | `link.closeFull` | state | `Link.tla`: Full |
 | `link.closeHalf` | state | `Link.tla`: Half |
 | `link.closeReset` | state | `Link.tla`: RST |
+| `link.closeWait` | state | none: a constant, the bound of the socket's own close |
 | `link.featureGrow` | state | `CreditGrow.tla`: SendCap |
 | `link.featureResetAt` | state | `RelayedClose.tla`: jcnt |
 | `link.featureReset` | state | `Link.tla`: RST |

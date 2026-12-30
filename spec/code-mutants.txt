@@ -83,6 +83,18 @@ file mux.go
 old 		m.sess[id].fail(fmt.Errorf("%w: %w", ErrConnClosed, ErrDrainDeadline)) // before its ABORT ends its credit (writeErr)
 new 		_ = id // before its ABORT ends its credit (writeErr)
 
+mutant drain-timer-after-goaway Trace.tla:DrainAsk
+run ^(TestDrainEndsAPeerThatNeverReads|TestPoolDrainEndsAPeerThatNeverReads)$
+file mux.go
+old 	go func() { sent <- m.goAway(deadline, reason, text) }() //
+new 	sent <- m.goAway(deadline, reason, text) //
+
+mutant cut-abort-before-goaway Trace.tla:Forget
+run ^TestCutFollowsTheGoAway$
+file mux.go
+old 		case <-m.c.gaOut: // the peer
+new 		default: // the peer
+
 mutant goaway-not-going Trace.tla:GoAway
 run ^(TestGoAwayDrainKeepsTails|TestMuxV2GoAway)$
 file conn.go
@@ -140,8 +152,8 @@ new 	if traceOn { // before the defer closes cutEnded
 mutant connclose-keeps-credit Trace.tla:ConnClose
 run ^(TestConnDownCause|TestCreditBoundsUnacknowledgedData)$
 file conn.go
-old 	c.credit.Close()\n\terr := c.nc.Close()
-new 	err := c.nc.Close()
+old 	c.credit.Close()\n\tc.downOne.Do(func() {
+new 	c.downOne.Do(func() {
 
 mutant wait-no-recheck Trace.tla:SendWait
 run ^TestOpenParkedPastPeerGoAwayIsNotSent$
@@ -797,8 +809,8 @@ mutant pool-close-not-idle TracePool.tla:CloseEnd
 dir .
 run ^TestPoolCloseKeepsEndedSessionsTails$
 file pool.go
-old m.closeIdle()
-new _ = m.Close()
+old closes.Go(m.closeIdle)
+new closes.Go(func() { _ = m.Close() })
 
 mutant rc-closewrite-resets-halfclosed TraceRelayedClose.tla:AClose
 dir .

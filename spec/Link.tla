@@ -21,6 +21,10 @@ CONSTANTS
 
 Sides == {"d", "l"}
 Peer(p) == IF p = "d" THEN "l" ELSE "d"
+\* Model checking: the sides that may stop reading for good while they still
+\* send (LinkDeaf.cfg; none elsewhere). Nothing makes them read, nor makes
+\* room for a frame toward them: the peer's GOAWAY may wait for ever.
+Deaf == {}
 Why(p) == IF p = "d" THEN 1 ELSE 2              \* model checking: each side's GOAWAY reason, distinct
 Thr(p) == Win[p] \div 4                       \* Credit.Consumed: a grant per quarter window
 
@@ -72,8 +76,10 @@ vars == <<lvars, cut>>
 \* to go; w: the one whose ABORT is between its forget and its frame; in,
 \* ret: the calls of cut begun and returned (the drain's timer, Drain's ctx).
 \* lost: the cut's close dropped a CLOSE or ABORT buffered before it, not at
-\* its 2 s bound (CutLosesNoEnd).
-NoCut == [st |-> "no", q |-> {}, w |-> NoSid, in |-> 0, ret |-> 0, lost |-> FALSE]
+\* its 2 s bound (CutLosesNoEnd). ask: a drain was asked for, its deadline
+\* runs (Mux.goAway's timer, Drain's ctx), whether its GOAWAY is buffered or
+\* still waits for room.
+NoCut == [ask |-> FALSE, st |-> "no", q |-> {}, w |-> NoSid, in |-> 0, ret |-> 0, lost |-> FALSE]
 \* Mux.cut's callers: the drain's own timer (Mux.goAway) and Drain's ctx.
 Cutters == 2
 
@@ -603,14 +609,21 @@ CutBase(p) == IF down[p] THEN {} ELSE {s \in Sids : (ss[p][s].st = "open" /\ ~ss
 CutEnded(p) == IF down[p] THEN {} ELSE {s \in Sids : ss[p][s].st = "gone" /\ ~ss[p][s].refd}
 CutCand(p) == CutBase(p) \cup CutEnded(p)
 
+\* Mux.goAway, before its GOAWAY has room (trace DrainAsk).
+DrainAsk(p) ==
+    /\ cut' = [cut EXCEPT ![p].ask = TRUE]
+    /\ UNCHANGED lvars
 \* CutEnter's first call with snapshot q (Trace.tla: the code's m.sess may
 \* lag a RecvOpen, whose Mux.add follows its trace event).
 CutBegin(p, q) ==
-    /\ sentGA[p] /\ cut[p].st = "no"
+    \* Mutant cut-after-goaway (the code before): the deadline ran only
+    \* once the GOAWAY was written (DrainStops).
+    /\ sentGA[p] \/ (cut[p].ask /\ Mutant # "cut-after-goaway")
+    /\ cut[p].st = "no"
     \* Mutant cut-closes-at-once (the code before): with no
     \* ABORT to send, Mux.Close at once, what was buffered lost.
     /\ cut' = [cut EXCEPT ![p] = [NoCut EXCEPT !.st = IF q # {} \/ Mutant # "cut-closes-at-once" THEN "run" ELSE "close",
-                                              !.q = q, !.in = 1]]
+                                              !.q = q, !.in = 1, !.ask = cut[p].ask]]
     /\ UNCHANGED lvars
 CutWait(p) ==                                     \* the second call: it waits for cutEnded
     /\ cut[p].st # "no" /\ cut[p].in < Cutters
@@ -620,7 +633,9 @@ CutWait(p) ==                                     \* the second call: it waits f
 \* Conn.sendAbort's forget (trace Forget 5), whatever the session's state:
 \* one that ended meanwhile gets an ABORT too, which the peer drops. The
 \* goroutine runs on past the cut's 2 s timer ("done"), its frames failing.
+\* The GOAWAY goes first (Conn.gaOut; mutant abort-before-goaway).
 CutForget(p, s) ==
+    /\ sentGA[p] \/ Mutant = "abort-before-goaway"
     /\ cut[p].st \in {"run", "done"} /\ cut[p].w = NoSid /\ s \in cut[p].q
     /\ cr' = IF Mutant = "cut-keeps-credit" THEN cr ELSE Forget(p, s)
     /\ cut' = [cut EXCEPT ![p].q = @ \ {s}, ![p].w = s]
@@ -639,6 +654,7 @@ CutSend(p) ==
 \* already has nothing more to shut. The refusals queued go first
 \* (Mux.shutWrite; mutant shut-before-refusal: they did not).
 CutFlush(p) ==
+    /\ sentGA[p] \/ Mutant = "abort-before-goaway"
     /\ cut[p].st = "run" /\ cut[p].q = {} /\ cut[p].w = NoSid /\ ~closed[p]
     /\ Mutant = "shut-before-refusal" \/ \A s \in Sids : ~RefusalDue(p, s)
     /\ IF wshut[p] THEN UNCHANGED lvars ELSE Leave(p)
@@ -729,6 +745,7 @@ Next ==
     \/ LinkNext /\ UNCHANGED cut
     \* Mux.drop after a CLOSE that ended both halves (a disjunct of its own, as the cut's).
     \/ \E p \in Sides, s \in Sids : Drop(p, s) /\ UNCHANGED cut
+    \/ \E p \in CutSides : Peer(p) \in Deaf /\ ~cut[p].ask /\ DrainAsk(p)
     \/ \E p \in CutSides : \E g \in SUBSET CutEnded(p) : CutBegin(p, CutBase(p) \cup g)
     \/ \E p \in CutSides : CutWait(p)
     \/ \E p \in CutSides, s \in Sids : CutForget(p, s)
@@ -743,11 +760,13 @@ Next ==
 \* (Link's steps leave cut unchanged: fair on lvars).
 Fairness ==
     /\ \A p \in Sides :
-        /\ WF_lvars(Recv(p))
+        /\ p \notin Deaf => WF_lvars(Recv(p))
         /\ WF_lvars(\E rep \in BOOLEAN : Pong(p, rep))
         /\ WF_lvars(DrainPing(p))
         /\ WF_lvars(LeaveWhenDrained(p))
-        /\ WF_lvars(EOFClose(p))
+        /\ p \notin Deaf => WF_lvars(EOFClose(p))
+        \* the deadline of a drain toward a side that may not read
+        /\ WF_vars(Peer(p) \in Deaf /\ cut[p].ask /\ \E g \in SUBSET CutEnded(p) : CutBegin(p, CutBase(p) \cup g))
         /\ WF_lvars(Down(p))
         \* the cut's goroutine and its timers, once it began
         /\ WF_vars(\E s \in Sids : CutForget(p, s))
@@ -822,6 +841,8 @@ TypeOK ==
 \* came before them; the caller may then close what its sessions were
 \* joined to (a relay letting its agents go once its clients drained).
 DrainReturnsAfterCut == \A p \in Sides : cut[p].ret > 0 => cut[p].st = "done" /\ closed[p]
+\* A peer reads why (the GOAWAY) before the ABORTs of the deadline's cut.
+ReasonBeforeCut == \A p \in Sides, s \in Sids : ss[p][s].got = DDL => peerGA[p]
 \* The cut's close loses no session's end buffered before it but at its
 \* 2 s bound (a peer too starved to read): a session that ended just
 \* before the deadline is read ended, not lost (README "The drain's cut",
@@ -846,6 +867,8 @@ GoAwayReasonRead == \A p \in Sides : peerGA[p] => gaWhy[p].r = gaWhy[Peer(p)].s 
 \* Liveness (README "Liveness").
 SessionsEnd == \A s \in Sids : (appDone["d"][s] /\ appDone["l"][s]) ~> Ended(s)
 ConnEnds == \A p \in Sides : closed[p] ~> (down["d"] /\ down["l"])
+\* A drain ends the connection whatever its peer reads.
+DrainStops == \A p \in Sides : cut[p].ask ~> closed[p]
 DrainEnds == \A p \in Sides : (sentGA[p] /\ drained[p] /\ \A s \in Sids : Ended(s)) ~> down[p]
 
 \* Model checking bound: frames in flight.

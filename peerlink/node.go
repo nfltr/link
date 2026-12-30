@@ -477,14 +477,14 @@ func (n *Node) Drain(ctx context.Context) error {
 	case <-ctx.Done():
 		err = ctx.Err()
 		if hasDeadline { // each connection's own cut: its aborts first
-			t := time.NewTimer(2 * time.Second)
+			bound, stop := context.WithTimeout(context.Background(), 2*time.Second) // one for them all
 			for _, m := range served {
 				select {
 				case <-m.Conn().Done():
-				case <-t.C:
+				case <-bound.Done():
 				}
 			}
-			t.Stop()
+			stop()
 		}
 	}
 	n.mu.Lock()
@@ -494,12 +494,14 @@ func (n *Node) Drain(ctx context.Context) error {
 	}
 	served = slices.Concat(slices.Collect(maps.Values(n.served))...) // a late handshake's too
 	n.mu.Unlock()
+	var closes sync.WaitGroup // at once: a stuck peer's close takes a moment, and they would add up
 	for _, m := range served {
-		_ = m.Close()
+		closes.Go(func() { _ = m.Close() })
 	}
 	for _, p := range pools {
-		_ = p.Close()
+		closes.Go(func() { _ = p.Close() })
 	}
+	closes.Wait()
 	return err
 }
 

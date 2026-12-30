@@ -274,6 +274,10 @@ type Conn struct {
 	goAwayAt    atomic.Int64
 	drained     chan struct{}
 	drainedOnce sync.Once
+	// gaOut is closed once this side's first GOAWAY is buffered: a cut's
+	// ABORTs follow it (Mux.cut).
+	gaOut     chan struct{}
+	gaOutOnce sync.Once
 	// lastPing is the time of the latest ping buffered (wmu): pings carry
 	// strictly growing times, so a pong tells which frames the peer read
 	// (Session.Sync's waits, syncs, under smu).
@@ -308,6 +312,7 @@ func newConnV2(nc net.Conn, cfg Config, peerWindow, peerMaxSessions int, dialer 
 	c.pong = make(chan [pingLen]byte, 1)
 	c.peerGoAway = make(chan struct{})
 	c.drained = make(chan struct{})
+	c.gaOut = make(chan struct{})
 	return c
 }
 
@@ -743,7 +748,9 @@ func (c *Conn) sendCloseLocked(sid string, code byte) error {
 // goAway tells the peer to open no more sessions on this
 // connection, and why: the open ones may run for drain, then this side
 // closes it. It also stops this side opening more (ErrGoAway). It writes
-// at once. A later goAway sends the first's reason and text again.
+// at once, which waits for as long as a peer that reads nothing leaves no
+// room: the caller bounds it (Mux.goAway). A later goAway sends the first's
+// reason and text again.
 func (c *Conn) goAway(drain time.Duration, why GoAwayReason, text string) error {
 	c.sentGA.CompareAndSwap(nil, &GoAwayError{Reason: why, Text: text})
 	c.goingAway.Store(true)
@@ -761,6 +768,7 @@ func (c *Conn) goAway(drain time.Duration, why GoAwayReason, text string) error 
 	// test bubble's, would leave Drained open for ever) and at or past
 	// every ping buffered before (pingTime runs ahead of such a clock).
 	c.goAwayAt.CompareAndSwap(0, max(int64(time.Since(c.t0)), c.lastPing, 1))
+	c.gaOutOnce.Do(func() { close(c.gaOut) })
 	c.flushLocked()
 	return c.werr
 }
@@ -1761,15 +1769,35 @@ func (c *Conn) lost(err error) {
 	c.errMu.Unlock()
 }
 
+// closeWait is how long a Close lets the network connection say goodbye:
+// TLS writes an alert first, and waits 5 s for a peer that reads nothing
+// (its host gone, or stuck) to leave it room.
+const closeWait = 100 * time.Millisecond
+
 // Close closes the connection; senders waiting for credit give up.
 // ConnDown gets why it ended: ErrDeadPeer, what the peer or the network
 // did (lost), or nil when this side closed it; SessionClose, the same
 // error, for each session still open, before it. A later Close returns
 // the connection's close error (net.ErrClosed on a TCP or TLS
-// connection).
+// connection). It returns within a tenth of a second, whatever the peer
+// reads.
 func (c *Conn) Close() error {
+	c.down()
+	return c.closeNet()
+}
+
+// closeNet closes the network connection. Past closeWait its writes fail
+// at once, a TLS goodbye's too, whose own deadline this replaces.
+func (c *Conn) closeNet() error {
+	t := time.AfterFunc(closeWait, func() { _ = c.nc.SetWriteDeadline(time.Unix(1, 0)) })
+	defer t.Stop()
+	return c.nc.Close()
+}
+
+// down ends what the connection carries, before its network connection
+// closes: nobody waits for that to learn it.
+func (c *Conn) down() {
 	c.credit.Close()
-	err := c.nc.Close()
 	c.downOne.Do(func() {
 		if traceOn {
 			traceEv(c.credit.tr, traceEvent{ev: "ConnClose"})
@@ -1780,7 +1808,6 @@ func (c *Conn) Close() error {
 			c.credit.obs.ConnDown(c.id, why)
 		}
 	})
-	return err
 }
 
 // why is what ended the connection: ErrDeadPeer, what the peer or the
@@ -1819,11 +1846,13 @@ func (c *Conn) closeFlushed(wait time.Duration) {
 		traceEv(c.credit.tr, traceEvent{ev: "Leave"})
 	}
 	c.wmu.Unlock()
-	if cw, ok := c.nc.(interface{ CloseWrite() error }); ok && cw.CloseWrite() == nil {
-		t := time.AfterFunc(wait, func() { _ = c.Close() })
-		<-c.credit.closed
-		t.Stop()
-		return
+	if cw, ok := c.nc.(interface{ CloseWrite() error }); ok {
+		t := time.AfterFunc(wait, func() { _ = c.Close() }) // CloseWrite waits as Close does (closeWait)
+		defer t.Stop()
+		if cw.CloseWrite() == nil {
+			<-c.credit.closed
+			return
+		}
 	}
 	_ = c.Close()
 }

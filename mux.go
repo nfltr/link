@@ -508,7 +508,8 @@ func (m *Mux) close() {
 	sess := m.sess
 	m.sess = nil
 	m.mu.Unlock()
-	_ = m.c.Close() // senders waiting for credit give up
+	defer m.c.closeNet() //nolint:errcheck // last: it may wait closeWait, the sessions do not
+	m.c.down()           // senders waiting for credit give up
 	if traceOn {
 		traceEv(m.c.credit.tr, traceEvent{ev: "Down"})
 	}
@@ -559,16 +560,28 @@ func (m *Mux) Drain(ctx context.Context) error {
 // DrainReason of the same Mux sends the first's reason again.
 func (m *Mux) DrainReason(ctx context.Context, reason GoAwayReason, text string) error {
 	deadline, _ := ctx.Deadline()
-	if err := m.goAway(deadline, reason, text); err != nil {
-		_ = m.Close()
-		return err
+	if traceOn { // here too: at a ctx already over the cut may run before goAway does
+		traceEv(m.c.credit.tr, traceEvent{ev: "DrainAsk"})
 	}
-	select {
-	case <-m.c.Done():
-		return lateErr(ctx)
-	case <-ctx.Done():
-		m.cut()
-		return ctx.Err()
+	sent := make(chan error, 1)
+	go func() { sent <- m.goAway(deadline, reason, text) }() // a peer that reads nothing leaves its GOAWAY no room
+	for {
+		select {
+		case err := <-sent:
+			if err != nil {
+				_ = m.Close()
+				if late := lateErr(ctx); late != nil { // the drain's own cut failed it
+					return late
+				}
+				return err
+			}
+			sent = nil
+		case <-m.c.Done():
+			return lateErr(ctx)
+		case <-ctx.Done():
+			m.cut()
+			return ctx.Err()
+		}
 	}
 }
 
@@ -588,7 +601,8 @@ func lateErr(ctx context.Context) error {
 // side once the ABORTs and every frame buffered before are written (with
 // no session open too: an ended session's CLOSE), and the rest at the peer's close
 // (closeFlushed: a reset under frames the peer still sends would drop the
-// ABORTs before the peer read them), within two seconds at most.
+// ABORTs before the peer read them), within two seconds at most, whatever
+// the peer reads: a GOAWAY still waiting for room goes first, or nothing does.
 func (m *Mux) cut() {
 	m.mu.Lock()
 	if m.cutting { // the drain's timer and Drain's ctx: one cut, which the other waits for
@@ -618,6 +632,11 @@ func (m *Mux) cut() {
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)
+		select {
+		case <-m.c.gaOut: // the peer reads why before its sessions end
+		case <-m.c.Done():
+			return
+		}
 		for _, id := range ids {
 			if m.c.sendAbort(id, cutAbort) != nil {
 				return
@@ -644,25 +663,33 @@ var errCut = errors.New("link: drain deadline cut")
 // cutAbort is the ABORT Mux.cut sends each session at a drain's deadline.
 var cutAbort = &Abort{Code: CodeDrainDeadline, Msg: "drain deadline"}
 
-// goAway is Drain without the wait: the connection closes once its last
-// session ended and the peer read the GOAWAY, at deadline at the latest
-// (zero: none).
+// goAway is Drain without the wait for the end: the connection closes once
+// its last session ended and the peer read the GOAWAY, at deadline (and
+// cut's two seconds) at the latest (zero: none). The timer runs before the
+// GOAWAY is written: a peer that reads nothing leaves it no room, and only
+// the cut ends that wait.
 func (m *Mux) goAway(deadline time.Time, why GoAwayReason, text string) error {
 	var drain time.Duration
 	if !deadline.IsZero() {
 		drain = max(time.Until(deadline), time.Millisecond)
 	}
+	if traceOn {
+		traceEv(m.c.credit.tr, traceEvent{ev: "DrainAsk"})
+	}
+	var t *time.Timer
+	if drain > 0 {
+		t = time.AfterFunc(drain, m.cut)
+	}
 	if err := m.c.goAway(drain, why, text); err != nil {
+		if t != nil {
+			t.Stop()
+		}
 		return err
 	}
 	m.c.ping() // its pong: the peer read the GOAWAY (Drained)
 	m.mu.Lock()
 	m.leaving = true
 	m.mu.Unlock()
-	var t *time.Timer
-	if drain > 0 {
-		t = time.AfterFunc(drain, m.cut)
-	}
 	go func() {
 		select {
 		case <-m.c.drained:
@@ -683,8 +710,8 @@ func (m *Mux) goAway(deadline time.Time, why GoAwayReason, text string) error {
 func (m *Mux) Close() error { return m.c.Close() }
 
 // closeIdle closes m: once its buffered frames are written when it carries
-// no session (Close would cut the frames of sessions that ended), else at
-// once.
+// no session (Close would cut the frames of sessions that ended), a peer
+// that reads none of them given the liveness timeout, else at once.
 func (m *Mux) closeIdle() {
 	m.mu.Lock()
 	idle, closing := len(m.sess) == 0, m.left
@@ -693,7 +720,8 @@ func (m *Mux) closeIdle() {
 	switch {
 	case closing: // leave closes it
 	case idle:
-		go m.closeFlushed(m.c.live.Timeout)
+		t := time.AfterFunc(2*m.c.live.Timeout, func() { _ = m.Close() }) // the write's part, then closeFlushed's own
+		go func() { m.closeFlushed(m.c.live.Timeout); t.Stop() }()
 	default:
 		_ = m.Close()
 	}
