@@ -1467,7 +1467,9 @@ traces-all)
 	# TRACE_ALL_TLC_TIMEOUT (300 s) is killed and, with no reject, is no
 	# verdict (exit 75, a starved check is not a reject: a run at load 50
 	# sat at 0 states/min), the line naming the traces also written to
-	# $CI_NO_VERDICT (the CI runner's mark). TRACE_ALL_PKGS: the packages
+	# $CI_NO_VERDICT (the CI runner's mark), each with its line count: one
+	# over TRACE_ALL_LONG (100000) lines is a test to make smaller, not a
+	# run to repeat. TRACE_ALL_PKGS: the packages
 	# (default: link, peerlink, pathswitch and quiclink, each module's own;
 	# quiclink's ACK traces, -tags quicacktrace, are `traces`' only);
 	# TRACE_ALL_RUN: a -run filter.
@@ -1619,7 +1621,10 @@ traces-all)
 		what="REJECTED (exit $(cat "$o.st"))"
 		if [ "$(cat "$o.st")" = 124 ]; then
 			what="TIMED OUT after ${TRACE_ALL_TLC_TIMEOUT:-300} s (TRACE_ALL_TLC_TIMEOUT), no verdict"
-			echo "$(echo "$t" | cut -d/ -f2) $(echo "$t" | cut -d/ -f3-) ($c $a)" >>"$all/timedout"
+			len=$(wc -l <"$f" | tr -d ' ')
+			long=
+			[ "$len" -le "${TRACE_ALL_LONG:-100000}" ] || long=", TOO LONG"
+			echo "$(echo "$t" | cut -d/ -f2) $(echo "$t" | cut -d/ -f3-) ($c $a, $len lines$long)" >>"$all/timedout"
 		else
 			bad=$((bad + 1))
 		fi
@@ -1636,7 +1641,9 @@ traces-all)
 	echo "traces-all: $bad of $m checks rejected, $ntmo timed out, $tfail tests failing traced"
 	[ "$bad" = 0 ] && [ "$tfail" = 0 ] || exit 1
 	if [ "$ntmo" != 0 ]; then
-		nv="traces-all: NO VERDICT: $ntmo of $m checks passed TRACE_ALL_TLC_TIMEOUT=${TRACE_ALL_TLC_TIMEOUT:-300} s, $jobs at once (starved, not rejected; run make spec-traces again): $(tr '\n' ';' <"$all/timedout")"
+		why="starved, not rejected; run make spec-traces again"
+		! grep -q 'TOO LONG)$' "$all/timedout" || why="not rejected; a trace of over ${TRACE_ALL_LONG:-100000} lines, TOO LONG below, does not finish on a second run: make its test send less; any other was starved: run make spec-traces again"
+		nv="traces-all: NO VERDICT: $ntmo of $m checks passed TRACE_ALL_TLC_TIMEOUT=${TRACE_ALL_TLC_TIMEOUT:-300} s, $jobs at once ($why): $(tr '\n' ';' <"$all/timedout")"
 		echo "$nv"
 		[ -z "${CI_NO_VERDICT:-}" ] || echo "$nv" >"$CI_NO_VERDICT"
 		exit 75

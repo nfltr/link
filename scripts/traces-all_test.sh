@@ -43,7 +43,13 @@ run slow a
 [ "$(cat "$t/a.st")" = 75 ] || { cat "$t/a"; fail "a timed-out check: exit $(cat "$t/a.st"), not 75 (no verdict)"; }
 grep -q '^traces-all: NO VERDICT: .*TestSessionCleanEnd' "$t/a" || { cat "$t/a"; fail "no NO VERDICT line naming the trace"; }
 grep -q 'TestSessionCleanEnd' "$t/a.nv" || fail "CI_NO_VERDICT not written"
+grep -qE 'starved, not rejected; run make spec-traces again\): .*\([a-z]+ .*, [0-9]+ lines\)' "$t/a.nv" || { cat "$t/a.nv"; fail "a timed-out check: no line count, or not called starved"; }
 ! grep -q REJECTED "$t/a" || fail "a timed-out check reported REJECTED"
+
+# A trace too long to finish is said to be that: a second run ends the same.
+TRACE_ALL_LONG=1 run slow l
+[ "$(cat "$t/l.st")" = 75 ] || { cat "$t/l"; fail "a trace too long: exit $(cat "$t/l.st"), not 75 (no verdict)"; }
+grep -qE 'over 1 lines.* make its test send less.* lines, TOO LONG\)' "$t/l.nv" || { cat "$t/l.nv"; fail "a trace too long is not said to be a test to make smaller"; }
 
 run bad b
 [ "$(cat "$t/b.st")" = 1 ] || { cat "$t/b"; fail "a rejected check: exit $(cat "$t/b.st"), not 1"; }

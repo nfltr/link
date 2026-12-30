@@ -291,7 +291,9 @@ and `make spec-invariants` checks every invariant on the full ones:
   `TLC_JOBS` (the job's CPUs, `scripts/jobcpus.sh`: GOMAXPROCS, cpu.max,
   nproc) at once. A rejected trace fails the run (exit 1); a check killed
   past `TRACE_ALL_TLC_TIMEOUT` (300 s) is no verdict (exit 75, named, also
-  in `$CI_NO_VERDICT`): a check starved at load 50 is not a reject.
+  in `$CI_NO_VERDICT`): a check starved at load 50 is not a reject. The
+  line gives each trace's length: one over `TRACE_ALL_LONG` (100000) lines
+  never finishes; make its test send less.
   The summary counts the distinct traces not checked, prints the
   (test, checker, argument) pairs checked (count, cksum, list: the same
   for two runs of one commit; the traces of racing tests differ) and
