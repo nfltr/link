@@ -29,11 +29,16 @@
 #                      key = the config, every module of that directory the
 #                      model names (transitively), the classpath jars, the
 #                      java path and every argument but -metadir's and
-#                      -workers'; staged in
-#                      CICACHE_STAGE (no CICACHE_STAGE: plain run). TLC's
+#                      -workers'. A run TLC finished and passed is stored
+#                      at once: its key holds every input, so a script that
+#                      fails later, or a job its limit stops, does not undo
+#                      it (a 47 min model ran five times, 2026-12-30). Any
+#                      other finished run is staged in CICACHE_STAGE (no
+#                      CICACHE_STAGE: plain run) for end: it may be the
+#                      failure itself, which is never stored. TLC's
 #                      verdict is the caller's to judge: its output and exit
 #                      status are replayed as they were.
-#   end STAGE STATUS   commit STAGE's TLC results when STATUS is 0 (the whole
+#   end STAGE STATUS   store STAGE's TLC results when STATUS is 0 (the whole
 #                      script passed, so no stored output led to a failure);
 #                      exit 1 on a CICACHE_VERIFY mismatch in it
 set -euo pipefail
@@ -244,7 +249,11 @@ tlc() {
 	# Only a run TLC finished is a result (not a crash, an out of memory).
 	if grep -q '^Finished in' "$out.o"; then
 		{ echo "$rc"; wc -c <"$out.o" | tr -d ' '; cat "$out.o" "$out.e"; } >"$out.s"
-		mv -f "$out.s" "$CICACHE_STAGE/tlc.$k" # runs side by side may share a key
+		if [ "$rc" = 0 ] && [ ! -f "$e" ]; then # not a hit being verified
+			store "$out.s" tlc "$k"
+		else
+			mv -f "$out.s" "$CICACHE_STAGE/tlc.$k" # runs side by side may share a key
+		fi
 	fi
 	cat "$out.o"
 	cat "$out.e" >&2

@@ -35,7 +35,7 @@ tools=$(scripts/fetch-tla.sh)
 java=$(echo "$tools" | sed -n 1p)
 jar=$(echo "$tools" | sed -n 2p)
 work=$(mktemp -d)
-# TLC runs go through scripts/cicache.sh: kept only when this script passes.
+# TLC runs go through scripts/cicache.sh: a pass is kept at once, the rest when this script passes.
 cicache=$PWD/scripts/cicache.sh
 CICACHE_STAGE=$("$cicache" begin || true)
 export CICACHE_STAGE
