@@ -103,6 +103,16 @@
 (* model; the code resets no session complete at its end (Abort is then   *)
 (* the clean end) and keeps a direction it took the END of readable.      *)
 (*                                                                         *)
+(* The exit (Exit): the end that leaves first is done once its last ACK and *)
+(* FIN are written, not once they arrived, and its program then exits: its *)
+(* connection closes, what was in flight on it is lost, and nothing        *)
+(* answers a later stream. So the program exits only once the decider's    *)
+(* own FIN came, which says it took both, or the stream died (the decider  *)
+(* then may end in an error, never in a false clean end). Mutant           *)
+(* "exit-at-fin": it exits once it left (relay client/agent                *)
+(* directServer.stop before: its connections closed 1 s after, and the     *)
+(* decider's Close failed though the peer held every byte).                *)
+(*                                                                         *)
 (* The END read: with the applications modelled, R counts    *)
 (* the END in its ACK (and RESUME) only once its application read it      *)
 (* (Read's io.EOF, AppEOF) or closed its end having read every byte; a    *)
@@ -188,13 +198,15 @@ VARIABLES
     rBlocked, \* R's application waits in a Read
     rShut,    \* R's application closed its end: "no", "idle", "woke" (a Read was waiting)
     rEOF,     \* R's application read the END (Read's io.EOF)
-    vanished  \* the end whose process vanished: "none", "S", "R"
+    vanished, \* the end whose process vanished: "none", "S", "R"
+    exited    \* the end that left first exited (Exit): "no", "told" (its stream lived), "cut" (it had died)
 
-vars == <<decider, st, d, k, sEp, sWait, hi, nxt, acked, w, rEp, rcvd, rEnds, rAck, out, rEndHere,
+runVars == <<decider, st, d, k, sEp, sWait, hi, nxt, acked, w, rEp, rcvd, rEnds, rAck, out, rEndHere,
           ab, sGone, rGone, lost, sAbOn, rAbAt, relayUp, dir, dies, punches, moves, sends, endSends, abSends,
           sFin, rFin, sGot, rGot, sLeft, rLeft, answers, addr, rebinds, repunched, blocked, tok,
           cnet, noticed, netpunched, checked, lostDir,
           got, rBlocked, rShut, rEOF, vanished>>
+vars == <<runVars, exited>> \* Exit alone changes exited (Next)
 sVars == <<sEp, sWait, hi, nxt, acked, w>>
 rVars == <<rEp, rcvd, rEnds, rAck, out, rEndHere>>
 endVars == <<ab, sGone, rGone, lost, sAbOn, rAbAt, endSends, abSends>>
@@ -221,6 +233,7 @@ Init ==
     /\ blocked \in IF MaxRebind > 0 \/ MaxNetChange > 0 THEN BOOLEAN ELSE {FALSE}
     /\ cnet = 0 /\ noticed = TRUE /\ netpunched = 0 /\ checked = 0 /\ lostDir = FALSE
     /\ got = 0 /\ rBlocked = FALSE /\ rShut = "no" /\ rEOF = FALSE /\ vanished = "none"
+    /\ exited = "no"
 
 \* R's caller holds the session's proof (the other direction, decider R, is
 \* complete already)
@@ -649,7 +662,7 @@ RTakeFin ==
 \* count (R: the RESUME) and FIN.
 RLeftAnswer ==
     \E e \in DOMAIN d :
-        /\ rLeft /\ ~rGone /\ RUp /\ e > rEp /\ d[e] # <<>> /\ Head(d[e]).t = "open"
+        /\ rLeft /\ ~rGone /\ RUp /\ exited = "no" /\ e > rEp /\ d[e] # <<>> /\ Head(d[e]).t = "open"
         /\ d' = [d EXCEPT ![e] = Tail(@)]
         /\ k' = [k EXCEPT ![e] = @ \o <<[t |-> "resume", n |-> RResume], Fin>>]
         /\ rEp' = e /\ rFin' = e /\ answers' = answers + 1
@@ -657,11 +670,28 @@ RLeftAnswer ==
         /\ UNCHANGED <<sVars, endVars, pathVars>> /\ UNCHANGED appVars
 SLeftAnswer ==
     \E e \in DOMAIN k :
-        /\ sLeft /\ ~sGone /\ SUp /\ e > sEp /\ k[e] # <<>> /\ Head(k[e]).t = "resume"
+        /\ sLeft /\ ~sGone /\ SUp /\ exited = "no" /\ e > sEp /\ k[e] # <<>> /\ Head(k[e]).t = "resume"
         /\ k' = [k EXCEPT ![e] = Tail(@)] /\ d' = [d EXCEPT ![e] = Append(@, Fin)]
         /\ sEp' = e /\ sFin' = e /\ answers' = answers + 1
         /\ UNCHANGED <<decider, st, sWait, hi, nxt, acked, w, rFin, sGot, rGot, sLeft, rLeft, moves, sends>>
         /\ UNCHANGED <<rVars, endVars, pathVars>> /\ UNCHANGED appVars
+
+\* The end that left first (never the decider) exits: with the applications
+\* modelled (AppSteps), since what exits is one. The decider's FIN is in
+\* flight to it on its stream, or the stream died.
+Exit ==
+    /\ AppSteps /\ exited = "no"
+    /\ IF decider = "S"
+       THEN /\ rLeft /\ ~rGone /\ RUp
+            /\ st[rEp].dead \/ sFin = rEp \/ Mutant = "exit-at-fin"
+            /\ exited' = IF st[rEp].dead THEN "cut" ELSE "told"
+            /\ k' = [k EXCEPT ![rEp] = <<>>] /\ UNCHANGED d
+       ELSE /\ sLeft /\ ~sGone /\ SUp
+            /\ st[sEp].dead \/ rFin = sEp \/ Mutant = "exit-at-fin"
+            /\ exited' = IF st[sEp].dead THEN "cut" ELSE "told"
+            /\ d' = [d EXCEPT ![sEp] = <<>>] /\ UNCHANGED k
+    /\ UNCHANGED <<decider, st, moves, sends>> /\ UNCHANGED <<sVars, rVars, endVars, pathVars>>
+    /\ UNCHANGED closeVars
 
 \* --- the applications ---------------------------------
 \* R's application reads a byte R took, after a reset too (S freed it on
@@ -768,7 +798,7 @@ HandoverGiveUp ==
     /\ UNCHANGED <<d, k, lost, sAbOn, rAbAt, abSends, decider, st, endSends, moves, sends>> /\ UNCHANGED <<sVars, rVars, pathVars>>
     /\ UNCHANGED closeVars
 
-Next ==
+Running ==
     \/ \E h \in {"peer", "rogue"} : Offer(h)
     \/ Verify \/ Refuse \/ Revive \/ Rebind \/ RePunch
     \/ NetChange \/ ReCheck \/ ReCheckStorm \/ Expire
@@ -781,28 +811,29 @@ Next ==
     \/ \E x \in {"S", "R"} : Vanish(x) \/ LingerOut(x)
     \/ CloseGiveUp
     \/ HandoverGiveUp
+Next == (Running /\ UNCHANGED exited) \/ Exit
 
 \* Every step of the ends is taken while enabled; the relay is redialled;
 \* a decider whose stream ended falls back. Moves, offers, deaths and
 \* resets are free choices (the relay's, the network's, the policy's, the
 \* application's).
 Fairness ==
-    /\ WF_vars(Write) /\ WF_vars(Send) /\ WF_vars(Resume) /\ WF_vars(TakeAck)
-    /\ WF_vars(STakeAbort) /\ WF_vars(SSendAbort) /\ WF_vars(SRefuse)
-    /\ WF_vars(TakeOpen) /\ WF_vars(Recv) /\ WF_vars(Ack) /\ WF_vars(Revive)
-    /\ WF_vars(\E p \in Paths : Fallback(p))
-    /\ WF_vars(SFin) /\ WF_vars(RFin) /\ WF_vars(STakeFin) /\ WF_vars(RTakeFin)
-    /\ WF_vars(RLeftAnswer) /\ WF_vars(SLeftAnswer)
+    /\ WF_runVars(Write) /\ WF_runVars(Send) /\ WF_runVars(Resume) /\ WF_runVars(TakeAck)
+    /\ WF_runVars(STakeAbort) /\ WF_runVars(SSendAbort) /\ WF_runVars(SRefuse)
+    /\ WF_runVars(TakeOpen) /\ WF_runVars(Recv) /\ WF_runVars(Ack) /\ WF_runVars(Revive)
+    /\ WF_runVars(\E p \in Paths : Fallback(p))
+    /\ WF_runVars(SFin) /\ WF_runVars(RFin) /\ WF_runVars(STakeFin) /\ WF_runVars(RTakeFin)
+    /\ WF_runVars(RLeftAnswer) /\ WF_runVars(SLeftAnswer)
     \* after a change of the agent's address (none in the configurations
     \* without one): the client's re-punch, its handshake's outcome
-    /\ WF_vars(RePunch) /\ WF_vars(Changed /\ (Verify \/ Refuse))
+    /\ WF_runVars(RePunch) /\ WF_runVars(Changed /\ (Verify \/ Refuse))
     \* after a change of the client's own address: the monitor's re-check;
     \* the timers only where Timers (the monitor configuration asks the
     \* session to heal with no timer firing)
-    /\ WF_vars(ReCheck) /\ (Timers => WF_vars(Expire))
+    /\ WF_runVars(ReCheck) /\ (Timers => WF_runVars(Expire))
     \* R's application reads what it took; the close bound fires (a vanish
     \* and a close are free choices)
-    /\ WF_vars(AppRead) /\ WF_vars(ReadEnd) /\ WF_vars(AppEOF) /\ WF_vars(RCloseReset) /\ WF_vars(\E x \in {"S", "R"} : LingerOut(x))
+    /\ WF_runVars(AppRead) /\ WF_runVars(ReadEnd) /\ WF_runVars(AppEOF) /\ WF_runVars(RCloseReset) /\ WF_runVars(\E x \in {"S", "R"} : LingerOut(x))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -818,6 +849,7 @@ TypeOK ==
     /\ addr = rebinds + 1 /\ repunched <= rebinds /\ blocked \in BOOLEAN /\ tok \in 0..addr
     /\ cnet \in 0..MaxNetChange /\ noticed \in BOOLEAN /\ netpunched \in Nat /\ checked \in 0..cnet /\ lostDir \in BOOLEAN
     /\ got \in 0..rcvd /\ rBlocked \in BOOLEAN /\ rShut \in {"no", "idle", "woke"} /\ rEOF \in BOOLEAN /\ vanished \in {"none", "S", "R"}
+    /\ exited \in {"no", "told", "cut"}
 \* R delivers bytes 0, 1, 2, ... once each, in order: none lost, none
 \* twice, none out of place (at a switch or ever).
 InOrder == \A i \in 1..Len(out) : out[i] = i - 1
@@ -877,16 +909,18 @@ EndOnce == rEnds <= 1
 \* Every byte and the END arrive and S frees them all, if paths stop dying
 \* (they do here: MaxDie), or the session's reset reached both ends. TLC
 \* runs with -deadlock: a stuck state violates this.
-AllDelivered == <>(Clean \/ ((sGone \/ sLeft) /\ (rGone \/ rLeft)) \/ vanished # "none")
+AllDelivered == <>(Clean \/ ((sGone \/ sLeft) /\ (rGone \/ rLeft)) \/ vanished # "none" \/ exited = "cut")
 \* A reset, across any switch, reaches both ends (or an end that had left).
-ResetReaches == (ab # "none") ~> (((sGone \/ sLeft) /\ (rGone \/ rLeft)) \/ vanished # "none")
+ResetReaches == (ab # "none") ~> (((sGone \/ sLeft) /\ (rGone \/ rLeft)) \/ vanished # "none" \/ exited = "cut")
 \* The decider (the one end that can open a stream) leaves only once the
 \* direction is clean: the peer has every byte, the END and its count.
 LeaveLast == (IF decider = "S" THEN sLeft ELSE rLeft) => Clean
 \* Both ends leave (Close, then Done) after a clean end, across any path
 \* switch and death, unless the session was reset: no end waits out a
 \* bound while both live.
-CloseEnds == <>((sLeft /\ rLeft) \/ ab # "none" \/ vanished # "none")
+\* An end that exited after it left (Exit) took nothing from the other's
+\* clean end, unless their stream had died ("cut").
+CloseEnds == <>((sLeft /\ rLeft) \/ ab # "none" \/ vanished # "none" \/ exited = "cut")
 \* Without an application's reset, no session is reset: a Close's bound
 \* never resets a live peer's slow tail.
 CloseKeepsLive == MaxAbort = 0 => ab = "none"
@@ -954,6 +988,8 @@ WitnessNetTimers == ~(Clean /\ cnet > 0 /\ lostDir /\ ~Monitor)
 WitnessCloseWake == rShut # "woke"
 \* the peer vanished; the closed end ended by its close bound, no ABORT
 WitnessLingerOut == ~(vanished # "none" /\ (sGone \/ rGone) /\ ab = "none")
+\* the end that left first exited, both ends clean
+WitnessExit == ~(exited = "told" /\ sLeft /\ rLeft)
 \* R took the reset and its application read every byte
 WitnessResetRead == ~(rGone /\ ab = "S" /\ got = Total)
 \* R's application read the END, S's direction clean

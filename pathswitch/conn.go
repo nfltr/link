@@ -199,6 +199,9 @@ func (c *Conn) Epoch() uint64 {
 // a clean end it waits for this end's last ACK and FIN to be written (at
 // most Config.Detach), so that a caller dropping the stream on Done does
 // not leave the peer waiting for that ACK (guard TestDoneAfterTheLastAck).
+// Written is not arrived: a server whose program exits next, closing a QUIC
+// connection that still resends what was lost, waits for its stream's read
+// to end first, the client's FIN (spec Exit, mutant exit-at-fin).
 // The client's waits for the server's FIN first, which says the server
 // has everything (it closed too): the client alone can open a stream, so
 // it ends last, opening another (OnStreamEnd) if its stream ends before

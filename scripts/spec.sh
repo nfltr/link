@@ -888,10 +888,11 @@ mutants)
 	# acknowledged once taken, before the application read it; a Close
 	# that dropped bytes counting the END: an ACK of an END
 	# taken on a stream left, before the peer sent it again (AckSent).
-	for m in close-no-wake close-waits-gone-peer reset-drops-taken ack-on-receipt close-took-end ack-end-unsent; do
+	# A program that exits once its last ACK and FIN are written.
+	for m in close-no-wake close-waits-gone-peer reset-drops-taken ack-on-receipt close-took-end ack-end-unsent exit-at-fin; do
 		job mutant DirectPathClose.cfg 'Mutant = "none"' "Mutant = \"$m\"" DirectPath.tla
 	done
-	for w in WitnessCloseWake WitnessLingerOut WitnessResetRead WitnessEndRead WitnessCloseDropReset WitnessEndAckMoved; do job witness DirectPathClose.cfg $w DirectPath.tla; done
+	for w in WitnessCloseWake WitnessLingerOut WitnessResetRead WitnessEndRead WitnessCloseDropReset WitnessEndAckMoved WitnessExit; do job witness DirectPathClose.cfg $w DirectPath.tla; done
 	# The agent's address changes; a token kept from the
 	# old connection, a re-punch of the old candidates, none, data on both
 	# paths (the stale stream kept).

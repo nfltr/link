@@ -3641,6 +3641,7 @@ Mutants (`make spec-mutants`), each caught:
 | `close-no-wake` (`DirectPathClose.cfg`) | a Close leaves a Read waiting in it (relay `client/agent` `psConn.Close` before: until the peer's end, or 30 s) | `CloseWakes` |
 | `close-waits-gone-peer` (`DirectPathClose.cfg`) | a closed end whose peer vanished waits for it (pathswitch `Close` and `WaitAcked` before: until the detach bound, 30 s) | `CloseBounded` |
 | `reset-drops-taken` (`DirectPathClose.cfg`) | a reset drops the bytes R took but its application had not read (pathswitch `Read` before; relay PIPEMATRIX defect 1: the listener's stop after its clean Close cut the dialler's tail) | `TakenRead` |
+| `exit-at-fin` (`DirectPathClose.cfg`) | the program of the end that left first exits once its last ACK and FIN are written, not once the decider's FIN came: its connection closes, a lost ACK is never sent again, and the decider's Close fails though its peer held every byte (relay `client/agent` `directServer.stop` before: its connections closed 1 s later, pipe `TestPipeLastAckLost`) | `CloseEnds` |
 
 Witnesses (each violated): `WitnessDirect` (all delivered, the last on
 the direct path), `WitnessFallback` (direct, then back on the relay, all
@@ -3657,7 +3658,7 @@ took S's reset after every byte, on a stream after the first),
 `WitnessCloseWake` (R's application closed while a Read waited),
 `WitnessLingerOut` (a closed end's peer vanished, the close bound ended
 it), `WitnessResetRead` (R took the reset and its application read every
-byte).
+byte), `WitnessExit` (the end that left first exited, both ends clean).
 
 The applications and the close bound (2026-11-20,
 after nfltr: `nfltr cat pipe` on an organisation session
@@ -3689,7 +3690,8 @@ direction clean keeps that direction readable to its END
 (`TestResetKeepsACleanDirection`, not traced: the trace of the clean
 direction would show the reset the model excludes).
 `DirectPathClose.cfg` (2 bytes, window 2, the relay dies once, no direct
-path, a reset or a lost session, a vanish): 201,213 distinct states, depth 29 (124,504 before the lost session), about 1 min
+path, a reset or a lost session, a vanish, the exit of the end that left
+first): 202,083 distinct states, depth 29 (124,504 before the lost session), about 1 min
 with the liveness properties; `-coverage 1` takes every action but the
 direct path's, the rebind's and the mutant-only ones.
 

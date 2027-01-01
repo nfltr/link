@@ -133,7 +133,7 @@ TraceInit == Init /\ decider = (IF Dir = "c2a" THEN "S" ELSE "R") /\ l = 1 /\ po
 \* (fixture path-abort-after-clean) still maps to no action.
 OtherReset == ~post /\ E.ev = "Abort" /\ E.by = SEnd /\ E.x = "unread" /\ Clean
 TraceNext ==
-    /\ l <= Len(Log) /\ l' = l + 1
+    /\ l <= Len(Log) /\ l' = l + 1 /\ UNCHANGED exited \* no Conn sees its program exit
     /\ IF OtherReset THEN Skip /\ post' = TRUE /\ saw' = {"S"}
        ELSE IF post THEN PostStep /\ UNCHANGED post
             /\ saw' = IF E.ev = "TakeAbort" THEN saw \cup {"R"} ELSE saw
