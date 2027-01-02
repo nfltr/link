@@ -8,6 +8,10 @@
 a dead peer is noticed within a bound you pick, and the main module
 imports only the Go standard library (Apache-2.0).
 
+Over TCP a lost packet still delays every session on that connection,
+because TCP delivers in order. [`quiclink`](peerlink/quiclink/README.md)
+avoids that: the same interface over QUIC, each session on its own stream.
+
 It is for Go programs that run many streams between two endpoints (proxies,
 tunnels, relays, RPC fabrics) and want per-stream backpressure and bounded
 dead-peer detection without building them. **Status:** pre-1.0
